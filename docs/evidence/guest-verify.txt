@@ -1,0 +1,21 @@
+Check output: /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.6HCHRMgd
+Validated 234 observations and exhaustive bottom/ACI across Permissions, Diamond
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/invalid/bad.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/invalid/bad.bloom:5:10: join entry is outside the carrier
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/invalid/not-associative.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/invalid/not-associative.bloom:1:9: join must be associative
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.6HCHRMgd/rules-plain
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.6HCHRMgd/rules-trace
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/rules/fixtures/cycle.rules' with reader 'ground.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/rules/fixtures/cycle.rules:2:1: recursive rules are outside this fragment
+broken budget 1: 4/7 violations
+broken budget 2: 18/22 violations
+fixed budget 1: 0/7 violations
+fixed budget 2: 12/22 violations
+Guest rules: AND/OR search, exhaustive cross-check, replay and plain/trace equivalence passed
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.6HCHRMgd/quorum
+Hand-fed transport experiment and replay passed
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.6HCHRMgd/vote
+4116 native vote comparisons, three localhost voters, and process crash/restart passed
+
+Additional checks:
+- The default command passed with LEAN pointing at a nonexistent executable.
+- The opt-in ./dev lean reproduced all 21 existing axiom reports.
+- Changing the recorded tick 3 verdict caused replay to reject the altered trace.

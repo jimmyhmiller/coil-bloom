@@ -1,0 +1,4 @@
+A deferred head reply preceded the pipelined request on the same TCP connection
+Exception in thread "main" java.lang.AssertionError: unexpected byte 79
+	at StreamLifetimeCheck.silent(StreamLifetimeCheck.java:28)
+	at StreamLifetimeCheck.main(StreamLifetimeCheck.java:68)

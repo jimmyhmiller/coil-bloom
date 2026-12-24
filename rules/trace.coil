@@ -1,0 +1,24 @@
+(module ground.trace)
+(import "ground.command" :as cli)
+(import "ground.broken" :as broken)
+(import "ground.fixed" :as fixed)
+
+(defn main [(argc i32) (argv (ptr (ptr i8)))] (-> i64)
+  (if (= argc 4)
+      (let [guest (cli/arg argv 1)
+            supplied (cli/number argv 2)
+            tick (cli/number argv 3)]
+        (cond
+          (or (< supplied 0) (< tick 0) (> tick 32)) 2
+          (= guest "broken")
+          (let [facts (broken/facts-at supplied tick)]
+            (broken/observe facts tick)
+            (broken/explain facts)
+            0)
+          (= guest "fixed")
+          (let [facts (fixed/facts-at supplied tick)]
+            (fixed/observe facts tick)
+            (fixed/explain facts)
+            0)
+          :else 2))
+      2))

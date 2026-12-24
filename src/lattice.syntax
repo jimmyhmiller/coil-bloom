@@ -1,0 +1,14 @@
+syntax start Module;
+space Space;
+comment Comment;
+
+Module = Space "lattice" !Rest Space @name(Name) Space "{" Space
+  "values" !Rest Space @count(Digits) Space ";" Space
+  "bottom" !Rest Space @bottom(Digits) Space ";" Space
+  @row(Row)+ "}" Space;
+Row = "join" !Rest Space @entry(Digits) (Space @entry(Digits))* Space ";" Space;
+Name = [a-zA-Z_] Rest*;
+Rest = [a-zA-Z_0-9];
+Digits = [0-9]+;
+Space = ([ \t\r\n] | Comment)*;
+Comment = "#" [^\r\n]*;

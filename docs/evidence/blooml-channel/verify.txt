@@ -1,0 +1,9 @@
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/lattice-channel/verified/channel-debug
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/lattice-channel/verified/channel-release
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/lattice-channel/verified/channel-swapped
+max bottom
+max 30
+map east:-7=4,front=12 north:rear=1
+Canonical datagrams identical across input orders; alternate class order received the exact values
+Truncated packets and known wrong classes rejected without queued rows or leaked lattice nodes
+Pinned Bud and native observations agree on the same Bloom source

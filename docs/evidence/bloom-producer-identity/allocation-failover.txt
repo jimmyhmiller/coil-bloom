@@ -1,0 +1,12 @@
+node 0 1 leader 127.0.0.1:43482
+node 1 1 follower 127.0.0.1:43482
+node 2 1 follower 127.0.0.1:43482
+node 0 read_reply i=100 i=1 i=1 i=1 i=1 i=1 i=-1
+node 1 read_reply i=100 i=1 i=1 i=1 i=1 i=1 i=-1
+node 2 read_reply i=100 i=1 i=1 i=1 i=1 i=1 i=-1
+node 1 2 leader 127.0.0.1:43483
+node 2 2 follower 127.0.0.1:43483
+node 0 read_reply i=100 i=3 i=3 i=3 i=2 i=2 i=-1
+node 1 read_reply i=100 i=3 i=3 i=3 i=2 i=2 i=-1
+node 2 read_reply i=100 i=3 i=3 i=3 i=2 i=2 i=-1
+Replicated producer IDs 1 and 2 survived failover and consumed no Kafka offsets

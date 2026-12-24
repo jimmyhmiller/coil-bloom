@@ -1,0 +1,23 @@
+# The Bud shortest-path example's recursive path construction, projected
+# onto endpoint pairs for closure even when the graph has cycles.
+class Paths
+  include Bud
+
+  state do
+    table :link, [:from, :to]
+    loopback :add_link, [:from, :to]
+    scratch :path, [:from, :to]
+  end
+
+  bootstrap do
+    link <= [[1, 2], [2, 3], [3, 4], [2, 3]]
+  end
+
+  bloom :paths do
+    path <= (link * path).pairs(:to => :from) do |edge, suffix|
+      [edge.from, suffix.to]
+    end
+    path <= link { |edge| [edge.from, edge.to] }
+    link <+ add_link
+  end
+end

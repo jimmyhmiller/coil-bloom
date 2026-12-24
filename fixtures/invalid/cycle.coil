@@ -1,0 +1,5 @@
+(module malformed.cycle-entry)
+(import "malformed.cycle" :as cycle)
+
+(defn main [] (-> i64)
+  (cycle/bottom))

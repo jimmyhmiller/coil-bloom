@@ -1,0 +1,38 @@
+require 'bud'
+
+class FieldScore < Bud::Lattice
+  wrapper_name :lfield_score
+  def initialize(value = 0)
+    @v = value
+  end
+
+  def merge(other)
+    self.class.new([@v, other.reveal].compact.max)
+  end
+end
+
+class FieldFloor < Bud::Lattice
+  wrapper_name :lfield_floor
+  def initialize(value = 9223372036854775807)
+    @v = value
+  end
+
+  def merge(other)
+    self.class.new([@v, other.reveal].compact.min)
+  end
+end
+
+class LatticeFields
+  include Bud
+
+  state do
+    scratch :reading, [:key, :score, :floor]
+    table :scores, [:key] => [:score, :floor, :unit]
+    table :later, [:key] => [:score, :floor, :unit]
+  end
+
+  bloom do
+    scores <= reading { |r| [r.key, FieldScore.new(r.score), FieldFloor.new(r.floor), 'unit'] }
+    later <+ reading { |r| [r.key, FieldScore.new(r.score), FieldFloor.new(r.floor), 'unit'] }
+  end
+end

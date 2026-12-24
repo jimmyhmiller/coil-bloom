@@ -1,0 +1,21 @@
+state do
+  table :requests, [:key]
+  table :denials, [:key]
+  scratch :ready, [:key]
+  scratch :blocked, [:key]
+  scratch :eligible, [:key]
+end
+
+bootstrap do
+  requests <= [[1], [2], [3]]
+  denials <= [[2]]
+end
+
+bloom :report do
+  eligible <= ready.notin(blocked, :key => :key)
+end
+
+bloom :prepare do
+  ready <= requests
+  blocked <= denials
+end

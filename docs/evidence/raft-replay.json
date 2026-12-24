@@ -1,0 +1,782 @@
+{
+  "conflict.json": {
+    "outputs": [
+      {
+        "label": "elect A in term 1",
+        "reply": {
+          "role": "leader",
+          "term": 1
+        }
+      },
+      {
+        "label": "accept a value on the isolated old leader",
+        "reply": {
+          "index": 1,
+          "status": "accepted",
+          "term": 1
+        }
+      },
+      {
+        "label": "B and C elect B in term 2 without A",
+        "reply": {
+          "role": "leader",
+          "term": 2
+        }
+      },
+      {
+        "label": "B accepts a different value at index 1",
+        "reply": {
+          "index": 1,
+          "status": "accepted",
+          "term": 2
+        }
+      },
+      {
+        "label": "B commits with C",
+        "reply": {
+          "index": 1,
+          "status": "matched"
+        }
+      },
+      {
+        "label": "A has not applied its isolated value",
+        "reply": {
+          "applied": []
+        }
+      },
+      {
+        "label": "B repairs A's conflicting suffix",
+        "reply": {
+          "index": 1,
+          "status": "matched"
+        }
+      },
+      {
+        "label": "old token is now replaced",
+        "reply": {
+          "status": "replaced"
+        }
+      },
+      {
+        "label": "A rejects a stale AppendEntries request",
+        "reply": {
+          "matched": 0,
+          "status": -1,
+          "term": 2
+        }
+      },
+      {
+        "label": "A refuses a same-term conflicting command at a committed index",
+        "reply": {
+          "matched": 0,
+          "status": -2,
+          "term": 2
+        }
+      },
+      {
+        "label": "demoted A rejects new submissions",
+        "reply": {
+          "leader": 1,
+          "status": "not-leader"
+        }
+      },
+      {
+        "label": "client observes only the winning command on A",
+        "reply": {
+          "applied": [
+            222
+          ]
+        }
+      },
+      {
+        "label": "publish the commit to C",
+        "reply": {
+          "index": 1,
+          "status": "matched"
+        }
+      },
+      {
+        "label": "client observes only the winning command on C",
+        "reply": {
+          "applied": [
+            222
+          ]
+        }
+      }
+    ],
+    "trace": [
+      {
+        "events": [],
+        "label": "elect A in term 1"
+      },
+      {
+        "events": [
+          {
+            "boot": 1,
+            "event": "accepted",
+            "index": 1,
+            "node": 0,
+            "peer": null,
+            "term": 1,
+            "value": 111
+          }
+        ],
+        "label": "accept a value on the isolated old leader"
+      },
+      {
+        "events": [],
+        "label": "B and C elect B in term 2 without A"
+      },
+      {
+        "events": [
+          {
+            "boot": 1,
+            "event": "accepted",
+            "index": 1,
+            "node": 1,
+            "peer": null,
+            "term": 2,
+            "value": 222
+          }
+        ],
+        "label": "B accepts a different value at index 1"
+      },
+      {
+        "events": [
+          {
+            "boot": 1,
+            "event": "replicated",
+            "index": 1,
+            "node": 1,
+            "peer": 2,
+            "term": 2,
+            "value": 222
+          },
+          {
+            "boot": 1,
+            "event": "committed",
+            "index": 1,
+            "node": 1,
+            "peer": null,
+            "term": 2,
+            "value": 222
+          },
+          {
+            "boot": 1,
+            "event": "applied",
+            "index": 1,
+            "node": 1,
+            "peer": null,
+            "term": 2,
+            "value": 222
+          },
+          {
+            "boot": 1,
+            "event": "accepted",
+            "index": 1,
+            "node": 2,
+            "peer": null,
+            "term": 2,
+            "value": 222
+          }
+        ],
+        "label": "B commits with C"
+      },
+      {
+        "events": [],
+        "label": "A has not applied its isolated value"
+      },
+      {
+        "events": [
+          {
+            "boot": 1,
+            "event": "accepted",
+            "index": 1,
+            "node": 0,
+            "peer": null,
+            "term": 2,
+            "value": 222
+          },
+          {
+            "boot": 1,
+            "event": "committed",
+            "index": 1,
+            "node": 0,
+            "peer": null,
+            "term": 2,
+            "value": 222
+          },
+          {
+            "boot": 1,
+            "event": "applied",
+            "index": 1,
+            "node": 0,
+            "peer": null,
+            "term": 2,
+            "value": 222
+          },
+          {
+            "boot": 1,
+            "event": "replicated",
+            "index": 1,
+            "node": 1,
+            "peer": 0,
+            "term": 2,
+            "value": 222
+          }
+        ],
+        "label": "B repairs A's conflicting suffix"
+      },
+      {
+        "events": [],
+        "label": "old token is now replaced"
+      },
+      {
+        "events": [],
+        "label": "A rejects a stale AppendEntries request"
+      },
+      {
+        "events": [],
+        "label": "A refuses a same-term conflicting command at a committed index"
+      },
+      {
+        "events": [],
+        "label": "demoted A rejects new submissions"
+      },
+      {
+        "events": [],
+        "label": "client observes only the winning command on A"
+      },
+      {
+        "events": [
+          {
+            "boot": 1,
+            "event": "committed",
+            "index": 1,
+            "node": 2,
+            "peer": null,
+            "term": 2,
+            "value": 222
+          },
+          {
+            "boot": 1,
+            "event": "applied",
+            "index": 1,
+            "node": 2,
+            "peer": null,
+            "term": 2,
+            "value": 222
+          }
+        ],
+        "label": "publish the commit to C"
+      },
+      {
+        "events": [],
+        "label": "client observes only the winning command on C"
+      }
+    ]
+  },
+  "guest-mutation": "old-term entry must stay pending after majority: expected {'status': 'pending'}, observed {'status': 'applied', 'value': 11}",
+  "section-5.4.2.json": {
+    "outputs": [
+      {
+        "label": "elect A in term 1",
+        "reply": {
+          "role": "leader",
+          "term": 1
+        }
+      },
+      {
+        "label": "accept old entry on A only",
+        "reply": {
+          "index": 1,
+          "status": "accepted",
+          "term": 1
+        }
+      },
+      {
+        "label": "elect recovered A in term 2",
+        "reply": {
+          "role": "leader",
+          "term": 2
+        }
+      },
+      {
+        "label": "replicate term-1 entry to an actual majority",
+        "reply": {
+          "index": 1,
+          "status": "matched"
+        }
+      },
+      {
+        "label": "old-term entry must stay pending after majority",
+        "reply": {
+          "status": "pending"
+        }
+      },
+      {
+        "label": "client sees no applied prefix",
+        "reply": {
+          "applied": []
+        }
+      },
+      {
+        "label": "accept a current-term entry on A only",
+        "reply": {
+          "index": 2,
+          "status": "accepted",
+          "term": 2
+        }
+      },
+      {
+        "label": "current-term entry must stay pending before majority",
+        "reply": {
+          "status": "pending"
+        }
+      },
+      {
+        "label": "replicate current-term entry to majority",
+        "reply": {
+          "index": 2,
+          "status": "matched"
+        }
+      },
+      {
+        "label": "client sees both entries in index order",
+        "reply": {
+          "applied": [
+            11,
+            22
+          ]
+        }
+      },
+      {
+        "label": "old token completes as part of the prefix",
+        "reply": {
+          "status": "applied",
+          "value": 11
+        }
+      },
+      {
+        "label": "current token completes",
+        "reply": {
+          "status": "applied",
+          "value": 22
+        }
+      },
+      {
+        "label": "B waits for the updated leader commit frontier",
+        "reply": {
+          "applied": []
+        }
+      },
+      {
+        "label": "heartbeat publishes commit to B",
+        "reply": {
+          "index": 2,
+          "status": "matched"
+        }
+      },
+      {
+        "label": "batch catch-up and commit to C",
+        "reply": {
+          "index": 2,
+          "status": "matched"
+        }
+      },
+      {
+        "label": "B sees ordered prefix",
+        "reply": {
+          "applied": [
+            11,
+            22
+          ]
+        }
+      },
+      {
+        "label": "C sees ordered prefix",
+        "reply": {
+          "applied": [
+            11,
+            22
+          ]
+        }
+      },
+      {
+        "label": "B recovers the stored entry but waits for commit publication",
+        "reply": {
+          "status": "pending"
+        }
+      },
+      {
+        "label": "heartbeat republishes commit to recovered B",
+        "reply": {
+          "index": 2,
+          "status": "matched"
+        }
+      },
+      {
+        "label": "recovered B sees the same ordered prefix",
+        "reply": {
+          "applied": [
+            11,
+            22
+          ]
+        }
+      }
+    ],
+    "trace": [
+      {
+        "events": [],
+        "label": "elect A in term 1"
+      },
+      {
+        "events": [
+          {
+            "boot": 1,
+            "event": "accepted",
+            "index": 1,
+            "node": 0,
+            "peer": null,
+            "term": 1,
+            "value": 11
+          }
+        ],
+        "label": "accept old entry on A only"
+      },
+      {
+        "events": [],
+        "label": "kill A before replication"
+      },
+      {
+        "events": [],
+        "label": "restart A from disk"
+      },
+      {
+        "events": [],
+        "label": "elect recovered A in term 2"
+      },
+      {
+        "events": [
+          {
+            "boot": 2,
+            "event": "prefix-rejected",
+            "index": 1,
+            "node": 0,
+            "peer": 1
+          },
+          {
+            "boot": 2,
+            "event": "replicated",
+            "index": 1,
+            "node": 0,
+            "peer": 1,
+            "term": 1,
+            "value": 11
+          },
+          {
+            "boot": 1,
+            "event": "accepted",
+            "index": 1,
+            "node": 1,
+            "peer": null,
+            "term": 1,
+            "value": 11
+          }
+        ],
+        "label": "replicate term-1 entry to an actual majority"
+      },
+      {
+        "events": [],
+        "label": "old-term entry must stay pending after majority"
+      },
+      {
+        "events": [],
+        "label": "client sees no applied prefix"
+      },
+      {
+        "events": [
+          {
+            "boot": 2,
+            "event": "accepted",
+            "index": 2,
+            "node": 0,
+            "peer": null,
+            "term": 2,
+            "value": 22
+          }
+        ],
+        "label": "accept a current-term entry on A only"
+      },
+      {
+        "events": [],
+        "label": "current-term entry must stay pending before majority"
+      },
+      {
+        "events": [
+          {
+            "boot": 2,
+            "event": "replicated",
+            "index": 2,
+            "node": 0,
+            "peer": 1,
+            "term": 2,
+            "value": 22
+          },
+          {
+            "boot": 2,
+            "event": "committed",
+            "index": 1,
+            "node": 0,
+            "peer": null,
+            "term": 1,
+            "value": 11
+          },
+          {
+            "boot": 2,
+            "event": "committed",
+            "index": 2,
+            "node": 0,
+            "peer": null,
+            "term": 2,
+            "value": 22
+          },
+          {
+            "boot": 2,
+            "event": "applied",
+            "index": 1,
+            "node": 0,
+            "peer": null,
+            "term": 1,
+            "value": 11
+          },
+          {
+            "boot": 2,
+            "event": "applied",
+            "index": 2,
+            "node": 0,
+            "peer": null,
+            "term": 2,
+            "value": 22
+          },
+          {
+            "boot": 1,
+            "event": "accepted",
+            "index": 2,
+            "node": 1,
+            "peer": null,
+            "term": 2,
+            "value": 22
+          }
+        ],
+        "label": "replicate current-term entry to majority"
+      },
+      {
+        "events": [],
+        "label": "client sees both entries in index order"
+      },
+      {
+        "events": [],
+        "label": "old token completes as part of the prefix"
+      },
+      {
+        "events": [],
+        "label": "current token completes"
+      },
+      {
+        "events": [],
+        "label": "B waits for the updated leader commit frontier"
+      },
+      {
+        "events": [
+          {
+            "boot": 1,
+            "event": "committed",
+            "index": 1,
+            "node": 1,
+            "peer": null,
+            "term": 1,
+            "value": 11
+          },
+          {
+            "boot": 1,
+            "event": "committed",
+            "index": 2,
+            "node": 1,
+            "peer": null,
+            "term": 2,
+            "value": 22
+          },
+          {
+            "boot": 1,
+            "event": "applied",
+            "index": 1,
+            "node": 1,
+            "peer": null,
+            "term": 1,
+            "value": 11
+          },
+          {
+            "boot": 1,
+            "event": "applied",
+            "index": 2,
+            "node": 1,
+            "peer": null,
+            "term": 2,
+            "value": 22
+          }
+        ],
+        "label": "heartbeat publishes commit to B"
+      },
+      {
+        "events": [
+          {
+            "boot": 2,
+            "event": "prefix-rejected",
+            "index": 1,
+            "node": 0,
+            "peer": 2
+          },
+          {
+            "boot": 2,
+            "event": "replicated",
+            "index": 1,
+            "node": 0,
+            "peer": 2,
+            "term": 1,
+            "value": 11
+          },
+          {
+            "boot": 2,
+            "event": "replicated",
+            "index": 2,
+            "node": 0,
+            "peer": 2,
+            "term": 2,
+            "value": 22
+          },
+          {
+            "boot": 1,
+            "event": "accepted",
+            "index": 1,
+            "node": 2,
+            "peer": null,
+            "term": 1,
+            "value": 11
+          },
+          {
+            "boot": 1,
+            "event": "accepted",
+            "index": 2,
+            "node": 2,
+            "peer": null,
+            "term": 2,
+            "value": 22
+          },
+          {
+            "boot": 1,
+            "event": "committed",
+            "index": 1,
+            "node": 2,
+            "peer": null,
+            "term": 1,
+            "value": 11
+          },
+          {
+            "boot": 1,
+            "event": "committed",
+            "index": 2,
+            "node": 2,
+            "peer": null,
+            "term": 2,
+            "value": 22
+          },
+          {
+            "boot": 1,
+            "event": "applied",
+            "index": 1,
+            "node": 2,
+            "peer": null,
+            "term": 1,
+            "value": 11
+          },
+          {
+            "boot": 1,
+            "event": "applied",
+            "index": 2,
+            "node": 2,
+            "peer": null,
+            "term": 2,
+            "value": 22
+          }
+        ],
+        "label": "batch catch-up and commit to C"
+      },
+      {
+        "events": [],
+        "label": "B sees ordered prefix"
+      },
+      {
+        "events": [],
+        "label": "C sees ordered prefix"
+      },
+      {
+        "events": [],
+        "label": "kill B after it acknowledged and applied"
+      },
+      {
+        "events": [],
+        "label": "restart B from disk"
+      },
+      {
+        "events": [],
+        "label": "B recovers the stored entry but waits for commit publication"
+      },
+      {
+        "events": [
+          {
+            "boot": 2,
+            "event": "committed",
+            "index": 1,
+            "node": 1,
+            "peer": null,
+            "term": 1,
+            "value": 11
+          },
+          {
+            "boot": 2,
+            "event": "committed",
+            "index": 2,
+            "node": 1,
+            "peer": null,
+            "term": 2,
+            "value": 22
+          },
+          {
+            "boot": 2,
+            "event": "applied",
+            "index": 1,
+            "node": 1,
+            "peer": null,
+            "term": 1,
+            "value": 11
+          },
+          {
+            "boot": 2,
+            "event": "applied",
+            "index": 2,
+            "node": 1,
+            "peer": null,
+            "term": 2,
+            "value": 22
+          }
+        ],
+        "label": "heartbeat republishes commit to recovered B"
+      },
+      {
+        "events": [],
+        "label": "recovered B sees the same ordered prefix"
+      }
+    ]
+  }
+}

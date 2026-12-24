@@ -1,0 +1,4 @@
+COMMAND   PID         USER   FD   TYPE            DEVICE SIZE/OFF NODE NAME
+homed   70756 jimmyhmiller   49u  IPv4 0x98a06f017af804b      0t0  UDP *:51259
+net.inet.ip.portrange.first: 49152
+net.inet.ip.portrange.hifirst: 49152

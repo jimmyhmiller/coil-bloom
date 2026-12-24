@@ -1,0 +1,1363 @@
+{
+  "live": {
+    "observations": {
+      "failover_ms": 257.82,
+      "first": {
+        "status": "applied",
+        "value": 101
+      },
+      "first_prefixes": {
+        "0": [
+          101
+        ],
+        "1": [
+          101
+        ],
+        "2": [
+          101
+        ]
+      },
+      "leaders": [
+        {
+          "node": 0,
+          "term": 1
+        },
+        {
+          "node": 1,
+          "term": 2
+        }
+      ],
+      "majority_after_failure": {
+        "1": [
+          101,
+          202
+        ],
+        "2": [
+          101,
+          202
+        ]
+      },
+      "rejoined_prefixes": {
+        "0": [
+          101,
+          202
+        ],
+        "1": [
+          101,
+          202
+        ],
+        "2": [
+          101,
+          202
+        ]
+      },
+      "second": {
+        "status": "applied",
+        "token": {
+          "index": 2,
+          "term": 2
+        },
+        "value": 202
+      }
+    },
+    "trace": [
+      {
+        "events": [
+          {
+            "boot": 1,
+            "event": "accepted",
+            "index": 1,
+            "node": 0,
+            "peer": null,
+            "term": 1,
+            "value": 101
+          },
+          {
+            "boot": 1,
+            "event": "replicated",
+            "index": 1,
+            "node": 0,
+            "peer": 1,
+            "term": 1,
+            "value": 101
+          },
+          {
+            "boot": 1,
+            "event": "committed",
+            "index": 1,
+            "node": 0,
+            "peer": null,
+            "term": 1,
+            "value": 101
+          },
+          {
+            "boot": 1,
+            "event": "applied",
+            "index": 1,
+            "node": 0,
+            "peer": null,
+            "term": 1,
+            "value": 101
+          },
+          {
+            "boot": 1,
+            "event": "replicated",
+            "index": 1,
+            "node": 0,
+            "peer": 2,
+            "term": 1,
+            "value": 101
+          },
+          {
+            "boot": 1,
+            "event": "accepted",
+            "index": 1,
+            "node": 1,
+            "peer": null,
+            "term": 1,
+            "value": 101
+          },
+          {
+            "boot": 1,
+            "event": "committed",
+            "index": 1,
+            "node": 1,
+            "peer": null,
+            "term": 1,
+            "value": 101
+          },
+          {
+            "boot": 1,
+            "event": "applied",
+            "index": 1,
+            "node": 1,
+            "peer": null,
+            "term": 1,
+            "value": 101
+          },
+          {
+            "boot": 1,
+            "event": "accepted",
+            "index": 1,
+            "node": 2,
+            "peer": null,
+            "term": 1,
+            "value": 101
+          },
+          {
+            "boot": 1,
+            "event": "committed",
+            "index": 1,
+            "node": 2,
+            "peer": null,
+            "term": 1,
+            "value": 101
+          },
+          {
+            "boot": 1,
+            "event": "applied",
+            "index": 1,
+            "node": 2,
+            "peer": null,
+            "term": 1,
+            "value": 101
+          }
+        ],
+        "label": "initial live election, idle heartbeats, and append"
+      },
+      {
+        "events": [
+          {
+            "boot": 1,
+            "event": "replicated",
+            "index": 1,
+            "node": 1,
+            "peer": 2,
+            "term": 1,
+            "value": 101
+          },
+          {
+            "boot": 1,
+            "event": "accepted",
+            "index": 2,
+            "node": 1,
+            "peer": null,
+            "term": 2,
+            "value": 202
+          },
+          {
+            "boot": 1,
+            "event": "replicated",
+            "index": 2,
+            "node": 1,
+            "peer": 2,
+            "term": 2,
+            "value": 202
+          },
+          {
+            "boot": 1,
+            "event": "committed",
+            "index": 2,
+            "node": 1,
+            "peer": null,
+            "term": 2,
+            "value": 202
+          },
+          {
+            "boot": 1,
+            "event": "applied",
+            "index": 2,
+            "node": 1,
+            "peer": null,
+            "term": 2,
+            "value": 202
+          },
+          {
+            "boot": 1,
+            "event": "accepted",
+            "index": 2,
+            "node": 2,
+            "peer": null,
+            "term": 2,
+            "value": 202
+          },
+          {
+            "boot": 1,
+            "event": "committed",
+            "index": 2,
+            "node": 2,
+            "peer": null,
+            "term": 2,
+            "value": 202
+          },
+          {
+            "boot": 1,
+            "event": "applied",
+            "index": 2,
+            "node": 2,
+            "peer": null,
+            "term": 2,
+            "value": 202
+          }
+        ],
+        "label": "kill leader, elect replacement, and append"
+      },
+      {
+        "events": [
+          {
+            "boot": 2,
+            "event": "accepted",
+            "index": 2,
+            "node": 0,
+            "peer": null,
+            "term": 2,
+            "value": 202
+          },
+          {
+            "boot": 2,
+            "event": "committed",
+            "index": 1,
+            "node": 0,
+            "peer": null,
+            "term": 1,
+            "value": 101
+          },
+          {
+            "boot": 2,
+            "event": "committed",
+            "index": 2,
+            "node": 0,
+            "peer": null,
+            "term": 2,
+            "value": 202
+          },
+          {
+            "boot": 2,
+            "event": "applied",
+            "index": 1,
+            "node": 0,
+            "peer": null,
+            "term": 1,
+            "value": 101
+          },
+          {
+            "boot": 2,
+            "event": "applied",
+            "index": 2,
+            "node": 0,
+            "peer": null,
+            "term": 2,
+            "value": 202
+          },
+          {
+            "boot": 1,
+            "event": "replicated",
+            "index": 1,
+            "node": 1,
+            "peer": 0,
+            "term": 1,
+            "value": 101
+          },
+          {
+            "boot": 1,
+            "event": "replicated",
+            "index": 2,
+            "node": 1,
+            "peer": 0,
+            "term": 2,
+            "value": 202
+          }
+        ],
+        "label": "reintegrate old node and catch up by heartbeat"
+      }
+    ]
+  },
+  "replay": {
+    "steps": [
+      {
+        "label": "election timeout on A",
+        "messages": [
+          {
+            "body": {
+              "candidate": 0,
+              "last": 0,
+              "last_term": 0,
+              "op": "vote",
+              "term": 1
+            },
+            "disposition": "delivered",
+            "peer": 1,
+            "reply": {
+              "granted": true,
+              "term": 1
+            },
+            "source": 0,
+            "ticket": 1
+          },
+          {
+            "body": {
+              "candidate": 0,
+              "last": 0,
+              "last_term": 0,
+              "op": "vote",
+              "term": 1
+            },
+            "disposition": "reply-delayed",
+            "peer": 2,
+            "reply": {
+              "granted": true,
+              "term": 1
+            },
+            "source": 0,
+            "ticket": 2
+          }
+        ]
+      },
+      {
+        "label": "new leader sends empty heartbeats",
+        "messages": [
+          {
+            "body": {
+              "commit": 0,
+              "entries": [],
+              "leader": 0,
+              "op": "append",
+              "prev": 0,
+              "prev_term": 0,
+              "term": 1
+            },
+            "disposition": "delivered",
+            "peer": 1,
+            "reply": {
+              "matched": 0,
+              "status": 1,
+              "term": 1
+            },
+            "source": 0,
+            "ticket": 3
+          },
+          {
+            "body": {
+              "commit": 0,
+              "entries": [],
+              "leader": 0,
+              "op": "append",
+              "prev": 0,
+              "prev_term": 0,
+              "term": 1
+            },
+            "disposition": "delivered",
+            "peer": 2,
+            "reply": {
+              "matched": 0,
+              "status": 1,
+              "term": 1
+            },
+            "source": 0,
+            "ticket": 4
+          }
+        ]
+      },
+      {
+        "label": "idle heartbeat keeps peers in term 1",
+        "messages": [
+          {
+            "body": {
+              "commit": 0,
+              "entries": [],
+              "leader": 0,
+              "op": "append",
+              "prev": 0,
+              "prev_term": 0,
+              "term": 1
+            },
+            "disposition": "delivered",
+            "peer": 1,
+            "reply": {
+              "matched": 0,
+              "status": 1,
+              "term": 1
+            },
+            "source": 0,
+            "ticket": 5
+          },
+          {
+            "body": {
+              "commit": 0,
+              "entries": [],
+              "leader": 0,
+              "op": "append",
+              "prev": 0,
+              "prev_term": 0,
+              "term": 1
+            },
+            "disposition": "delivered",
+            "peer": 2,
+            "reply": {
+              "matched": 0,
+              "status": 1,
+              "term": 1
+            },
+            "source": 0,
+            "ticket": 6
+          }
+        ]
+      },
+      {
+        "label": "A leads term 1",
+        "reply": {
+          "committed": 0,
+          "last": 0,
+          "leader": 0,
+          "role": "leader",
+          "term": 1
+        }
+      },
+      {
+        "label": "client appends 17",
+        "reply": {
+          "index": 1,
+          "status": "accepted",
+          "term": 1
+        }
+      },
+      {
+        "label": "replicate 17 by scheduler",
+        "messages": [
+          {
+            "body": {
+              "commit": 0,
+              "entries": [
+                [
+                  1,
+                  17
+                ]
+              ],
+              "leader": 0,
+              "op": "append",
+              "prev": 0,
+              "prev_term": 0,
+              "term": 1
+            },
+            "disposition": "delivered",
+            "peer": 1,
+            "reply": {
+              "matched": 1,
+              "status": 1,
+              "term": 1
+            },
+            "source": 0,
+            "ticket": 7
+          },
+          {
+            "body": {
+              "commit": 0,
+              "entries": [
+                [
+                  1,
+                  17
+                ]
+              ],
+              "leader": 0,
+              "op": "append",
+              "prev": 0,
+              "prev_term": 0,
+              "term": 1
+            },
+            "disposition": "delivered",
+            "peer": 2,
+            "reply": {
+              "matched": 1,
+              "status": 1,
+              "term": 1
+            },
+            "source": 0,
+            "ticket": 8
+          }
+        ]
+      },
+      {
+        "label": "publish first commit",
+        "messages": [
+          {
+            "body": {
+              "commit": 1,
+              "entries": [],
+              "leader": 0,
+              "op": "append",
+              "prev": 1,
+              "prev_term": 1,
+              "term": 1
+            },
+            "disposition": "delivered",
+            "peer": 1,
+            "reply": {
+              "matched": 1,
+              "status": 1,
+              "term": 1
+            },
+            "source": 0,
+            "ticket": 9
+          },
+          {
+            "body": {
+              "commit": 1,
+              "entries": [],
+              "leader": 0,
+              "op": "append",
+              "prev": 1,
+              "prev_term": 1,
+              "term": 1
+            },
+            "disposition": "delivered",
+            "peer": 2,
+            "reply": {
+              "matched": 1,
+              "status": 1,
+              "term": 1
+            },
+            "source": 0,
+            "ticket": 10
+          }
+        ]
+      },
+      {
+        "label": "client observes first application",
+        "reply": {
+          "status": "applied",
+          "value": 17
+        }
+      },
+      {
+        "label": "isolate A at both TCP link boundaries"
+      },
+      {
+        "label": "isolated A accepts a local-only suffix",
+        "reply": {
+          "index": 2,
+          "status": "accepted",
+          "term": 1
+        }
+      },
+      {
+        "label": "drop A's replication",
+        "messages": [
+          {
+            "body": {
+              "commit": 1,
+              "entries": [
+                [
+                  1,
+                  99
+                ]
+              ],
+              "leader": 0,
+              "op": "append",
+              "prev": 1,
+              "prev_term": 1,
+              "term": 1
+            },
+            "disposition": "dropped",
+            "peer": 1,
+            "source": 0,
+            "ticket": 11
+          },
+          {
+            "body": {
+              "commit": 1,
+              "entries": [
+                [
+                  1,
+                  99
+                ]
+              ],
+              "leader": 0,
+              "op": "append",
+              "prev": 1,
+              "prev_term": 1,
+              "term": 1
+            },
+            "disposition": "dropped",
+            "peer": 2,
+            "source": 0,
+            "ticket": 12
+          }
+        ]
+      },
+      {
+        "label": "B times out and wins term 2",
+        "messages": [
+          {
+            "body": {
+              "commit": 1,
+              "entries": [
+                [
+                  1,
+                  99
+                ]
+              ],
+              "leader": 0,
+              "op": "append",
+              "prev": 1,
+              "prev_term": 1,
+              "term": 1
+            },
+            "disposition": "dropped",
+            "peer": 1,
+            "source": 0,
+            "ticket": 13
+          },
+          {
+            "body": {
+              "commit": 1,
+              "entries": [
+                [
+                  1,
+                  99
+                ]
+              ],
+              "leader": 0,
+              "op": "append",
+              "prev": 1,
+              "prev_term": 1,
+              "term": 1
+            },
+            "disposition": "dropped",
+            "peer": 2,
+            "source": 0,
+            "ticket": 14
+          },
+          {
+            "body": {
+              "candidate": 1,
+              "last": 1,
+              "last_term": 1,
+              "op": "vote",
+              "term": 2
+            },
+            "disposition": "dropped",
+            "peer": 0,
+            "source": 1,
+            "ticket": 1
+          },
+          {
+            "body": {
+              "candidate": 1,
+              "last": 1,
+              "last_term": 1,
+              "op": "vote",
+              "term": 2
+            },
+            "disposition": "delivered",
+            "peer": 2,
+            "reply": {
+              "granted": true,
+              "term": 2
+            },
+            "source": 1,
+            "ticket": 2
+          }
+        ]
+      },
+      {
+        "label": "B sends heartbeats as the replacement",
+        "messages": [
+          {
+            "body": {
+              "commit": 1,
+              "entries": [],
+              "leader": 1,
+              "op": "append",
+              "prev": 1,
+              "prev_term": 1,
+              "term": 2
+            },
+            "disposition": "dropped",
+            "peer": 0,
+            "source": 1,
+            "ticket": 3
+          },
+          {
+            "body": {
+              "commit": 1,
+              "entries": [],
+              "leader": 1,
+              "op": "append",
+              "prev": 1,
+              "prev_term": 1,
+              "term": 2
+            },
+            "disposition": "delivered",
+            "peer": 2,
+            "reply": {
+              "matched": 1,
+              "status": 1,
+              "term": 2
+            },
+            "source": 1,
+            "ticket": 4
+          }
+        ]
+      },
+      {
+        "label": "B leads term 2",
+        "reply": {
+          "committed": 1,
+          "last": 1,
+          "leader": 1,
+          "role": "leader",
+          "term": 2
+        }
+      },
+      {
+        "label": "client appends again on B",
+        "reply": {
+          "index": 2,
+          "status": "accepted",
+          "term": 2
+        }
+      },
+      {
+        "label": "replicate the replacement entry",
+        "messages": [
+          {
+            "body": {
+              "commit": 1,
+              "entries": [
+                [
+                  2,
+                  23
+                ]
+              ],
+              "leader": 1,
+              "op": "append",
+              "prev": 1,
+              "prev_term": 1,
+              "term": 2
+            },
+            "disposition": "dropped",
+            "peer": 0,
+            "source": 1,
+            "ticket": 5
+          },
+          {
+            "body": {
+              "commit": 1,
+              "entries": [
+                [
+                  2,
+                  23
+                ]
+              ],
+              "leader": 1,
+              "op": "append",
+              "prev": 1,
+              "prev_term": 1,
+              "term": 2
+            },
+            "disposition": "delivered",
+            "peer": 2,
+            "reply": {
+              "matched": 2,
+              "status": 1,
+              "term": 2
+            },
+            "source": 1,
+            "ticket": 6
+          }
+        ]
+      },
+      {
+        "label": "publish second commit",
+        "messages": [
+          {
+            "body": {
+              "commit": 2,
+              "entries": [
+                [
+                  2,
+                  23
+                ]
+              ],
+              "leader": 1,
+              "op": "append",
+              "prev": 1,
+              "prev_term": 1,
+              "term": 2
+            },
+            "disposition": "dropped",
+            "peer": 0,
+            "source": 1,
+            "ticket": 7
+          },
+          {
+            "body": {
+              "commit": 2,
+              "entries": [],
+              "leader": 1,
+              "op": "append",
+              "prev": 2,
+              "prev_term": 2,
+              "term": 2
+            },
+            "disposition": "delivered",
+            "peer": 2,
+            "reply": {
+              "matched": 2,
+              "status": 1,
+              "term": 2
+            },
+            "source": 1,
+            "ticket": 8
+          }
+        ]
+      },
+      {
+        "label": "client observes replacement apply",
+        "reply": {
+          "status": "applied",
+          "value": 23
+        }
+      },
+      {
+        "label": "isolated entry is still pending on A",
+        "reply": {
+          "status": "pending"
+        }
+      },
+      {
+        "label": "restore A's links"
+      },
+      {
+        "label": "converge after healing",
+        "messages": [
+          {
+            "body": {
+              "commit": 1,
+              "entries": [
+                [
+                  1,
+                  99
+                ]
+              ],
+              "leader": 0,
+              "op": "append",
+              "prev": 1,
+              "prev_term": 1,
+              "term": 1
+            },
+            "disposition": "delivered",
+            "peer": 1,
+            "reply": {
+              "matched": 0,
+              "status": -1,
+              "term": 2
+            },
+            "source": 0,
+            "ticket": 15
+          },
+          {
+            "body": {
+              "commit": 1,
+              "entries": [
+                [
+                  1,
+                  99
+                ]
+              ],
+              "leader": 0,
+              "op": "append",
+              "prev": 1,
+              "prev_term": 1,
+              "term": 1
+            },
+            "disposition": "delivered",
+            "peer": 2,
+            "reply": {
+              "matched": 0,
+              "status": -1,
+              "term": 2
+            },
+            "source": 0,
+            "ticket": 16
+          },
+          {
+            "body": {
+              "commit": 2,
+              "entries": [
+                [
+                  2,
+                  23
+                ]
+              ],
+              "leader": 1,
+              "op": "append",
+              "prev": 1,
+              "prev_term": 1,
+              "term": 2
+            },
+            "disposition": "delivered",
+            "peer": 0,
+            "reply": {
+              "matched": 2,
+              "status": 1,
+              "term": 2
+            },
+            "source": 1,
+            "ticket": 9
+          },
+          {
+            "body": {
+              "commit": 2,
+              "entries": [],
+              "leader": 1,
+              "op": "append",
+              "prev": 2,
+              "prev_term": 2,
+              "term": 2
+            },
+            "disposition": "delivered",
+            "peer": 2,
+            "reply": {
+              "matched": 2,
+              "status": 1,
+              "term": 2
+            },
+            "source": 1,
+            "ticket": 10
+          }
+        ]
+      },
+      {
+        "label": "deliver a delayed term-1 vote reply to A"
+      },
+      {
+        "label": "old A has stepped down",
+        "reply": {
+          "committed": 2,
+          "last": 2,
+          "leader": 1,
+          "role": "follower",
+          "term": 2
+        }
+      },
+      {
+        "label": "the isolated client's token was replaced",
+        "reply": {
+          "status": "replaced"
+        }
+      },
+      {
+        "label": "A applied the winning prefix",
+        "reply": {
+          "applied": [
+            17,
+            23
+          ]
+        }
+      },
+      {
+        "label": "B applied the winning prefix",
+        "reply": {
+          "applied": [
+            17,
+            23
+          ]
+        }
+      },
+      {
+        "label": "C applied the winning prefix",
+        "reply": {
+          "applied": [
+            17,
+            23
+          ]
+        }
+      }
+    ],
+    "trace": [
+      {
+        "events": [],
+        "label": "election timeout on A"
+      },
+      {
+        "events": [],
+        "label": "new leader sends empty heartbeats"
+      },
+      {
+        "events": [],
+        "label": "idle heartbeat keeps peers in term 1"
+      },
+      {
+        "events": [],
+        "label": "A leads term 1"
+      },
+      {
+        "events": [
+          {
+            "boot": 1,
+            "event": "accepted",
+            "index": 1,
+            "node": 0,
+            "peer": null,
+            "term": 1,
+            "value": 17
+          }
+        ],
+        "label": "client appends 17"
+      },
+      {
+        "events": [
+          {
+            "boot": 1,
+            "event": "replicated",
+            "index": 1,
+            "node": 0,
+            "peer": 1,
+            "term": 1,
+            "value": 17
+          },
+          {
+            "boot": 1,
+            "event": "committed",
+            "index": 1,
+            "node": 0,
+            "peer": null,
+            "term": 1,
+            "value": 17
+          },
+          {
+            "boot": 1,
+            "event": "applied",
+            "index": 1,
+            "node": 0,
+            "peer": null,
+            "term": 1,
+            "value": 17
+          },
+          {
+            "boot": 1,
+            "event": "replicated",
+            "index": 1,
+            "node": 0,
+            "peer": 2,
+            "term": 1,
+            "value": 17
+          },
+          {
+            "boot": 1,
+            "event": "accepted",
+            "index": 1,
+            "node": 1,
+            "peer": null,
+            "term": 1,
+            "value": 17
+          },
+          {
+            "boot": 1,
+            "event": "accepted",
+            "index": 1,
+            "node": 2,
+            "peer": null,
+            "term": 1,
+            "value": 17
+          }
+        ],
+        "label": "replicate 17 by scheduler"
+      },
+      {
+        "events": [
+          {
+            "boot": 1,
+            "event": "committed",
+            "index": 1,
+            "node": 1,
+            "peer": null,
+            "term": 1,
+            "value": 17
+          },
+          {
+            "boot": 1,
+            "event": "applied",
+            "index": 1,
+            "node": 1,
+            "peer": null,
+            "term": 1,
+            "value": 17
+          },
+          {
+            "boot": 1,
+            "event": "committed",
+            "index": 1,
+            "node": 2,
+            "peer": null,
+            "term": 1,
+            "value": 17
+          },
+          {
+            "boot": 1,
+            "event": "applied",
+            "index": 1,
+            "node": 2,
+            "peer": null,
+            "term": 1,
+            "value": 17
+          }
+        ],
+        "label": "publish first commit"
+      },
+      {
+        "events": [],
+        "label": "client observes first application"
+      },
+      {
+        "events": [],
+        "label": "isolate A at both TCP link boundaries"
+      },
+      {
+        "events": [
+          {
+            "boot": 1,
+            "event": "accepted",
+            "index": 2,
+            "node": 0,
+            "peer": null,
+            "term": 1,
+            "value": 99
+          }
+        ],
+        "label": "isolated A accepts a local-only suffix"
+      },
+      {
+        "events": [],
+        "label": "drop A's replication"
+      },
+      {
+        "events": [],
+        "label": "B times out and wins term 2"
+      },
+      {
+        "events": [
+          {
+            "boot": 1,
+            "event": "replicated",
+            "index": 1,
+            "node": 1,
+            "peer": 2,
+            "term": 1,
+            "value": 17
+          }
+        ],
+        "label": "B sends heartbeats as the replacement"
+      },
+      {
+        "events": [],
+        "label": "B leads term 2"
+      },
+      {
+        "events": [
+          {
+            "boot": 1,
+            "event": "accepted",
+            "index": 2,
+            "node": 1,
+            "peer": null,
+            "term": 2,
+            "value": 23
+          }
+        ],
+        "label": "client appends again on B"
+      },
+      {
+        "events": [
+          {
+            "boot": 1,
+            "event": "replicated",
+            "index": 2,
+            "node": 1,
+            "peer": 2,
+            "term": 2,
+            "value": 23
+          },
+          {
+            "boot": 1,
+            "event": "committed",
+            "index": 2,
+            "node": 1,
+            "peer": null,
+            "term": 2,
+            "value": 23
+          },
+          {
+            "boot": 1,
+            "event": "applied",
+            "index": 2,
+            "node": 1,
+            "peer": null,
+            "term": 2,
+            "value": 23
+          },
+          {
+            "boot": 1,
+            "event": "accepted",
+            "index": 2,
+            "node": 2,
+            "peer": null,
+            "term": 2,
+            "value": 23
+          }
+        ],
+        "label": "replicate the replacement entry"
+      },
+      {
+        "events": [
+          {
+            "boot": 1,
+            "event": "committed",
+            "index": 2,
+            "node": 2,
+            "peer": null,
+            "term": 2,
+            "value": 23
+          },
+          {
+            "boot": 1,
+            "event": "applied",
+            "index": 2,
+            "node": 2,
+            "peer": null,
+            "term": 2,
+            "value": 23
+          }
+        ],
+        "label": "publish second commit"
+      },
+      {
+        "events": [],
+        "label": "client observes replacement apply"
+      },
+      {
+        "events": [],
+        "label": "isolated entry is still pending on A"
+      },
+      {
+        "events": [],
+        "label": "restore A's links"
+      },
+      {
+        "events": [
+          {
+            "boot": 1,
+            "event": "accepted",
+            "index": 2,
+            "node": 0,
+            "peer": null,
+            "term": 2,
+            "value": 23
+          },
+          {
+            "boot": 1,
+            "event": "committed",
+            "index": 2,
+            "node": 0,
+            "peer": null,
+            "term": 2,
+            "value": 23
+          },
+          {
+            "boot": 1,
+            "event": "applied",
+            "index": 2,
+            "node": 0,
+            "peer": null,
+            "term": 2,
+            "value": 23
+          },
+          {
+            "boot": 1,
+            "event": "replicated",
+            "index": 1,
+            "node": 1,
+            "peer": 0,
+            "term": 1,
+            "value": 17
+          },
+          {
+            "boot": 1,
+            "event": "replicated",
+            "index": 2,
+            "node": 1,
+            "peer": 0,
+            "term": 2,
+            "value": 23
+          }
+        ],
+        "label": "converge after healing"
+      },
+      {
+        "events": [],
+        "label": "deliver a delayed term-1 vote reply to A"
+      },
+      {
+        "events": [],
+        "label": "old A has stepped down"
+      },
+      {
+        "events": [],
+        "label": "the isolated client's token was replaced"
+      },
+      {
+        "events": [],
+        "label": "A applied the winning prefix"
+      },
+      {
+        "events": [],
+        "label": "B applied the winning prefix"
+      },
+      {
+        "events": [],
+        "label": "C applied the winning prefix"
+      }
+    ]
+  }
+}

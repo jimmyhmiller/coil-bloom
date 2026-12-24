@@ -1,0 +1,26 @@
+Check output: /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.OzzGGiQ4
+Validated 234 observations and exhaustive bottom/ACI across Permissions, Diamond
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/invalid/bad.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/invalid/bad.bloom:5:10: join entry is outside the carrier
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/invalid/not-associative.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/invalid/not-associative.bloom:1:9: join must be associative
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.OzzGGiQ4/rules-plain
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.OzzGGiQ4/rules-trace
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/rules/fixtures/cycle.rules' with reader 'ground.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/rules/fixtures/cycle.rules:2:1: recursive rules are outside this fragment
+broken budget 1: 4/7 violations
+broken budget 2: 18/22 violations
+fixed budget 1: 0/7 violations
+fixed budget 2: 12/22 violations
+Guest rules: AND/OR search, exhaustive cross-check, replay and plain/trace equivalence passed
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.OzzGGiQ4/quorum
+Hand-fed transport experiment and replay passed
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.OzzGGiQ4/vote
+4116 native vote comparisons, three localhost voters, and process crash/restart passed
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.OzzGGiQ4/raft-core
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.OzzGGiQ4/raft-mutant
+16 guest decision cases, heartbeat commit cap, and trace monitor rejection passed
+section-5.4.2.json: 24 steps, matching normal and traced replies
+conflict.json: 14 steps, matching normal and traced replies
+guest mutation rejected: old-term entry must stay pending after majority: expected {'status': 'pending'}, observed {'status': 'applied', 'value': 11}
+27 deterministic steps, including message loss, reply delay and rejoin
+live election, heartbeat, append, leader kill, failover and catch-up passed
+Byte batches: strict acceptance, majority apply, exact collision rejection, restart, and partition offsets passed
+Stock Kafka 4.0.0 produce, fetch, failover and wire rejection passed

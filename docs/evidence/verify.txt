@@ -1,0 +1,34 @@
+Check output: /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.XjmNe9gU
+Validated 234 observations across Permissions, Diamond
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/invalid/bad.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/invalid/bad.bloom:5:10: join entry is outside the carrier
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/invalid/not-associative.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/invalid/not-associative.bloom:1:9: join must be associative
+'Bloom.bottom_le' does not depend on any axioms
+'Bloom.join_upper_left' does not depend on any axioms
+'Bloom.join_upper_right' does not depend on any axioms
+'Bloom.join_least' does not depend on any axioms
+'Bloom.join_monotone_left' does not depend on any axioms
+'Bloom.mergeFrom_join' depends on axioms: [propext]
+'Bloom.replay_idempotent' depends on axioms: [propext]
+'Bloom.swap_next' depends on axioms: [propext]
+'Bloom.duplicate_next' depends on axioms: [propext]
+'Bloom.Election.term_nondecreasing' depends on axioms: [propext]
+'Bloom.Election.retain_in_unchanged_term' depends on axioms: [propext]
+'Bloom.Election.history_term_nondecreasing' depends on axioms: [propext]
+'Bloom.Election.history_preserves_vote' depends on axioms: [propext]
+'Bloom.Election.same_term_retains_vote' depends on axioms: [propext]
+'Bloom.Election.same_term_declines_conflict' depends on axioms: [propext]
+'Bloom.Election.pair_intersects' does not depend on any axioms
+'Bloom.Election.unique_candidate' does not depend on any axioms
+'Permissions.laws' depends on axioms: [propext, Quot.sound]
+'Permissions.replay' depends on axioms: [propext, Quot.sound]
+'Diamond.laws' depends on axioms: [propext, Quot.sound]
+'Diamond.replay' depends on axioms: [propext, Quot.sound]
+Checked 21 theorem axiom reports
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.XjmNe9gU/quorum
+Fault campaign and recorded trace replay passed
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.XjmNe9gU/vote
+4116 native vote comparisons, three localhost voters, and process crash/restart passed
+
+Manual negative checks on copies of gate inputs:
+- Changing the compiled Permissions join at (0, 0) from 0 to 3 was rejected.
+- Adding sorryAx to the recorded Permissions.laws axiom report was rejected.

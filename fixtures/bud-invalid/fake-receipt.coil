@@ -1,0 +1,5 @@
+(module bud_invalid.fake_receipt)
+(import "bud_invalid.bad_fake_receipt")
+
+(defn main [] (-> i64)
+  0)

@@ -1,0 +1,162 @@
+(module bloom.bud-wal-cache-check)
+(import "bloom.bud-wal-cache" :as cache)
+(import "bloom.bud-durable" :as disk)
+(import "bloom.bud-journal-file" :as journal)
+(import "bloom.bud-file" :as file)
+(import "bloom.bud-codec" :as codec)
+(import "coil.alloc" :as alloc :use [malloc-allocator])
+(import "coil.primitive" :as primitive)
+(import "coil.os" :as os)
+(import "coil.slice" :use [subslice])
+(import "coil.str" :as str)
+
+(const PAYLOAD 65140)
+
+(const FRAME_BYTES (+ PAYLOAD 32))
+
+(defn expected-byte [(entry i64) (at i64)] (-> u8)
+  (primitive/cast u8 (% (+ (* 71 entry) (* 19 at) (/ at 256)) 256)))
+
+(defn encode! [(buffer (slice u8)) (entry i64)] (-> void)
+  (let [size (+ PAYLOAD 8)
+        (mut w)
+          (codec/Writer
+            :bytes buffer
+            :at 0
+            :ok true)]
+    (codec/put-word! (mut w) size)
+    (codec/put-word! (mut w) (primitive/ixor size -1))
+    (codec/put-word! (mut w) entry)
+    (for i (range 0 PAYLOAD)
+      (codec/put! (mut w) (primitive/cast i64 (expected-byte entry i))))
+    (codec/put-word! (mut w) (codec/crc32c (subslice buffer 16 (+ 16 size))))
+    (assert (and (.ok w) (= (.at w) FRAME_BYTES)))))
+
+(defn location [(segment i64) (at i64)] (-> cache/Location)
+  (cache/Location
+    :segment segment
+    :frame at
+    :at 8
+    :size PAYLOAD))
+
+(defn write! [(store disk/Store) (count i64)] (-> void)
+  (assert (journal/initialize! (.handle store)))
+  (let [(mut segment) 0
+        (mut end) 0
+        buffer (subslice (.buffer store) 0 FRAME_BYTES)]
+    (for id (range 0 count)
+      (encode! buffer id)
+      (let [publication
+              (disk/append! store
+                            segment
+                            buffer
+                            false
+                            (primitive/fnptr-of file/ignore))]
+        (assert (= (.status publication) file/COMMITTED))
+        (when (> (+ end FRAME_BYTES) journal/FILE_LIMIT)
+          (set! segment (+ segment 1))
+          (set! end 0))
+        (assert (= (.segment publication) segment))
+        (assert (= (.offset publication) end))
+        (set! end (+ end FRAME_BYTES))
+        ;; Reading an older frame uses a different descriptor from the writer.
+        (assert (= (disk/read-frame! (.handle store) 0 0 buffer) FRAME_BYTES)))))
+  (println "Published {} cached frames of {} bytes with exact segment offsets"
+           count
+           FRAME_BYTES))
+
+(defn verify! [(hot (mut cache/Cache))
+               (at cache/Location)
+               (entry i64)
+               (target (slice u8))] (-> void)
+  (assert (cache/read! (mut hot) at target))
+  (for i (range 0 PAYLOAD) (assert (= (get target i) (expected-byte entry i)))))
+
+(defn recover-index! [(store disk/Store) (locations (slice cache/Location))]
+  (-> void)
+  (let [last (journal/last-segment (.handle store))
+        (mut id) 0]
+    (assert (>= last 0))
+    (for segment (range 0 (+ last 1))
+      (let [fd (journal/open-read! (.handle store) segment)]
+        (assert (>= fd 0))
+        (defer (os/close fd))
+        (let [end (journal/lseek fd 0 2)
+              (mut offset) 0]
+          (assert (> end 0))
+          (while (< offset end)
+            (let [size
+                    (disk/read-frame! (.handle store)
+                                      segment
+                                      offset
+                                      (.buffer store))
+                  (mut row) (codec/Reader :bytes (.buffer store) :at 16)]
+              (assert (and (= size FRAME_BYTES) (<= (+ offset size) end)))
+              (assert (= (match (codec/word! (mut row))
+                           (Some [n] n)
+                           (None [] -1))
+                         id))
+              (assert (< id (len locations)))
+              (store! (primitive/index (data locations) id)
+                      (location segment offset))
+              (set! id (+ id 1))
+              (set! offset (+ offset size)))))))
+    (assert (= id (len locations)))))
+
+(defn read-history! [(store disk/Store) (count i64)] (-> void)
+  (let [a (malloc-allocator)
+        (mut hot) (cache/init! a (.handle store) 2)
+        locations
+          (match (alloc/alloc [cache/Location] a count)
+            (Some [buffer] buffer)
+            (None [] (assert false) []))
+        target (subslice (.buffer store) 0 PAYLOAD)]
+    (defer (alloc/free [cache/Location] a locations))
+    (defer (cache/close! hot))
+    (recover-index! store locations)
+    (for i (range 0 count) (verify! (mut hot) (get locations i) i target))
+    (assert (= (cache/lookup hot (get locations 0)) -1))
+    (verify! (mut hot) (get locations 0) 0 target)
+    (verify! (mut hot) (get locations 0) 0 target)
+    (verify! (mut hot) (get locations 1) 1 target)
+    (verify! (mut hot) (get locations (- count 1)) (- count 1) target)
+    (assert (= (.hits hot) 1))
+    (assert (= (.misses hot) (+ count 3)))
+    (assert (= (cache/resident-bytes hot) (* 2 FRAME_BYTES)))
+    (println "history={} resident_frame_bytes={} reserved_cache_bytes={} locator_bytes={} hits={} misses={}"
+             count
+             (cache/resident-bytes hot)
+             (len (.memory hot))
+             (* count (primitive/sizeof cache/Location))
+             (.hits hot)
+             (.misses hot))))
+
+(defn main [(argc i32) (argv (ptr (ptr i8)))] (-> i64)
+  (assert (= argc 3))
+  (let [mode (str/from-cstr (load (primitive/index argv 1)))
+        count
+          (match (str/parse-int (str/from-cstr (load (primitive/index argv 2))))
+            (Some [n] n)
+            (None [] 0))
+        store (disk/open! (malloc-allocator))]
+    (defer (disk/close! store))
+    (assert (>= count 4))
+    (cond
+      (= mode "write") (write! store count)
+      (= mode "read") (read-history! store count)
+      :else
+      (let [(mut hot) (cache/init! (malloc-allocator) (.handle store) 2)
+            last (- count 1)
+            per-segment (/ journal/FILE_LIMIT FRAME_BYTES)
+            target (subslice (.buffer store) 0 PAYLOAD)]
+        (defer (cache/close! hot))
+        (assert (= mode "torn"))
+        (verify! (mut hot) (location 0 0) 0 target)
+        (assert (not (cache/read! (mut hot)
+                                  (location (/ last per-segment)
+                                            (* (% last per-segment) FRAME_BYTES))
+                                  target)))
+        (for i (range 0 PAYLOAD)
+          (assert (= (get target i) (expected-byte 0 i))))
+        (println "Cold read refused an invalid frame and preserved the caller's bytes"))))
+  0)

@@ -1,0 +1,3 @@
+state do
+  periodic :events, 0.0005
+end

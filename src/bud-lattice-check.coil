@@ -1,0 +1,180 @@
+(module bloom.bud-lattice-check)
+(import "bloom.custom_lattice" :as program)
+(import "bloom.bud-lattice" :as lat)
+(import "bloom.bud-runtime" :as rt)
+(import "bloom.bud-value" :as val)
+(import "coil.alloc" :use [malloc-allocator])
+
+(defn current [(model rt/State) (name (slice u8))] (-> lat/Value)
+  (rt/lattice-value model (program/collection-id name)))
+
+(defn integer! [(item lat/Value)] (-> i64)
+  (assert (= (.kind item) lat/INTEGER))
+  (.bits item))
+
+(defn lookup [(model rt/State) (name (slice u8)) (key val/Value)] (-> lat/Value)
+  (let [map (lat/reveal (current model name))
+        key (lat/from-atom! (rt/lattice-store model) key)]
+    (lat/at map key)))
+
+(defn score! [(model rt/State) (name (slice u8)) (key val/Value) (expected i64)]
+  (-> void)
+  (assert (= (integer! (lat/reveal (lookup model name key))) expected)))
+
+(defn singleton! [(model rt/State) (relation (slice u8)) (expected i64)]
+  (-> void)
+  (let [values (rt/values model (program/collection-id relation))]
+    (assert (= (len values) 1))
+    (assert (= (val/int! (get values 0)) expected))))
+
+(defn read! [(model (mut rt/State)) (key val/Value) (score i64)] (-> void)
+  (rt/enqueue! (mut model)
+               (program/collection-id "readings")
+               [key (val/integer score)]))
+
+(defn pinned! [] (-> void)
+  (let [(mut model) (program/create (malloc-allocator))]
+    (defer (rt/release! (mut model)))
+    (assert (program/tick! (mut model)))
+    (score! model "canonical" (val/text "j") 20)
+    (score! model "canonical" (val/text "k") 15)
+    (assert (= (integer! (lat/size (lat/reveal (current model "canonical")))) 2))
+    (println "upstream hash j=20 k=15")
+    (assert (= (.kind (lat/reveal (current model "absent"))) lat/NIL))
+    (assert (not (lat/same? (current model "absent") (current model "lowest"))))
+    (assert (= (.kind (lat/join! (rt/lattice-store model)
+                                 (current model "absent")
+                                 (current model "lowest")))
+               lat/ERROR))
+    (read! (mut model) (val/integer 5) 10)
+    (assert (program/tick! (mut model)))
+    (assert (= (.kind (lookup model "later" (val/integer 5))) lat/NIL))
+    (assert (rt/runnable? model))
+    (assert (program/tick! (mut model)))
+    (score! model "later" (val/integer 5) 10)
+    (assert (not (rt/runnable? model)))
+    (println "upstream pending initial=empty next=5:10")
+    (read! (mut model) (val/integer 5) 3)
+    (assert (program/tick! (mut model)))
+    (assert (not (rt/runnable? model)))
+    (assert (= (integer! (lat/reveal (current model "lowest"))) 3))
+    (score! model "later" (val/integer 5) 10)
+    (println "missing map key stayed at nominal bottom; same-carrier min and max stayed distinct")))
+
+(defn edge! [(model (mut rt/State)) (source (slice u8)) (target (slice u8))]
+  (-> void)
+  (rt/enqueue! (mut model)
+               (program/collection-id "edges")
+               [(val/text source) (val/text target)]))
+
+(defn schedule! [(model (mut rt/State)) (reverse bool) (across-ticks bool)]
+  (-> void)
+  ;; Deliberately put the final hop before the seed and close the cycle.
+  (edge! (mut model) "region/b4" "region/c7")
+  (edge! (mut model) "region/c7" "region/a9")
+  (edge! (mut model) "region/a9" "region/b4")
+  (let [keys
+          [(val/text "region/a9")
+           (val/integer -901)
+           (val/text "region/a9")
+           (val/text "another/tenant")
+           (val/text "region/a9")]
+        values [3 7 12 -9223372036854775808 3]]
+    (for step (range 0 (len keys))
+      (let [i (if reverse (- (- (len keys) 1) step) step)]
+        (read! (mut model) (get keys i) (get values i))
+        (when across-ticks (assert (program/tick! (mut model)))))))
+  (unless across-ticks (assert (program/tick! (mut model))))
+  (singleton! model "sizes" 5)
+  (assert (= (integer! (lat/reveal (current model "lowest")))
+             -9223372036854775808))
+  (for target ["region/a9" "region/b4" "region/c7"]
+    (score! model "scores" (val/text target) 12))
+  (score! model "scores" (val/integer -901) 7)
+  (score! model "scores" (val/text "another/tenant") -9223372036854775808)
+  (assert (lat/same? (current model "scores") (current model "replica")))
+  (assert (program/tick! (mut model)))
+  (assert (= (integer! (lat/size (lat/reveal (current model "later")))) 3))
+  (assert (not (rt/runnable? model))))
+
+(defn permutations! [] (-> void)
+  (let [(mut forward) (program/create (malloc-allocator))
+        (mut reverse) (program/create (malloc-allocator))
+        (mut split) (program/create (malloc-allocator))]
+    (defer (do
+             (rt/release! (mut forward))
+             (rt/release! (mut reverse))
+             (rt/release! (mut split))))
+    (schedule! (mut forward) false false)
+    (schedule! (mut reverse) true false)
+    (schedule! (mut split) true true)
+    (for name ["scores" "replica" "later" "counted" "lowest"]
+      (assert (lat/same? (current forward name) (current reverse name)))
+      (assert (lat/same? (current forward name) (current split name))))
+    (println "upstream recursive a=12 b=12 c=12 integer=7 other=-9223372036854775808 size=5")
+    (println "three update schedules agreed on all lanes; recursion over runtime keys produced 5 entries and final-only size 5")))
+
+(defn coverage! [] (-> void)
+  (let [(mut model) (program/create (malloc-allocator))]
+    (defer (rt/release! (mut model)))
+    (for key (range 701 958) (read! (mut model) (val/integer key) (- 1009 key)))
+    (assert (program/tick! (mut model)))
+    (singleton! model "sizes" 257)
+    (for key (range 701 958)
+      (score! model "scores" (val/integer key) (- 1009 key)))
+    (assert (program/tick! (mut model)))
+    (let [nodes (len (.nodes (rt/lattice-store model)))]
+      (for _ (range 0 20) (assert (program/tick! (mut model))))
+      (assert (= nodes (len (.nodes (rt/lattice-store model))))))
+    (println "257 distinct runtime keys retained exact values; 20 quiescent ticks retained no extra structural nodes")))
+
+(defn metadata! [] (-> void)
+  (let [scores (program/collection-id "scores")
+        replica (program/collection-id "replica")
+        counted (program/collection-id "counted")
+        sizes (program/collection-id "sizes")]
+    (assert (= (program/collection-stratum scores) 0))
+    (assert (= (program/collection-stratum replica) 0))
+    (assert (= (program/collection-stratum counted) 0))
+    (assert (= (program/collection-stratum sizes) 1))
+    (assert (> (program/rule-count) 10))
+    (let [(mut found) false]
+      (for id (range 0 (program/rule-count))
+        (let [site (program/rule-site id)]
+          (assert (and (>= (.start site) 0) (> (.end site) (.start site))))
+          (when (and (= (.target site) sizes) (= (.operator site) rt/IMMEDIATE))
+            (set! found true))))
+      (assert found))
+    (println "AOT source spans and ranks identify the positive recursive component and the reveal barrier")))
+
+(defn nested! [] (-> void)
+  (let [(mut model) (program/create (malloc-allocator))
+        id (program/collection-id "tenants")
+        group (val/text "group-31")
+        another (val/integer 809)
+        key (val/text "account-888")]
+    (defer (rt/release! (mut model)))
+    (rt/enqueue! (mut model) id [group key (val/integer 7)])
+    (rt/enqueue! (mut model) id [another key (val/integer 202)])
+    (rt/enqueue! (mut model) id [group key (val/integer 15)])
+    (rt/enqueue! (mut model) id [group (val/integer -7) (val/integer 33)])
+    (assert (program/tick! (mut model)))
+    (let [store (rt/lattice-store model)
+          a (lat/reveal (lookup model "regions" group))
+          b (lat/reveal (lookup model "regions" another))
+          key (lat/from-atom! store key)]
+      (assert (= (integer! (lat/reveal (lat/at a key))) 15))
+      (assert (= (integer! (lat/reveal (lat/at b key))) 202))
+      (assert (= (integer! (lat/reveal (lat/at a (lat/integer -7)))) 33)))
+    (println "upstream nested group=15 another=202 integer=33")
+    (println "nested region and account maps dispatch guest joins at both levels")))
+
+(defn main [] (-> i64)
+  (if (rt/switch? c"BLOOM_LATTICE_EXPECT_REJECTION")
+      (let [(mut model) (program/create (malloc-allocator))]
+        (defer (rt/release! (mut model)))
+        (assert (not (program/tick! (mut model))))
+        (assert (= (.error model) (program/collection-id "canonical")))
+        (println "different nominal classes under the same map key rejected the merge"))
+      (do (pinned!) (permutations!) (coverage!) (nested!) (metadata!)))
+  0)

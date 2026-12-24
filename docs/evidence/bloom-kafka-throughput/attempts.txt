@@ -1,0 +1,36 @@
+Initial smoke runs used one second of warmup and two seconds of measurement.
+Command: BENCH_TARGET=bloom ./bench/bloom-kafka-throughput.sh "$PWD/build/throughput/quick" 1 2
+This run succeeded: 40.271 records/s, 3160.000 bytes/batch, 3.000 records/request.
+
+Command: BENCH_TARGET=apache ./bench/bloom-kafka-throughput.sh "$PWD/build/throughput/quick-apache" 1 2
+This run exited before load. The first describeTopics after topic creation got:
+java.util.concurrent.ExecutionException: org.apache.kafka.common.errors.UnknownTopicOrPartitionException: This server does not host this topic-partition.
+  at BloomKafkaThroughput.ensureIsr(BloomKafkaThroughput.java:130)
+  at BloomKafkaThroughput.main(BloomKafkaThroughput.java:144)
+The harness now retries transient unknown-topic and no-leader responses during topic propagation.
+
+Command: BENCH_TARGET=apache ./bench/bloom-kafka-throughput.sh "$PWD/build/throughput/quick-apache2" 1 2
+This run succeeded: 209.390 records/s, 3160.000 bytes/batch, 3.000 records/request.
+The retries only continue the ISR readiness check and are outside load. The producer uses retries=0.
+
+Command: ./bench/bloom-kafka-throughput.sh "$PWD/build/throughput/rf3" 4 35
+Both timed windows and stock Fetch samples succeeded. The harness then exited
+nonzero because Bash 3.2 treated the empty PID array as unbound in the EXIT
+trap. Every child had already been reaped. See first-full/run.txt for the raw
+log and exact values. The cleanup trap now handles an empty array.
+A second run used the corrected entry point at build/throughput/rf3-rerun.
+Bloom completed its timed window, stock Fetch samples, and segmented restart.
+The selected Mac disconnected during the Kafka window, which left only a partial
+latency CSV and no Kafka result or final ISR. The benchmark was started again
+with a fresh output directory after confirming the prior processes had exited.
+
+Command: ./bench/bloom-kafka-throughput.sh "$PWD/build/throughput/rf3-final" 4 35
+Both timed windows, stock Fetch samples, Kafka ISR check, and Bloom segmented
+restart completed. The outer zsh command attempted to capture the return code
+in its read-only variable `status`. This diagnostic came from the outer shell
+after the benchmark command had returned. The actual timings and end checks
+are in run.txt and the bloom/ and apache/ directories.
+
+Command: ./bench/bloom-kafka-throughput.sh "$PWD/build/throughput/rf3-smoke-corrected" 1 2
+The corrected entry point exited 0. Both clusters produced exact matched
+batches, stock Fetch checked both sampled ends, and Kafka ISR remained three.

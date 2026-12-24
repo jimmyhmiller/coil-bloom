@@ -1,0 +1,1 @@
+Bud syntax: recursive closure, tick isolation, deferred updates, asynchronous boundary, stratified notin/argmin, keyed conflicts and BloomL lmax passed

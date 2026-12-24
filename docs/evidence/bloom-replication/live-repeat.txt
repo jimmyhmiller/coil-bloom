@@ -1,0 +1,39 @@
+node 0 1 leader 127.0.0.1:41634
+node 1 1 follower 127.0.0.1:41634
+node 2 1 follower 127.0.0.1:41634
+elected live leader 0 in term 1; all three nodes report it
+node 0 1 leader 127.0.0.1:41634
+node 1 1 follower 127.0.0.1:41634
+node 2 1 follower 127.0.0.1:41634
+heartbeats kept all three nodes in term 1 through a full election timeout
+client_reply i=11 i=1 i=1 i=101 i=1
+node 0 read_reply i=100 i=1 i=1 i=1 i=1 i=1 i=101
+node 1 read_reply i=100 i=1 i=1 i=1 i=1 i=1 i=101
+node 2 read_reply i=100 i=1 i=1 i=1 i=1 i=1 i=101
+node 0 read_reply i=100 i=3 i=1 i=1 i=2 i=0 i=0
+isolated leader stored a divergent two-entry suffix without acknowledging either request
+node 1 2 leader 127.0.0.1:41635
+node 2 2 follower 127.0.0.1:41635
+killed leader 0; elected 1 in term 2 with two survivors
+client_reply i=21 i=2 i=2 i=909 i=1
+node 0 2 follower 127.0.0.1:41635
+node 1 2 leader 127.0.0.1:41635
+node 2 2 follower 127.0.0.1:41635
+restarted node 0 rejoined as follower of 1 in term 2
+node 0 read_reply i=100 i=2 i=2 i=2 i=1 i=1 i=101
+node 0 read_reply i=100 i=2 i=2 i=2 i=2 i=2 i=909
+node 0 read_reply i=100 i=2 i=2 i=2 i=3 i=0 i=0
+node 1 read_reply i=100 i=2 i=2 i=2 i=1 i=1 i=101
+node 1 read_reply i=100 i=2 i=2 i=2 i=2 i=2 i=909
+node 1 read_reply i=100 i=2 i=2 i=2 i=3 i=0 i=0
+node 2 read_reply i=100 i=2 i=2 i=2 i=1 i=1 i=101
+node 2 read_reply i=100 i=2 i=2 i=2 i=2 i=2 i=909
+node 2 read_reply i=100 i=2 i=2 i=2 i=3 i=0 i=0
+all three applied the same prefix; the rejoining node removed both conflicting rows
+node 0 read_reply i=100 i=2 i=2 i=2 i=2 i=2 i=909
+the second restart recovered the repaired log, commit index and applied rows
+node 0 3 follower 127.0.0.1:41636
+node 2 3 leader 127.0.0.1:41636
+killed the replacement alone; 2 in term 3 acknowledged client_reply i=31 i=3 i=3 i=404 i=1
+node 0 read_reply i=100 i=3 i=3 i=3 i=3 i=3 i=404
+node 2 read_reply i=100 i=3 i=3 i=3 i=3 i=3 i=404

@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "scenario": "bug",
+  "order": "forward",
+  "omit_mask": 1,
+  "observed": [
+    1,
+    0,
+    1,
+    2
+  ],
+  "source_sha256": "12c7b0bcf1ac3767f4a8f7502458fc73cb311c4c560e277e4b9effbef2d5fef0",
+  "max_packets": 3,
+  "ticks_per_node": 1,
+  "deliveries": [
+    {
+      "id": 0,
+      "sender": "127.0.0.1:47001",
+      "row": "(s3132372e302e302e313a3437303034,s3132372e302e302e313a3437303031,s61,i0,i0)",
+      "relation": "1",
+      "receiver": "127.0.0.1:47004",
+      "action": "omit"
+    },
+    {
+      "id": 1,
+      "sender": "127.0.0.1:47002",
+      "row": "(s3132372e302e302e313a3437303034,s3132372e302e302e313a3437303032,s62,i1,i1)",
+      "relation": "1",
+      "receiver": "127.0.0.1:47004",
+      "action": "deliver"
+    },
+    {
+      "id": 2,
+      "sender": "127.0.0.1:47003",
+      "row": "(s3132372e302e302e313a3437303034,s3132372e302e302e313a3437303033,s63,i2,i2)",
+      "relation": "1",
+      "receiver": "127.0.0.1:47004",
+      "action": "deliver"
+    }
+  ]
+}

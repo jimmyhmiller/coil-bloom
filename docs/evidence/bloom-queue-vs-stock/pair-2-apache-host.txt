@@ -1,0 +1,20 @@
+command=./bench/bloom-kafka-throughput.sh /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/queue-vs-stock/pair-2-apache 5 20
+prebuilt_Bloom_binaries=/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/bulk-retry
+producer_lanes=1 batch_records=3 record_bytes=1024 verify_seconds=180
+pipeline=1 fast_produce=1 tick_trace=off
+group_append=1 reuse_wal=1
+leader_profile=0 extra_wal_io_counters=0 max_request_bytes=8192 producer_batch_bytes=per-shape
+produce_continuations=1 idempotent_request_bytes=8192
+idempotent_bulk_producers=3 sequence_index=1 sequence_window=1
+partition_queue=1
+ProductName:		macOS
+ProductVersion:		27.2.1
+BuildVersion:		26B131
+arm64
+Apple M2 Max
+Filesystem      Size    Used   Avail Capacity iused ifree %iused  Mounted on
+/dev/disk3s5   926Gi   853Gi    43Gi    96%     16M  450M    3%   /System/Volumes/Data
+coil 0.1.0 (commit 9ca80507d6e5, 2026-12-02)
+openjdk version "21.0.1" 2023-10-17
+OpenJDK Runtime Environment (build 21.0.1+12-29)
+OpenJDK 64-Bit Server VM (build 21.0.1+12-29, mixed mode, sharing)

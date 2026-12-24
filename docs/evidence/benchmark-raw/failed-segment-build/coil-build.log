@@ -1,0 +1,5 @@
+error: in 'bloom.segment.transfer': store! value has type i64 but expected i32
+   --> /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/src/segment.coil:39:15
+   |
+39 |               (set! error status))))))
+   |               ^^^^^^^^^^^^^^^^^^^

@@ -1,0 +1,5 @@
+(module bud_invalid.parse)
+(import "bud_invalid.bad_parse")
+
+(defn main [] (-> i64)
+  0)

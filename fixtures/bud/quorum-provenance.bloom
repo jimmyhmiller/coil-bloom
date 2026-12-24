@@ -1,0 +1,77 @@
+# bloom: provenance
+require 'bud'
+
+class QuorumFlag < Bud::Lattice
+  wrapper_name :lquorum_flag
+  def initialize(value = 0)
+    @v = value
+  end
+
+  def merge(other)
+    self.class.new([@v, other.reveal].compact.max)
+  end
+end
+
+class VoterSet < Bud::Lattice
+  wrapper_name :lvoter_set
+  def initialize(value = {})
+    @v = value
+  end
+
+  def merge(other)
+    self.class.new(@v.merge(other.reveal) { |key, left, right| left.merge(right) })
+  end
+
+  monotone :quorum do
+    @v.size >= 2 ? QuorumFlag.new(1) : QuorumFlag.new
+  end
+end
+
+class QuorumProvenance
+  include Bud
+
+  state do
+    scratch :offer, [:packet, :destination, :voter, :depth]
+    channel :vote, [:@destination => :text, :sender => :text, :voter => :text, :depth => :i64, :packet => :i64]
+    scratch :settings, [:faulty]
+    scratch :stage1, [:voter, :depth]
+    scratch :stage2, [:voter]
+    scratch :admitted, [:voter]
+    lvoter_set :ballots
+    lquorum_flag :threshold
+    scratch :decision, [:flag]
+    scratch :ready, [:unit]
+    scratch :primary, [:unit]
+    scratch :needs_primary, [:unit]
+    scratch :eligible, [:unit]
+    scratch :served, [:unit]
+  end
+
+  bloom :network do
+    vote <~ offer { |o| [o.destination, ip_port, o.voter, o.depth, o.packet] }
+  end
+
+  bloom :admission do
+    admitted <= vote { |v| [v.voter] if v.depth == 0 }
+    stage1 <= vote { |v| [v.voter, v.depth] if v.depth > 0 }
+    admitted <= stage1 { |r| [r.voter] if r.depth == 1 }
+    stage2 <= stage1 { |r| [r.voter] if r.depth == 2 }
+    admitted <= stage2
+  end
+
+  bloom :eligibility do
+    # Independent relational reference property over the actual delivered votes.
+    eligible <= (vote * vote).pairs() { |a, b| [1] if a.voter != b.voter }
+  end
+
+  bloom :grant do
+    ballots <= admitted { |v| {v.voter => QuorumFlag.new(1)} }
+    threshold <= ballots.quorum()
+    decision <= [[threshold.reveal]]
+    ready <= decision { |r| [1] if r.flag == 1 }
+    primary <= admitted { |r| [1] if r.voter == 'a' }
+    needs_primary <= (primary * settings).pairs() { |p, s| [p.unit] if s.faulty == 1 }
+    served <= (ready * settings).pairs() { |q, s| [q.unit] if s.faulty == 0 }
+    served <= (ready * needs_primary).pairs(:unit => :unit) { |q, p| [q.unit] }
+  end
+end

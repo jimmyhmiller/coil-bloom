@@ -1,0 +1,60 @@
+timing retained=4100 append_batches=24 elapsed_ms=10
+relation batch_append gc_rows=24 staged_rows=0
+relation empty_payload gc_rows=24 staged_rows=0
+relation zero gc_rows=24 staged_rows=0
+relation origin gc_rows=24 staged_rows=0
+relation replica gc_rows=48 staged_rows=0
+relation members gc_rows=72 staged_rows=0
+relation initial_hard gc_rows=24 staged_rows=0
+relation running gc_rows=24 staged_rows=0
+relation votes gc_rows=48 staged_rows=0
+rule byte=10393 head=initial_tail source=last_entry examined=720
+rule byte=10537 head=committed source=watermark examined=720
+rule byte=10629 head=initial_application source=last_applied examined=720
+rule byte=30688 head=current source=hard examined=720
+rule byte=10260 head=log_rows source=journal examined=840
+rule byte=23654 head=leader_candidate source=journal examined=360
+rule byte=21493 head=with_entry source=journal examined=168
+rule byte=21633 head=append_entries source=journal examined=72
+rule byte=24717 head=apply_row source=journal examined=144
+profile phase=suffix-repair
+relation entry_stored gc_rows=1 staged_rows=0
+relation entry_removed gc_rows=2 staged_rows=0
+relation commit_stored gc_rows=1 staged_rows=0
+relation last_entry_stored gc_rows=1 staged_rows=0
+relation append_entries gc_rows=1 staged_rows=0
+relation batch_append gc_rows=26 staged_rows=0
+relation empty_payload gc_rows=30 staged_rows=0
+relation zero gc_rows=30 staged_rows=0
+relation origin gc_rows=30 staged_rows=0
+relation held_append gc_rows=1 staged_rows=0
+relation pending_append gc_rows=1 staged_rows=0
+relation replica gc_rows=60 staged_rows=0
+relation pending_client gc_rows=5 staged_rows=0
+relation members gc_rows=90 staged_rows=0
+relation initial_hard gc_rows=30 staged_rows=0
+relation saved gc_rows=1 staged_rows=0
+relation running gc_rows=30 staged_rows=0
+relation votes gc_rows=56 staged_rows=0
+relation waiting gc_rows=1 staged_rows=0
+rule byte=10393 head=initial_tail source=last_entry examined=761
+rule byte=10537 head=committed source=watermark examined=761
+rule byte=10629 head=initial_application source=last_applied examined=761
+rule byte=30688 head=current source=hard examined=761
+rule byte=10260 head=log_rows source=journal examined=876
+rule byte=23654 head=leader_candidate source=journal examined=374
+rule byte=21493 head=with_entry source=journal examined=178
+rule byte=21633 head=append_entries source=journal examined=76
+rule byte=24717 head=apply_row source=journal examined=147
+rule byte=16660 head=matching_entry source=journal examined=1
+rule byte=16957 head=same_identity source=journal examined=1
+rule byte=18485 head=delete_intent source=journal examined=4
+profile phase=reopened-offsets
+rule byte=10393 head=initial_tail source=last_entry examined=49
+rule byte=10537 head=committed source=watermark examined=49
+rule byte=10629 head=initial_application source=last_applied examined=49
+rule byte=30688 head=current source=hard examined=49
+rule byte=10260 head=log_rows source=journal examined=30
+rule byte=11661 head=candidate_batch source=journal examined=36
+rule byte=11844 head=visible_batch source=applied examined=27
+retained=4100 added=24 verified=4125 durable byte batches; replaced two uncommitted entries; old and recent offsets survived restart

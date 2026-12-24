@@ -1,0 +1,18 @@
+# Bud's paths.rb selects minima with path.argmin([path.from, path.to], path.cost).
+state do
+  table :candidates, [:from, :to, :nxt, :cost]
+  scratch :path, [:from, :to, :nxt, :cost]
+  scratch :shortest, [:from, :to, :nxt, :cost]
+end
+
+bootstrap do
+  candidates <= [[1, 2, 2, 8], [1, 2, 3, 4], [1, 2, 4, 4], [2, 3, 3, 3]]
+end
+
+bloom :find_shortest do
+  shortest <= path.argmin([path.from, path.to], path.cost)
+end
+
+bloom :derive_paths do
+  path <= candidates
+end

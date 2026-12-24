@@ -1,0 +1,9 @@
+state do
+  table :inventory, [:sku]
+  table :catalog, [:sku]
+  table :bins, [:bin_sku]
+  scratch :output, [:sku]
+end
+bloom do
+  output <= (inventory * catalog * bins).pairs(:sku => :bin_sku) { |i, c, b| [i.sku] }
+end

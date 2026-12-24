@@ -1,0 +1,6 @@
+state do
+  scratch :bad, [:key]
+end
+bloom do
+  bad = [[1]]
+end

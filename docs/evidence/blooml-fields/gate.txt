@@ -1,0 +1,12 @@
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/lattice-fields/final/bloom-lattice-fields-debug
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/lattice-fields/final/bloom-lattice-fields
+forward 0 scores=team-a:3:50:unit,team-z:11:52:unit later=empty
+forward 1 scores=team-a:13:50:unit,team-new:17:42:unit,team-z:11:40:unit later=team-a:3:50:unit,team-z:11:52:unit
+forward 2 scores=team-a:13:50:unit,team-new:17:42:unit,team-z:11:40:unit later=team-a:13:50:unit,team-new:17:42:unit,team-z:11:40:unit
+forward 3 scores=team-a:13:50:unit,team-new:17:42:unit,team-z:11:40:unit later=team-a:13:50:unit,team-new:17:42:unit,team-z:11:40:unit
+reverse 0 scores=team-a:3:50:unit,team-z:11:52:unit later=empty
+reverse 1 scores=team-a:13:50:unit,team-new:17:42:unit,team-z:11:40:unit later=team-a:3:50:unit,team-z:11:52:unit
+reverse 2 scores=team-a:13:50:unit,team-new:17:42:unit,team-z:11:40:unit later=team-a:13:50:unit,team-new:17:42:unit,team-z:11:40:unit
+reverse 3 scores=team-a:13:50:unit,team-new:17:42:unit,team-z:11:40:unit later=team-a:13:50:unit,team-new:17:42:unit,team-z:11:40:unit
+Pinned Bud and native traces agree on the same lattice-field source
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/lattice-fields/final/lattice-fields-negative.NtgLVfEk/fixtures/bud/lattice-fields.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/lattice-fields/final/lattice-fields-negative.NtgLVfEk/fixtures/bud/lattice-fields.bloom:36:37: tuple field constructs a different lattice type

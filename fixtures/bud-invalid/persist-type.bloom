@@ -1,0 +1,3 @@
+state do
+  durable :saved, [:key => :number]
+end

@@ -1,0 +1,16 @@
+From the coil-bloom repo on macOS, with Coil on PATH and lang-kit available as ../lang-kit:
+
+BLOOM_HISTORY_DEEP=1 KAFKA_VERIFY=1 PYTHON=/no-python RUBY=/usr/bin/ruby ./dev bloom
+
+The developer entry point prints Check output: ... on its first line. Set OUT to that path to replay the saved schedule:
+
+/usr/bin/ruby tools/bloom-omissions.rb "$OUT/bloom-provenance" fixtures/bud/quorum-provenance.bloom --replay docs/evidence/bloom-provenance/counterexample.json
+
+To run the focused provenance gate separately:
+
+mkdir -p "$PWD/build/provenance-check"
+RUBY=/usr/bin/ruby ./tools/check-bloom-provenance.sh "$PWD/build/provenance-check" "$(command -v coil)"
+
+Optional upstream check, using the installed Bud 3.4-compatible dependencies from docs/evidence/blooml-custom/bud-runtime-setup.txt:
+
+GEM_HOME="$PWD/build/blooml-references/gems-ruby34" /opt/homebrew/opt/ruby@3.4/bin/ruby tools/check-bud-provenance-upstream.rb build/blooml-references/upstream

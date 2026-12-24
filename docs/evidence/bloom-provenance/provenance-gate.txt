@@ -1,0 +1,18 @@
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/bloom-provenance/focused/bloom-provenance-debug
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/bloom-provenance/focused/bloom-provenance
+forward correct budget=0 guided=[] exhaustive=[] visits=1
+forward correct budget=1 guided=[] exhaustive=[] visits=4
+forward correct budget=2 guided=[] exhaustive=[] visits=7
+forward bug budget=0 guided=[] exhaustive=[] visits=1
+forward bug budget=1 guided=[1] exhaustive=[1] visits=4
+forward bug budget=2 guided=[1] exhaustive=[1] visits=7
+forward quorum pairs via replay=ab,ac,bc first contribution rounds=2,3,4 duplicate supports=1,2,4
+reverse correct budget=0 guided=[] exhaustive=[] visits=1
+reverse correct budget=1 guided=[] exhaustive=[] visits=4
+reverse correct budget=2 guided=[] exhaustive=[] visits=7
+reverse bug budget=0 guided=[] exhaustive=[] visits=1
+reverse bug budget=1 guided=[1] exhaustive=[1] visits=4
+reverse bug budget=2 guided=[1] exhaustive=[1] visits=7
+reverse quorum pairs via replay=ab,ac,bc first contribution rounds=2,3,4 duplicate supports=1,2,4
+counterexample replayed: eligible=1 served=0 threshold=1 distinct=2; trace/plain/reference agree
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/bloom-provenance/focused/provenance-negative.j3mLsnzp/fixtures/bud/quorum-provenance.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/bloom-provenance/focused/provenance-negative.j3mLsnzp/fixtures/bud/quorum-provenance.bloom:59:5: provenance supports immediate positive rules and addressed sends in this slice

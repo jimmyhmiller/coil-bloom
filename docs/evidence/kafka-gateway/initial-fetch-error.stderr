@@ -1,0 +1,11 @@
+Exception in thread "main" java.lang.IllegalStateException: Unexpected error code 5 while fetching at offset 73 from topic-partition bloom-bytes-0
+	at org.apache.kafka.clients.consumer.internals.FetchCollector.handleInitializeErrors(FetchCollector.java:389)
+	at org.apache.kafka.clients.consumer.internals.FetchCollector.initialize(FetchCollector.java:232)
+	at org.apache.kafka.clients.consumer.internals.FetchCollector.collectFetch(FetchCollector.java:112)
+	at org.apache.kafka.clients.consumer.internals.Fetcher.collectFetch(Fetcher.java:146)
+	at org.apache.kafka.clients.consumer.internals.ClassicKafkaConsumer.pollForFetches(ClassicKafkaConsumer.java:692)
+	at org.apache.kafka.clients.consumer.internals.ClassicKafkaConsumer.poll(ClassicKafkaConsumer.java:643)
+	at org.apache.kafka.clients.consumer.internals.ClassicKafkaConsumer.poll(ClassicKafkaConsumer.java:622)
+	at org.apache.kafka.clients.consumer.KafkaConsumer.poll(KafkaConsumer.java:895)
+	at StockClient.read(StockClient.java:51)
+	at StockClient.main(StockClient.java:98)

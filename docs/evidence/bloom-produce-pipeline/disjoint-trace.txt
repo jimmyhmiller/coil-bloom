@@ -1,0 +1,12 @@
+warmup records=286 seconds=2.261 records_per_s=126.47 MiB_per_s=0.124 p50_ms=236.208 p99_ms=387.554 sync=[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+measurement records=424 seconds=5.613 records_per_s=75.53 MiB_per_s=0.074 p50_ms=391.911 p99_ms=648.220 sync=[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+batch-size-avg=1094.000
+records-per-request-avg=1.000
+request-size-max=1149.000
+record-queue-time-avg=274.260
+record-retry-total=0.000
+full_stock_fetch_exact_records=712 exact_payload_bytes=729088 p0=[0,356) p1=[0,356)
+Observed 200 single-partition completions ahead of an earlier request completing on the same connection.
+Trace verified 712 appends, 623 dispatches overlapping a different request on the other partition, and 712 ordered responses.
+requests=424 matched=424 outstanding_at_end=0 peak=5 overlapping_sends=423 wire_p50_ms=64 wire_p99_ms=138 errors={}
+partitions_per_request={1 => 424} responses_overtaking_earlier_request=0

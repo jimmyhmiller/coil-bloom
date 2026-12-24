@@ -1,0 +1,125 @@
+# One static partition. The observer supplies raw Raft status, matched endpoints
+# and effect completions. All addresses, topic strings and payloads stay opaque.
+input request(api, version, broker, known_topic, partition, mode, timeout, position, replica, format, producer);
+input member(id);
+input status(id, term, role, leader, committed, last);
+input progress(id, term, peer, matched);
+input completion(phase, code, first);
+derive supported(api, low, high);
+derive allowed(api);
+derive more_recent(term);
+derive candidate(id, term, committed);
+derive ambiguity(term);
+derive two_online(id);
+derive enough(term);
+derive has_metadata_leader(api);
+derive route_needed(api);
+derive primary_id(id);
+
+derive failure(priority, error);
+derive superseded(priority);
+derive rejected(api);
+derive produce_failure(error);
+derive has_leader(api);
+derive fence_ok(api);
+effect fence(id, term, committed);
+effect allocate(id, term, committed);
+effect versions(api, low, high);
+effect close(code);
+effect online(id);
+effect primary(id, term, committed);
+effect isr(id);
+effect describe(error, leader, term);
+effect submit(id, term, committed);
+effect seek(id, term, committed, offset);
+effect watermark(id, term, committed);
+effect outcome(code, offset, high);
+check violation(code);
+
+supported(0,3,3) :- request(k,v,b,u,p,m,d,o,r,f,pid).
+supported(1,4,4) :- request(k,v,b,u,p,m,d,o,r,f,pid).
+supported(2,1,1) :- request(k,v,b,u,p,m,d,o,r,f,pid).
+supported(3,7,7) :- request(k,v,b,u,p,m,d,o,r,f,pid).
+supported(18,0,4) :- request(k,v,b,u,p,m,d,o,r,f,pid).
+supported(22,0,0) :- request(k,v,b,u,p,m,d,o,r,f,pid).
+allowed(k) :- request(k,v,b,u,p,m,d,o,r,f,pid), supported(k,low,high), v >= low, v <= high.
+versions(k,low,high) :- allowed(18), supported(k,low,high).
+outcome(35,-1,-1) :- request(18,v,b,u,p,m,d,o,r,f,pid), not allowed(18).
+close(35) :- request(k,v,b,u,p,m,d,o,r,f,pid), k != 18, not allowed(k).
+close(21) :- request(0,v,b,u,p,0,d,o,r,f,pid), allowed(0).
+
+online(n) :- status(n,t,r,l,c,at), member(n).
+more_recent(t) :- status(n,t,r,l,c,at), status(m,h,s,x,f,last), h > t.
+candidate(n,t,c) :- status(n,t,2,n,c,at), online(n), not more_recent(t), t > 0, t <= 2147483647.
+ambiguity(t) :- candidate(n,t,c), candidate(p,t,f), n < p.
+two_online(n) :- online(n), online(p), p != n.
+primary(n,t,c) :- candidate(n,t,c), two_online(n), not ambiguity(t).
+isr(n) :- primary(n,t,c).
+isr(p) :- primary(n,t,c), status(p,t,0,n,known,last), p != n, last >= c,
+  progress(n,t,p,m), m >= c.
+enough(t) :- primary(n,t,c), isr(a), isr(b), a < b.
+has_metadata_leader(3) :- enough(t).
+describe(3,-1,-1) :- allowed(3), request(3,v,b,0,p,m,d,0,r,f,pid).
+describe(0,n,t) :- allowed(3), request(3,v,b,1,p,m,d,0,r,f,pid), primary(n,t,c), enough(t).
+describe(5,-1,-1) :- allowed(3), request(3,v,b,1,p,m,d,0,r,f,pid), not has_metadata_leader(3).
+
+route_needed(0) :- allowed(0).
+route_needed(1) :- allowed(1).
+route_needed(2) :- allowed(2).
+route_needed(22) :- allowed(22).
+failure(1,3) :- route_needed(k), request(k,v,b,0,p,m,d,o,r,f,pid).
+failure(1,3) :- route_needed(k), request(k,v,b,u,p,m,d,o,r,f,pid), p != 0.
+failure(2,21) :- allowed(0), request(0,v,b,u,p,m,d,o,r,f,pid), m != -1, m != 0.
+failure(3,f) :- route_needed(k), request(k,v,b,u,p,m,d,o,r,f,pid), f != 0.
+failure(4,42) :- allowed(0), request(0,v,b,u,p,m,d,o,r,f,pid), d <= 0.
+failure(4,42) :- allowed(1), request(1,v,b,u,p,m,d,o,r,f,pid), m != 0.
+failure(4,42) :- allowed(1), request(1,v,b,u,p,m,d,o,r,f,pid), r != -1.
+failure(4,42) :- allowed(2), request(2,v,b,u,p,m,d,o,r,f,pid), r != -1.
+failure(4,42) :- allowed(2), request(2,v,b,u,p,m,d,o,r,f,pid), o != -1, o != -2.
+failure(5,6) :- route_needed(k), request(k,v,b,u,p,m,d,o,r,f,pid), k != 22, not primary_id(b).
+primary_id(n) :- primary(n,t,c).
+has_leader(22) :- primary(n,t,c), enough(t).
+failure(5,15) :- allowed(22), not has_leader(22).
+failure(6,19) :- allowed(0), request(0,v,b,u,p,m,d,o,r,f,pid), primary(b,t,c), not enough(t).
+failure(6,6) :- allowed(1), request(1,v,b,u,p,m,d,o,r,f,pid), primary(b,t,c), not enough(t).
+failure(6,6) :- allowed(2), request(2,v,b,u,p,m,d,o,r,f,pid), primary(b,t,c), not enough(t).
+failure(7,1) :- allowed(1), request(1,v,b,u,p,m,d,o,r,f,pid), o < 0.
+superseded(p) :- failure(p,e), failure(q,other), q < p.
+rejected(k) :- route_needed(k), failure(p,e).
+outcome(e,-1,-1) :- failure(p,e), not superseded(p).
+submit(b,t,c) :- allowed(0), request(0,v,b,u,p,-1,d,o,r,f,0), primary(b,t,c), enough(t), not rejected(0).
+fence(b,t,c) :- allowed(0), request(0,v,b,u,p,-1,d,o,r,f,pid), primary(b,t,c), enough(t),
+  pid > 0, not rejected(0).
+fence(n,t,c) :- allowed(22), primary(n,t,c), enough(t), not rejected(22).
+fence_ok(k) :- request(k,v,b,u,p,m,d,o,r,f,pid), completion(4,20,first).
+submit(b,t,c) :- allowed(0), request(0,v,b,u,p,-1,d,o,r,f,pid), fence(b,t,c), fence_ok(0).
+allocate(n,t,c) :- allowed(22), fence(n,t,c), fence_ok(22).
+watermark(b,t,c) :- allowed(1), request(1,v,b,u,p,m,d,o,r,f,pid), primary(b,t,c), enough(t), not rejected(1).
+watermark(b,t,c) :- allowed(2), request(2,v,b,u,p,m,d,o,r,f,pid), primary(b,t,c), enough(t), not rejected(2).
+
+produce_failure(7) :- completion(1,21,x).
+produce_failure(7) :- completion(1,0,x).
+produce_failure(6) :- completion(1,22,x).
+produce_failure(56) :- completion(1,23,x).
+produce_failure(59) :- completion(1,27,x).
+produce_failure(47) :- completion(1,28,x).
+produce_failure(45) :- completion(1,29,x).
+produce_failure(7) :- completion(1,31,x).
+outcome(7,-1,-1) :- allowed(0), fence(n,t,c), completion(4,code,x), code != 20, code != 22.
+outcome(6,-1,-1) :- allowed(0), fence(n,t,c), completion(4,22,x).
+outcome(15,-1,-1) :- allowed(22), fence(n,t,c), completion(4,code,x), code != 20.
+outcome(0,pid,0) :- allocate(n,t,c), completion(5,20,pid), pid > 0.
+outcome(15,-1,-1) :- allocate(n,t,c), completion(5,code,x), code != 20.
+outcome(e,-1,-1) :- submit(b,t,c), produce_failure(e).
+outcome(0,first,-1) :- submit(b,t,c), completion(1,20,first), first >= 0.
+outcome(6,-1,-1) :- watermark(b,t,c), completion(2,code,first), code != 26.
+outcome(0,0,h) :- allowed(2), watermark(b,t,c), request(2,v,b,u,p,m,d,-2,r,f,pid), completion(2,26,h).
+outcome(0,h,h) :- allowed(2), watermark(b,t,c), request(2,v,b,u,p,m,d,-1,r,f,pid), completion(2,26,h).
+outcome(0,-1,h) :- allowed(1), watermark(b,t,c), request(1,v,b,u,p,m,d,h,r,f,pid), completion(2,26,h).
+outcome(1,-1,h) :- allowed(1), watermark(b,t,c), request(1,v,b,u,p,m,d,o,r,f,pid), completion(2,26,h), o > h.
+seek(b,t,c,o) :- allowed(1), watermark(b,t,c), request(1,v,b,u,p,m,d,o,r,f,pid), completion(2,26,h), o < h.
+outcome(0,first,h) :- seek(b,t,c,o), completion(2,26,h), completion(3,24,first), first <= o.
+outcome(6,-1,-1) :- seek(b,t,c,o), completion(3,x,first), x != 24, x != 56.
+outcome(56,-1,-1) :- seek(b,t,c,o), completion(3,56,first).
+violation(1) :- submit(b,t,c), not enough(t).
+violation(2) :- seek(b,t,c,o), completion(2,26,h), o >= h.

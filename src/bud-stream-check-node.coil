@@ -1,0 +1,34 @@
+(module bloom.bud-stream-check-node)
+(import "bloom.stream_lifetime" :as guest)
+(import "bloom.bud-runtime" :as rt)
+(import "bloom.bud-stream" :as tcp)
+(import "bloom.bud-udp" :as udp)
+(import "coil.alloc" :use [malloc-allocator])
+(import "coil.os" :as os)
+(import "coil.primitive" :as primitive)
+(import "coil.str" :as str)
+
+(defstruct Fixture [])
+
+(impl tcp/Program Fixture
+  (step! [(fixture Fixture) (state (mut rt/State))] (-> bool)
+    (guest/tick! (mut state))))
+
+(defn main [(argc i32) (argv (ptr (ptr i8)))] (-> i64)
+  (unless (= argc 2) (os/exit 64))
+  (let [endpoint (str/from-cstr (load (primitive/index argv 1)))
+        port (udp/port endpoint)
+        (mut state) (guest/create (malloc-allocator))]
+    (unless (> port 0) (os/exit 64))
+    (defer (rt/release! (mut state)))
+    (tcp/serve! (Fixture)
+                (mut state)
+                (tcp/Effects
+                  :input (guest/collection-id "received")
+                  :output (guest/collection-id "transmit")
+                  :continue -1
+                  :await (guest/collection-id "hold")
+                  :reply (guest/collection-id "later")
+                  :ended (guest/collection-id "ended"))
+                port
+                endpoint)))

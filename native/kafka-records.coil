@@ -1,0 +1,127 @@
+(module native.kafka-records)
+(import "native.buffers" :as buf)
+(import "native.kafka-wire" :as wire)
+(import "coil.primitive" :as primitive)
+(import "coil.slice" :use [subslice])
+
+(const HEADER 61)
+
+(const MAX_VALUE 1024)
+
+(defn crc32c [(bytes (slice u8))] (-> i64)
+  (let [(mut crc) (: 4294967295 u32)]
+    (for byte bytes
+      (set! crc (^ crc (primitive/cast u32 byte)))
+      (for _ (range 0 8)
+        (set! crc
+              (^ (>> crc 1) (if (= (& crc 1) 1) (: 2197175160 u32) (: 0 u32))))))
+    (primitive/cast i64 (^ crc (: 4294967295 u32)))))
+
+;; One uncompressed magic-2 batch. Native framing gives one record per Kafka
+;; record so offsets stay invariant under forwarding and rebuild. The first
+;; fragment includes the exact Kafka header and a distinct stored-type marker.
+(defn frame! [(source (slice u8)) (out (mut wire/Writer)) (encode bool)]
+  (-> i64)
+  (block :format
+    (when (< (len source) HEADER) (return-from :format 87))
+    (let [(mut r) (wire/reader source)
+          base (wire/number! (mut r) 8)
+          length (wire/number! (mut r) 4)
+          epoch (wire/number! (mut r) 4)
+          magic (wire/number! (mut r) 1)
+          crc (& (wire/number! (mut r) 4) 4294967295)
+          flags (wire/number! (mut r) 2)
+          last (wire/number! (mut r) 4)
+          first (wire/number! (mut r) 8)
+          maximum (wire/number! (mut r) 8)
+          producer (wire/number! (mut r) 8)
+          producer-epoch (wire/number! (mut r) 2)
+          sequence (wire/number! (mut r) 4)
+          count (wire/number! (mut r) 4)
+          (mut observed) 0]
+      (unless (and (= base 0)
+                   (= (+ length 12) (len source))
+                   (= epoch -1)
+                   (= magic 2))
+        (return-from :format 87))
+      (unless (= crc (crc32c (subslice source 21 (len source))))
+        (return-from :format 2))
+      (when (!= (& flags 7) 0) (return-from :format 76))
+      (unless (and (= flags 0)
+                   (or (and (= producer -1)
+                            (= producer-epoch -1)
+                            (= sequence -1))
+                       (and (> producer 0)
+                            (>= producer-epoch 0)
+                            (>= sequence 0))))
+        (return-from :format 87))
+      (when (and encode (> producer 0))
+        (wire/put! (mut out) buf/META_WORD 8)
+        (wire/put! (mut out) producer 8)
+        (wire/put! (mut out) producer-epoch 8)
+        (wire/put! (mut out) sequence 8))
+      (unless (and (> count 0) (<= count buf/MAX_RECORDS) (= last (- count 1)))
+        (return-from :format 10))
+      (unless (>= first 0) (return-from :format 32))
+      (for i (range 0 count)
+        (let [start (.at r)
+              bytes (wire/signed! (mut r) 32)
+              (mut record) (wire/reader (wire/take! (mut r) bytes))
+              attrs (wire/number! (mut record) 1)
+              delta (wire/signed! (mut record) 64)
+              offset (wire/signed! (mut record) 32)
+              key (wire/signed! (mut record) 32)
+              size (wire/signed! (mut record) 32)]
+          (unless (and (.ok r) (.ok record) (= attrs 0) (= offset i) (= key -1))
+            (return-from :format 87))
+          (unless (and (> size 0) (<= size MAX_VALUE)) (return-from :format 10))
+          (wire/take! (mut record) size)
+          (unless (and (= (wire/signed! (mut record) 32) 0) (wire/done? record))
+            (return-from :format 87))
+          (unless (and (>= delta (- 0 first))
+                       (<= delta (- 9223372036854775807 first))
+                       (or (> i 0) (= delta 0)))
+            (return-from :format 32))
+          (let [stamp (+ first delta)]
+            (when (> stamp observed) (set! observed stamp)))
+          (when encode
+            (if (= i 0)
+                (do
+                  (wire/put! (mut out) (+ (.at r) 4) 4)
+                  (wire/raw! (mut out) "CKF2")
+                  (wire/raw! (mut out) (subslice source 0 (.at r))))
+                (do
+                  (wire/put! (mut out) (- (.at r) start) 4)
+                  (wire/raw! (mut out) (subslice source start (.at r))))))))
+      (unless (wire/done? r) (return-from :format 87))
+      (if (= observed maximum) 0 32))))
+
+(defn restore! [(saved (slice u8)) (storage (slice u8)) (count i64) (first i64)]
+  (-> i64)
+  (block
+    :format
+      (let [description (buf/describe saved)
+            (mut read) (wire/reader (.payload description))
+            (mut out) (wire/writer storage)]
+        (unless (and (.ok description)
+                     (> count 0)
+                     (= (.records description) count))
+          (return-from :format 0))
+        (for index (range 0 count)
+          (let [length (wire/number! (mut read) 4)
+                part (wire/take! (mut read) length)]
+            (if (= index 0)
+                (if (and (>= length (+ HEADER 4))
+                         (= (subslice part 0 4) "CKF2"))
+                    (wire/raw! (mut out) (subslice part 4 length))
+                    (return-from :format 0))
+                (wire/raw! (mut out) part))))
+        (let [result (wire/contents out)
+              (mut no-copy) (wire/writer storage)
+              (mut header) (wire/writer storage)]
+          (unless (and (wire/done? read)
+                       (= (frame! result (mut no-copy) false) 0))
+            (return-from :format 0))
+          ;; Kafka CRC covers attributes onward, so assigning base offset leaves it intact.
+          (wire/put! (mut header) first 8)
+          (len result)))))

@@ -1,0 +1,11 @@
+Configured both elected Raft leaders on Kafka listener 0
+Live ApiVersions advertises Produce v4, Fetch v4, Metadata v4, ApiVersions v0, and InitProducerId v0
+Healthy wire window: 48 Produce requests, 48 responses, 48 with both partitions, peak 5 outstanding to one broker
+0 partition errors in the healthy window
+With one follower paused, p1 journal index 50 was local and commit/apply held at 49
+Stock producer acknowledged 48 concurrent sends on each partition in exact offset order
+Stock producer acknowledged p1 offset 48 only after the third replica resumed
+Stock manually assigned consumer read exact payloads and offsets [0,48)
+Stock manually assigned consumer read exact payloads and offsets [0,49)
+All six Raft members applied contiguous journal indexes once, with 48 p0 and 49 p1 data entries per replica and 12 control applies in total
+Run observed 4 Produce partition responses with retry error 7

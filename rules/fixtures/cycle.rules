@@ -1,0 +1,4 @@
+fact request(job);
+a(job) :- b(job).
+b(job) :- a(job).
+require b(job) when request(job) at 3;

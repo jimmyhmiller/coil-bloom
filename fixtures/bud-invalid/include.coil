@@ -1,0 +1,5 @@
+(module bud_invalid.include)
+(import "bud_invalid.bad_include")
+
+(defn main [] (-> i64)
+  0)

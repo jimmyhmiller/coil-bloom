@@ -1,0 +1,133 @@
+(module native.cluster-net)
+(import "native.cluster" :as rules)
+(import "native.buffers" :as buf)
+(import "native.wire" :as wire)
+(import "coil.alloc" :use [malloc-allocator])
+(import "coil.primitive" :as primitive)
+(import "coil.selectors" :as select)
+(import "coil.socket" :use [TcpConnection])
+(import "coil.time" :as time)
+
+(defn now [] (-> i64)
+  (match (time/monotonic-now-ms)
+    (Ok [value] value)
+    (Err [_] (assert false) 0)))
+
+(defn duration [(ms i64)] (-> time/Duration)
+  (match (time/Duration::millis ms)
+    (Ok [value] value)
+    (Err [_] (assert false) (zeroed time/Duration))))
+
+;; A hostile or stalled connection cannot park the actor indefinitely during
+;; frame reception. This is a transport bound, independent of Raft deadlines.
+(defn read-bytes! [(connection (ptr TcpConnection))
+                   (bytes (ptr i8))
+                   (size i64)
+                   (timeout i64)] (-> bool)
+  (let [deadline (+ (now) timeout)
+        (mut offset) 0]
+    (block :receive
+      (while (< offset size)
+        (let [remaining (- deadline (now))]
+          (when (<= remaining 0) (return-from :receive false))
+          (match (select/wait-fd-for (.fd connection)
+                                     (select/interest-readable)
+                                     (duration remaining))
+            (Err [_] (return-from :receive false))
+            (Ok [_] 0))
+          (match (TcpConnection::read connection
+                                      (primitive/index bytes offset)
+                                      (- size offset))
+            (Err [_] (return-from :receive false))
+            (Ok [read]
+                (if (= read 0)
+                    (return-from :receive false)
+                    (set! offset (+ offset read)))))))
+      true)))
+
+(defn receive! [(connection (ptr TcpConnection))
+                (buffer (ptr i64))
+                (words i64)
+                (timeout i64)] (-> bool)
+  (and (read-bytes! connection
+                    (primitive/cast (ptr i8) buffer)
+                    (* words 8)
+                    timeout)
+       (do (wire/network-words! buffer words) true)))
+
+(defn write-body! [(connection (ptr TcpConnection)) (body buf/Body)] (-> bool)
+  (wire/transfer-bytes! connection
+                        true
+                        (primitive/cast (ptr i8) (data (.bytes body)))
+                        (len (.bytes body))))
+
+(const REUSABLE_SENDER -2)
+
+(defn repeated? [(buffer (ptr i64))] (-> bool)
+  (= (wire/word buffer 1) REUSABLE_SENDER))
+
+(defn decode [(buffer (ptr i64))] (-> rules/message)
+  (rules/message
+    :kind (wire/word buffer 0)
+    :from (if (repeated? buffer) -1 (wire/word buffer 1))
+    :term (wire/word buffer 2)
+    :a (wire/word buffer 3)
+    :b (wire/word buffer 4)
+    :c (wire/word buffer 5)
+    :d (wire/word buffer 6)
+    :e (wire/word buffer 7)
+    :records 0
+    :producer 0
+    :epoch 0
+    :sequence 0))
+
+(defn push! [(address i64) (effect rules/send) (body buf/Body)] (-> bool)
+  (let [conn (primitive/alloc-stack TcpConnection)
+        buffer (primitive/cast (ptr i64) (primitive/alloc-stack (array i64 8)))]
+    (match (TcpConnection::connect (malloc-allocator) conn "127.0.0.1" address)
+      (Err [_] false)
+      (Ok [_]
+          (wire/store-word! buffer 0 (.kind effect))
+          (wire/store-word! buffer 1 (.from effect))
+          (wire/store-word! buffer 2 (.term effect))
+          (wire/store-word! buffer 3 (.a effect))
+          (wire/store-word! buffer 4 (.b effect))
+          (wire/store-word! buffer 5 (.c effect))
+          (wire/store-word! buffer 6 (.d effect))
+          (wire/store-word! buffer
+                            7
+                            (if (= (.blob effect) 0)
+                                (.e effect)
+                                (len (.bytes body))))
+          (wire/network-words! buffer 8)
+          (when (wire/transfer! conn true buffer 8) (write-body! conn body))
+          (TcpConnection::close! conn)
+          true))))
+
+(defn reply! [(connection (ptr TcpConnection)) (effect rules/observe)] (-> void)
+  (let [buffer (primitive/cast (ptr i64) (primitive/alloc-stack (array i64 7)))]
+    (wire/store-word! buffer 0 (.code effect))
+    (wire/store-word! buffer 1 (.term effect))
+    (wire/store-word! buffer 2 (.role effect))
+    (wire/store-word! buffer 3 (.leader effect))
+    (wire/store-word! buffer 4 (.commit effect))
+    (wire/store-word! buffer 5 (.last effect))
+    (wire/store-word! buffer 6 (.value effect))
+    (wire/network-words! buffer 7)
+    (unless (wire/transfer! connection true buffer 7)
+      (TcpConnection::close! connection))))
+
+(defn batch! [(connection (ptr TcpConnection))
+              (effect rules/batch_reply)
+              (body buf/Body)] (-> void)
+  (let [buffer (primitive/cast (ptr i64) (primitive/alloc-stack (array i64 6)))]
+    (wire/store-word! buffer 0 (.code effect))
+    (wire/store-word! buffer 1 (.term effect))
+    (wire/store-word! buffer 2 (.index effect))
+    (wire/store-word! buffer 3 (.first effect))
+    (wire/store-word! buffer 4 (.records effect))
+    (wire/store-word! buffer 5 (len (.bytes body)))
+    (wire/network-words! buffer 6)
+    (unless (and (wire/transfer! connection true buffer 6)
+                 (write-body! connection body))
+      (TcpConnection::close! connection))))

@@ -1,0 +1,174 @@
+(module bloom.bud-lattice-channel-check)
+(import "bloom.lattice_channel" :as guest)
+(import "bloom.bud-runtime" :as rt)
+(import "bloom.bud-live" :as live)
+(import "bloom.bud-udp" :as udp)
+(import "bloom.bud-wire" :as wire)
+(import "bloom.bud-lattice" :as lat)
+(import "bloom.bud-value" :as val)
+(import "coil.alloc" :use [malloc-allocator])
+(import "coil.primitive" :as primitive)
+(import "coil.slice" :use [subslice])
+(import "coil.str" :as str)
+(import "coil.cc" :as cc)
+
+(extern fflush :cc (cc/C) [(ptr u8)] (-> i32))
+
+(defn seed! [(state (mut rt/State)) (name (slice u8)) (row (slice val/Value))]
+  (-> void)
+  (rt/enqueue! (mut state) (guest/collection-id name) row))
+
+(defn entry! [(state (mut rt/State)) (addr val/Value) (index i64)] (-> void)
+  (let [parts [0 0 0 1 1]
+        zones ["north" "east" "east" "east" "north"]
+        keys
+          [(val/text "rear")
+           (val/text "front")
+           (val/integer -7)
+           (val/text "front")
+           (val/text "rear")]
+        scores [(- 2) 6 4 12 1]]
+    (seed! (mut state)
+           "send_map"
+           [addr
+            (val/integer (get parts index))
+            (val/text (get zones index))
+            (get keys index)
+            (val/integer (get scores index))])))
+
+(defn reject! [(packet (slice u8)) (target val/Value)] (-> void)
+  (let [(mut state) (guest/create (malloc-allocator))
+        store (rt/lattice-store state)]
+    (defer (rt/release! (mut state)))
+    (set! (.self state) target)
+    (let [before (len (.nodes store))
+          (mut alter) -1]
+      (assert (not (wire/receive! (mut state)
+                                  (subslice packet 0 (- (len packet) 1)))))
+      (assert (= before (len (.nodes store))))
+      (for i (range 0 (- (len packet) 9))
+        (when (= (subslice packet i (+ i 10)) "ChannelMap")
+          (set! alter (+ i 9))
+          (break)))
+      (assert (>= alter 0))
+      (let [site (primitive/index (data packet) alter)]
+        (store! site 120)  ;; ChannelMap -> ChannelMax, a known but wrong class.
+        (assert (not (wire/receive! (mut state) packet)))
+        (store! site 112))
+      (assert (and (= before (len (.nodes store))) (not (rt/runnable? state)))))))
+
+(defn packet-proof! [(state rt/State)] (-> void)
+  (let [id (guest/collection-id "maps")
+        rows (rt/outgoing state id)
+        cap wire/PACKET_LIMIT
+        buffer
+          (slice::new (primitive/cast (ptr u8)
+                                      (primitive/alloc-stack (array u8
+                                                                    wire/PACKET_LIMIT)))
+                      cap)]
+    (assert (= (len rows) 6))
+    (for i (range 0 2)
+      (let [row (subslice rows (* i 3) (+ (* i 3) 3))
+            part (val/int! (get row 1))
+            n (wire/encode-state! state buffer id row)
+            (mut line) (str/StrBuf::new (.allocator state))]
+        (assert (> n 0))
+        (reject! (subslice buffer 0 n) (get row 0))
+        (defer (free! (mut line)))
+        (str/format! (mut line) "packet {} " part)
+        (for b (subslice buffer 0 n)
+          (let [byte (primitive/cast i64 b)]
+            (push! (mut line) (get "0123456789abcdef" (/ byte 16)))
+            (push! (mut line) (get "0123456789abcdef" (% byte 16)))))
+        (println "{}" (str line))))))
+
+(defn send! [(state (mut rt/State))
+             (driver (mut live/Driver))
+             (other (slice u8))
+             (reverse bool)] (-> void)
+  (let [dest (val/text other)]
+    (seed! (mut state) "send_max" [dest])
+    (assert (guest/tick! (mut state)))
+    (live/flush! (mut driver) (mut state))
+    (for sample [10 30 20] (seed! (mut state) "samples" [(val/integer sample)]))
+    (seed! (mut state) "send_max" [dest])
+    (for i (range 0 5) (entry! (mut state) dest (if reverse (- 4 i) i)))
+    (assert (guest/tick! (mut state)))
+    (packet-proof! state)
+    (live/flush! (mut driver) (mut state))
+    (assert (and (= (.sent driver) 4) (= (.dropped driver) 0)))))
+
+(defn wait-for! [(state (mut rt/State)) (driver (mut live/Driver)) (count i64)]
+  (-> void)
+  (let [deadline (+ (live/mono) 3500)]
+    (while (< (.received driver) count)
+      (let [left (- deadline (live/mono))]
+        (assert (and (> left 0) (udp/wait! (.fd driver) left)))
+        (live/receive-ready! (mut driver)
+                             (mut state)
+                             (- count (.received driver)))))
+    (assert (= (.rejected driver) 0))
+    (assert (guest/tick! (mut state)))))
+
+(defn checked-cell [(state rt/State) (name (slice u8))] (-> lat/Value)
+  (let [id (guest/collection-id name)]
+    (assert (= (rt/row-count state id) 1))
+    (lat/from-cell (get (rt/row state id 0) 0))))
+
+(defn score! [(map lat/Value) (key lat/Value) (type i64)] (-> i64)
+  (let [entry (lat/at map key)]
+    (assert (= (lat/nominal entry) type))
+    (let [raw (lat/reveal entry)]
+      (assert (= (.kind raw) lat/INTEGER))
+      (.bits raw))))
+
+(defn recv! [(state (mut rt/State)) (driver (mut live/Driver))] (-> void)
+  (println "ready")
+  (fflush (primitive/cast (ptr u8) 0))
+  (wait-for! (mut state) (mut driver) 1)
+  (let [peak (checked-cell state "max_log")]
+    (assert (= (lat/nominal peak)
+               (lat/wire-type (rt/lattice-store state) "ChannelMax")))
+    (assert (= (.kind (lat/reveal peak)) lat/NIL))
+    (println "max bottom"))
+  (wait-for! (mut state) (mut driver) 4)
+  (let [store (rt/lattice-store state)
+        max-type (lat/wire-type store "ChannelMax")
+        map-type (lat/wire-type store "ChannelMap")
+        peak (checked-cell state "max_log")
+        root (checked-cell state "map_log")
+        map (lat/reveal root)
+        east (lat/at map (lat/from-atom! store (val/text "east")))
+        north (lat/at map (lat/from-atom! store (val/text "north")))
+        e (lat/reveal east)
+        n (lat/reveal north)]
+    (assert (= (lat/nominal peak) max-type))
+    (assert (= (.kind (lat/reveal peak)) lat/INTEGER))
+    (assert (and (= (lat/nominal root) map-type)
+                 (= (lat/nominal east) map-type)
+                 (= (lat/nominal north) map-type)
+                 (= (.bits (lat/size map)) 2)
+                 (= (.bits (lat/size e)) 2)
+                 (= (.bits (lat/size n)) 1)))
+    (println "max {}" (.bits (lat/reveal peak)))
+    (println "map east:-7={},front={} north:rear={}"
+             (score! e (lat/integer -7) max-type)
+             (score! e (lat/from-atom! store (val/text "front")) max-type)
+             (score! n (lat/from-atom! store (val/text "rear")) max-type))))
+
+(defn arg [(argv (ptr (ptr i8))) (i i64)] (-> (slice u8))
+  (str/from-cstr (load (primitive/index argv i))))
+
+(defn main [(argc i32) (argv (ptr (ptr i8)))] (-> i64)
+  (assert (>= argc 3))
+  (let [heap (malloc-allocator)
+        (mut state) (guest/create heap)
+        (mut driver) (live/open! (mut state) heap (arg argv 2))]
+    (defer (do (live/close! (mut driver)) (rt/release! (mut state))))
+    (cond
+      (and (= argc 5) (= (arg argv 1) "send"))
+      (send! (mut state) (mut driver) (arg argv 3) (= (arg argv 4) "reverse"))
+      (and (= argc 3) (= (arg argv 1) "receive"))
+      (recv! (mut state) (mut driver))
+      :else (assert false)))
+  0)

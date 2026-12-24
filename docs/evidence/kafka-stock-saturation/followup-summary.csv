@@ -1,0 +1,4 @@
+arm,lanes,records,wall_MiB_s,best_committed_MiB_s,window_s,p99_min_ms,p99_max_ms,mean_records_per_batch,modal_records_per_batch,min_records_per_batch,max_records_per_batch,matched_fsync,matched_fullsync
+colocated256,1,640000,16.482,23.589,9.657,2227.000,2227.000,252.964,253,163,253,0,0
+spread1024x3,3,1440000,56.381,104.393,9.726,1325.000,1535.000,936.281,1014,1,1014,0,0
+spread1024x6,6,1440000,54.405,108.572,9.683,2394.000,2568.000,898.316,1014,1,1014,0,0

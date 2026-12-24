@@ -1,0 +1,6 @@
+forward 0 routed=alpha:main=11,reserve=3|omega:main=2 projected=alpha:main=11,reserve=3|omega:main=2 chosen=alpha:11|omega:2 ready=alpha:1|omega:0 deferred=- highest=11 combined=main=11,reserve=3
+forward 1 routed=alpha:main=15,reserve=8|omega:main=2 projected=alpha:main=15,reserve=8|omega:main=2 chosen=alpha:15|omega:2 ready=alpha:1|omega:0 deferred=alpha:main=11,reserve=3|omega:main=2 highest=15 combined=main=15,reserve=8
+forward 2 routed=alpha:main=15,reserve=8|omega:main=2 projected=alpha:main=15,reserve=8|omega:main=2 chosen=alpha:15|omega:2 ready=alpha:1|omega:0 deferred=alpha:main=15,reserve=8|omega:main=2 highest=15 combined=main=15,reserve=8
+reverse 0 routed=alpha:main=11,reserve=3|omega:main=2 projected=alpha:main=11,reserve=3|omega:main=2 chosen=alpha:11|omega:2 ready=alpha:1|omega:0 deferred=- highest=11 combined=main=11,reserve=3
+reverse 1 routed=alpha:main=15,reserve=8|omega:main=2 projected=alpha:main=15,reserve=8|omega:main=2 chosen=alpha:15|omega:2 ready=alpha:1|omega:0 deferred=alpha:main=11,reserve=3|omega:main=2 highest=15 combined=main=15,reserve=8
+reverse 2 routed=alpha:main=15,reserve=8|omega:main=2 projected=alpha:main=15,reserve=8|omega:main=2 chosen=alpha:15|omega:2 ready=alpha:1|omega:0 deferred=alpha:main=15,reserve=8|omega:main=2 highest=15 combined=main=15,reserve=8

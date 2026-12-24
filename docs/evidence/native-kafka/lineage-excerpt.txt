@@ -1,0 +1,37 @@
+derive 95:1 outcome(0,-1,0) <- allowed(1) watermark(0,1,0) request(1,4,0,1,0,0,0,0,-1,0) completion(2,26,0)
+derive 82:1 submit(0,1,0) <- allowed(0) request(0,3,0,1,0,-1,3000,0,-1,0) primary(0,1,0) enough(1) not rejected(0)
+derive 82:1 submit(0,1,0) <- allowed(0) request(0,3,0,1,0,-1,3000,0,-1,0) primary(0,1,0) enough(1) not rejected(0)
+derive 91:1 outcome(0,0,-1) <- submit(0,1,0) completion(1,20,0) 0>=0
+derive 82:1 submit(0,1,1) <- allowed(0) request(0,3,0,1,0,-1,3000,0,-1,0) primary(0,1,1) enough(1) not rejected(0)
+derive 82:1 submit(0,1,1) <- allowed(0) request(0,3,0,1,0,-1,3000,0,-1,0) primary(0,1,1) enough(1) not rejected(0)
+derive 91:1 outcome(0,64,-1) <- submit(0,1,1) completion(1,20,64) 64>=0
+derive 93:1 outcome(0,0,73) <- allowed(2) watermark(0,1,2) request(2,1,0,1,0,0,0,-2,-1,0) completion(2,26,73)
+derive 58:1 describe(0,0,1) <- allowed(3) request(3,7,0,1,0,0,0,0,-1,0) primary(0,1,2) enough(1)
+derive 94:1 outcome(0,73,73) <- allowed(2) watermark(0,1,2) request(2,1,0,1,0,0,0,-1,-1,0) completion(2,26,73)
+derive 58:1 describe(0,0,1) <- allowed(3) request(3,7,0,1,0,0,0,0,-1,0) primary(0,1,2) enough(1)
+derive 98:1 outcome(0,0,73) <- seek(0,1,2,0) completion(2,26,73) completion(3,24,0) 0<=0
+derive 58:1 describe(0,0,1) <- allowed(3) request(3,7,0,1,0,0,0,0,-1,0) primary(0,1,2) enough(1)
+derive 98:1 outcome(0,64,73) <- seek(0,1,2,64) completion(2,26,73) completion(3,24,64) 64<=64
+derive 95:1 outcome(0,-1,73) <- allowed(1) watermark(0,1,2) request(1,4,0,1,0,0,500,73,-1,0) completion(2,26,73)
+derive 58:1 describe(0,2,2) <- allowed(3) request(3,7,0,1,0,0,0,0,-1,0) primary(2,2,4) enough(2)
+derive 58:1 describe(0,0,1) <- allowed(3) request(3,7,1,1,0,0,0,0,-1,0) primary(0,1,0) enough(1)
+derive 58:1 describe(0,0,1) <- allowed(3) request(3,7,1,1,0,0,0,0,-1,0) primary(0,1,2) enough(1)
+derive 58:1 describe(0,2,2) <- allowed(3) request(3,7,2,1,0,0,0,0,-1,0) primary(2,2,2) enough(2)
+derive 82:1 submit(2,2,2) <- allowed(0) request(0,3,2,1,0,-1,3000,0,-1,0) primary(2,2,2) enough(2) not rejected(0)
+derive 82:1 submit(2,2,2) <- allowed(0) request(0,3,2,1,0,-1,3000,0,-1,0) primary(2,2,2) enough(2) not rejected(0)
+derive 91:1 outcome(0,73,-1) <- submit(2,2,2) completion(1,20,73) 73>=0
+derive 82:1 submit(2,2,3) <- allowed(0) request(0,3,2,1,0,-1,3000,0,-1,0) primary(2,2,3) enough(2) not rejected(0)
+derive 82:1 submit(2,2,3) <- allowed(0) request(0,3,2,1,0,-1,3000,0,-1,0) primary(2,2,3) enough(2) not rejected(0)
+derive 91:1 outcome(0,86,-1) <- submit(2,2,3) completion(1,20,86) 86>=0
+derive 98:1 outcome(0,73,141) <- seek(2,2,4,73) completion(2,26,141) completion(3,24,73) 73<=73
+derive 98:1 outcome(0,86,141) <- seek(2,2,4,86) completion(2,26,141) completion(3,24,86) 86<=86
+derive 58:1 describe(0,2,2) <- allowed(3) request(3,7,2,1,0,0,0,0,-1,0) primary(2,2,4) enough(2)
+derive 95:1 outcome(0,-1,141) <- allowed(1) watermark(2,2,4) request(1,4,2,1,0,0,500,141,-1,0) completion(2,26,141)
+derive 93:1 outcome(0,0,141) <- allowed(2) watermark(2,2,4) request(2,1,2,1,0,0,0,-2,-1,0) completion(2,26,141)
+derive 94:1 outcome(0,141,141) <- allowed(2) watermark(2,2,4) request(2,1,2,1,0,0,0,-1,-1,0) completion(2,26,141)
+derive 98:1 outcome(0,0,141) <- seek(2,2,4,0) completion(2,26,141) completion(3,24,0) 0<=0
+derive 58:1 describe(0,2,2) <- allowed(3) request(3,7,2,1,0,0,0,0,-1,0) primary(2,2,4) enough(2)
+derive 98:1 outcome(0,64,141) <- seek(2,2,4,64) completion(2,26,141) completion(3,24,64) 64<=64
+derive 98:1 outcome(0,73,141) <- seek(2,2,4,73) completion(2,26,141) completion(3,24,73) 73<=73
+derive 98:1 outcome(0,86,141) <- seek(2,2,4,86) completion(2,26,141) completion(3,24,86) 86<=86
+derive 95:1 outcome(0,-1,141) <- allowed(1) watermark(2,2,4) request(1,4,2,1,0,0,500,141,-1,0) completion(2,26,141)

@@ -1,0 +1,9 @@
+Command: bench/run.sh all docs/evidence/benchmark-raw
+Coil build: passed
+Coil process exits: 0, 0, 0
+Coil summary generation: passed
+Java client compilation: passed
+Kafka KRaft storage format: passed
+Kafka broker readiness: failed (controller loopback bind denied)
+Kafka client workload: skipped
+Runner exit: 1

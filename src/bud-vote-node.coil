@@ -1,0 +1,24 @@
+(module bloom.bud-vote-node)
+(import "bloom.bud-daemon" :as daemon)
+(import "bloom.bud-file" :as file)
+(import "bloom.bud-runtime" :as rt)
+(import "bloom.request_vote" :as program)
+(import "coil.alloc" :use [Allocator])
+(import "coil.primitive" :as primitive)
+(import "coil.str" :as str)
+
+(defstruct Fixture [])
+
+(impl daemon/Program Fixture
+  (model [(fixture Fixture) (a (dyn Allocator))] (-> rt/State)
+    (program/create a))
+  (step! [(fixture Fixture) (state (mut rt/State))] (-> bool)
+    (program/tick! (mut state))))
+
+(defn main [(argc i32) (argv (ptr (ptr i8)))] (-> i64)
+  (if (= argc 2)
+      (let [arg (str/from-cstr (load (primitive/index argv 1)))]
+        (if (= arg "init")
+            (daemon/initialize (Fixture))
+            (daemon/run (Fixture) arg (primitive/fnptr-of file/ignore))))
+      64))

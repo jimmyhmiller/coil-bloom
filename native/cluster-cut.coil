@@ -1,0 +1,5 @@
+(module native.cluster-cut)
+(import "native.cluster-runtime" :as runtime)
+
+(defn main [(argc i32) (argv (ptr (ptr i8)))] (-> i64)
+  (runtime/run [runtime/Plain true false] (runtime/Plain) argc argv))

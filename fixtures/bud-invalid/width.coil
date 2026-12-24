@@ -1,0 +1,5 @@
+(module bud_invalid.width)
+(import "bud_invalid.bad_width")
+
+(defn main [] (-> i64)
+  0)

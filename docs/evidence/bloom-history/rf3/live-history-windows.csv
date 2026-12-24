@@ -1,0 +1,6 @@
+phase,first_batch,last_batch,records,records_per_sec,p50_ms,p99_ms
+previous,256,767,1536,176.356,13.516,42.759
+previous,1024,1535,1536,129.079,20.501,44.445
+optimized,256,767,1536,179.984,16.094,31.443
+optimized,1024,1535,1536,217.660,13.100,30.965
+optimized,2048,2559,1536,320.757,7.946,22.718

@@ -1,0 +1,27 @@
+peer=127.0.0.1:40573 peak_distinct_in_flight=4 new_send_depth={1 => 591, 2 => 731, 3 => 292, 4 => 30} duplicate_sends=165 negative_replies=0 overlap_time_pct=10.280
+peer=127.0.0.1:40574 peak_distinct_in_flight=4 new_send_depth={1 => 586, 2 => 731, 3 => 294, 4 => 33} duplicate_sends=171 negative_replies=0 overlap_time_pct=10.533
+member=0 effect=cache_entry WAL_group_sizes={1 => 1644}
+member=0 effect=cache_commit WAL_group_sizes={1 => 1381}
+member=0 effect=cache_application WAL_group_sizes={1 => 1149, 2 => 201, 3 => 31}
+member=1 effect=cache_entry WAL_group_sizes={1 => 1644}
+member=1 effect=cache_commit WAL_group_sizes={1 => 1370}
+member=1 effect=cache_application WAL_group_sizes={1 => 1130, 2 => 206, 3 => 34}
+member=2 effect=cache_entry WAL_group_sizes={1 => 1205, 2 => 194, 3 => 17}
+member=2 effect=cache_commit WAL_group_sizes={1 => 1644}
+member=2 effect=cache_application WAL_group_sizes={1 => 1644}
+gateway_validation           n=1644  p50_ms=0.451 p99_ms=5.412
+gateway_to_raft_intent       n=1644  p50_ms=0.834 p99_ms=4.618
+leader_append_tick           n=1644  p50_ms=0.049 p99_ms=0.715
+leader_append_WAL            n=1644  p50_ms=0.089 p99_ms=0.725
+leader_WAL_to_first_send     n=1644  p50_ms=0.103 p99_ms=0.976
+follower_0_round_trip        n=1644  p50_ms=2.058 p99_ms=7.891
+follower_0_append_WAL        n=1644  p50_ms=0.119 p99_ms=1.558
+follower_1_round_trip        n=1644  p50_ms=2.101 p99_ms=9.163
+follower_1_append_WAL        n=1644  p50_ms=0.118 p99_ms=1.325
+all_followers_to_commit      n=1644  p50_ms=0.140 p99_ms=1.469
+commit_WAL                   n=1644  p50_ms=0.036 p99_ms=0.576
+commit_to_apply              n=1644  p50_ms=0.111 p99_ms=1.232
+apply_WAL                    n=1644  p50_ms=0.036 p99_ms=0.365
+apply_to_raft_reply          n=1644  p50_ms=0.074 p99_ms=0.821
+raft_to_gateway_reply        n=1644  p50_ms=0.401 p99_ms=3.886
+admission_to_gateway_reply   n=1644  p50_ms=5.957 p99_ms=17.973

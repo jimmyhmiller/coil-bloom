@@ -1,0 +1,26 @@
+node 0 1 leader 127.0.0.1:42539
+node 1 1 follower 127.0.0.1:42539
+node 2 1 follower 127.0.0.1:42539
+node 0 read_reply i=100 i=1 i=1 i=1 i=1 i=1 i=-4
+node 0 read_reply i=100 i=3 i=3 i=3 i=3 i=1 i=-3
+node 1 read_reply i=100 i=3 i=3 i=3 i=3 i=1 i=-3
+node 2 read_reply i=100 i=3 i=3 i=3 i=3 i=1 i=-3
+node 0 read_reply i=100 i=4 i=3 i=3 i=4 i=0 i=0
+node 0 read_reply i=100 i=5 i=3 i=3 i=5 i=0 i=0
+node 0 read_reply i=100 i=6 i=3 i=3 i=6 i=0 i=0
+Three consecutive batches reserved journal indexes 4–6 with commit and apply at 3. Pending duplicate and fourth reservation returned retryable timeout.
+node 1 2 leader 127.0.0.1:42540
+node 2 2 follower 127.0.0.1:42540
+node 0 read_reply i=100 i=4 i=4 i=4 i=4 i=2 i=-4
+node 1 read_reply i=100 i=4 i=4 i=4 i=4 i=2 i=-4
+node 2 read_reply i=100 i=4 i=4 i=4 i=4 i=2 i=-4
+node 0 read_reply i=100 i=7 i=7 i=7 i=7 i=2 i=-3
+node 1 read_reply i=100 i=7 i=7 i=7 i=7 i=2 i=-3
+node 2 read_reply i=100 i=7 i=7 i=7 i=7 i=2 i=-3
+Replacement lost the unacknowledged suffix, fenced on the third replica, then retries restored exactly offsets [0,12) on all three nodes.
+node 0 read_reply i=100 i=8 i=7 i=7 i=8 i=0 i=0
+node 0 read_reply i=100 i=9 i=7 i=7 i=9 i=0 i=0
+node 0 read_reply i=100 i=9 i=9 i=9 i=9 i=2 i=-3
+node 1 read_reply i=100 i=9 i=9 i=9 i=9 i=2 i=-3
+node 2 read_reply i=100 i=9 i=9 i=9 i=9 i=2 i=-3
+A follower stored two consecutive batches before either ACK. Both became visible in order after the third member resumed.

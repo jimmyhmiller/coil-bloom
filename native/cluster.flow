@@ -1,0 +1,392 @@
+# One event at a time. A persistence completion re-evaluates the same snapshot.
+# Wire kinds: 1 vote, 2 vote reply, 3 AppendEntries, 4 append reply,
+# 5 scalar append, 6 status, 7 scalar read, 9 byte append, 10 batch-index
+# read, 13 record-offset read, 14 record high watermark, 15 leader fence,
+# 16 producer allocation. Wire 11 is typed byte AppendEntries.
+state node(id, term, vote, role, deadline, leader, last, last_term, committed) key(id);
+state entry(index, term, value, records, first, producer, epoch, sequence) key(index);
+state route(peer, term, next, matched) key(peer);
+input member(id);
+state waiting(ticket, term, index, first, records, expires, replica_a, replica_b, entry_term) key(ticket);
+input limit(entries, wait_slot);
+input tick(ticket, now, entropy, pulse);
+input message(kind, from, term, a, b, c, d, e, records, producer, epoch, sequence);
+input synced(ticket);
+input recovery(id, term, vote, last, last_term);
+
+derive voter(from, term, index, log_term);
+derive link(from, term, prev, prev_term, committed, entry_term, value, records, producer, epoch, sequence);
+derive entry_shape(term, records);
+derive up_to_date(from, term);
+derive granted(from, term);
+derive start(term);
+derive newer(term);
+derive win(term);
+derive step_down(leader);
+derive hard(term, vote);
+derive term_changed(ticket);
+derive link_in_term(term);
+derive matched_prefix(index);
+
+derive granted_member(term);
+derive writing(ticket);
+derive plan(term, vote, keep, index, entry_term, value, records, first, producer, epoch, sequence);
+derive choice(term, vote);
+derive capped(index);
+derive previous(peer, prev);
+
+derive keep(index, next, entry_term, value, records, first, producer, epoch, sequence);
+derive prefix(prev);
+derive matches(prev, end);
+derive collision(index);
+derive blocked(index);
+derive client_append(index, term, value, records);
+derive tail(index, offset);
+derive offset_needed(index);
+derive through(index);
+derive confirmed(ticket);
+derive submit(value, records, replica_a, replica_b);
+derive replica_ready(ticket, replica);
+derive replica_behind(ticket);
+derive view(index);
+derive admitted(op, value, records, replica_a, replica_b, fence, producer, epoch, sequence);
+derive anchored(term);
+derive control(index, term, producer);
+derive pending_fence(index, term);
+derive known(producer, epoch);
+derive known_id(producer);
+derive sequence_end(end);
+derive earlier_sequence(end);
+derive last_sequence(end);
+derive has_sequence(producer);
+derive duplicate(index, term, first, count);
+derive new_sequence(producer);
+derive idem_error(code);
+derive is_duplicate(producer);
+derive apply_through(index);
+derive outstanding(ticket);
+derive ready(ticket);
+derive reset(leader);
+derive heartbeats(term);
+derive base(neighbor, prev, prev_term);
+derive response(peer, prev, endpoint, ok);
+derive commit_candidate(index);
+derive greater(index);
+
+effect restored(id, term, vote, role, deadline, leader, last, last_term, committed);
+effect persist(ticket, term, vote, keep, index, entry_term, value, records, first, producer, epoch, sequence);
+effect install(term, vote, role, leader);
+effect schedule(deadline);
+effect progress(peer, term, next, matched);
+effect send(peer, kind, from, term, a, b, c, d, e, blob);
+effect apply(index);
+effect observe(code, term, role, leader, commit, last, value);
+effect park(ticket, term, index, first, records, expires, replica_a, replica_b, entry_term);
+effect batch_reply(ticket, code, term, index, first, records, blob);
+check violation(code);
+
+# Durable facts survive restart. The volatile state starts as a follower and
+# learns the committed frontier again from the leader or a new quorum.
+restored(n,t,v,0,-1,-1,at,lt,0) :- recovery(n,t,v,at,lt).
+
+# Strictly shaped peer inputs. A valid request from a member can advance term
+# even if its log is stale. Empty AppendEntries use entry_term=0.
+voter(p, t, i, l) :- message(1,p,t,i,l,0,0,0,0,0,0,0), member(p), node(n,old,v,r,dl,lead,at,lt,ci), p != n,
+  t > 0, i = 0, l = 0.
+voter(p, t, i, l) :- message(1,p,t,i,l,0,0,0,0,0,0,0), member(p), node(n,old,v,r,dl,lead,at,lt,ci), p != n,
+  t > 0, i > 0, l > 0, l <= t, limit(cap,slot), i <= cap.
+entry_shape(0,0) :- message(3,p,t,i,l,tc,0,x,0,0,0,0).
+entry_shape(et,records) :- message(3,p,t,i,l,tc,et,x,records,pmeta,emeta,smeta), et > 0.
+link(p,t,i,l,tc,et,x,records,pmeta, emeta, smeta) :- message(3,p,t,i,l,tc,et,x,records,pmeta,emeta,smeta), entry_shape(et,records), member(p), node(n,old,v,r,dl,lead,at,lt,ci), p != n,
+  t > 0, i = 0, l = 0, tc >= 0, et >= 0, et <= t.
+link(p,t,i,l,tc,et,x,records,pmeta, emeta, smeta) :- message(3,p,t,i,l,tc,et,x,records,pmeta,emeta,smeta), entry_shape(et,records), member(p), node(n,old,v,r,dl,lead,at,lt,ci), p != n,
+  t > 0, i > 0, l > 0, l <= t, limit(cap,slot), i <= cap, tc >= 0, et = 0.
+link(p,t,i,l,tc,et,x,records,pmeta, emeta, smeta) :- message(3,p,t,i,l,tc,et,x,records,pmeta,emeta,smeta), entry_shape(et,records), member(p), node(n,old,v,r,dl,lead,at,lt,ci), p != n,
+  t > 0, i > 0, l > 0, l <= t, limit(cap,slot), i <= cap, tc >= 0, et >= l, et <= t.
+
+up_to_date(p,t) :- voter(p,t,i,l), node(n,old,v,r,dl,lead,at,lt,ci), l > lt.
+up_to_date(p,t) :- voter(p,t,i,l), node(n,old,v,r,dl,lead,at,l,ci), i >= at.
+granted(p,t) :- up_to_date(p,t), node(n,old,v,r,dl,lead,at,lt,ci), t > old.
+granted(p,t) :- up_to_date(p,t), node(n,t,-1,r,dl,lead,at,lt,ci).
+granted(p,t) :- up_to_date(p,t), node(n,t,p,r,dl,lead,at,lt,ci).
+
+# An election follows expiration of a deadline. The saved self vote is one
+# member of the quorum; a distinct member's granted vote supplies the second.
+start(t) :- tick(q,now,entropy,1), node(n,old,v,r,dl,lead,at,lt,ci), r != 2,
+  dl >= 0, now >= dl, old < 9223372036854775807, t := old + 1.
+win(t) :- message(2,p,t,t,1,0,0,0,0,0,0,0), member(p), node(n,t,n,1,dl,lead,at,lt,ci), p != n, t > 0.
+newer(t) :- voter(p,t,i,l), node(n,old,v,r,dl,lead,at,lt,ci), t > old.
+newer(t) :- link(p,t,i,l,tc,et,x,records,pmeta, emeta, smeta), node(n,old,v,r,dl,lead,at,lt,ci), t > old.
+newer(t) :- message(2,p,t,s,g,0,0,0,0,0,0,0), member(p), node(n,old,v,r,dl,lead,at,lt,ci),
+  p != n, s > 0, s <= old, t > old, g >= 0, g <= 1.
+newer(t) :- message(4,p,t,s,prev,end,ok,0,0,0,0,0), member(p), node(n,old,v,r,dl,lead,at,lt,ci),
+  p != n, s > 0, s <= old, t > old, ok >= 0, ok <= 1.
+
+hard(t,n) :- start(t), node(n,old,v,r,dl,lead,at,lt,ci).
+hard(t,p) :- granted(p,t), node(n,old,v,r,dl,lead,at,lt,ci), p != v.
+hard(t,p) :- granted(p,t), newer(t).
+hard(t,-1) :- newer(t), not granted_member(t).
+granted_member(t) :- granted(p,t).
+choice(t,v) :- hard(t,v).
+choice(t,v) :- tick(q,now,j,pulse), node(n,t,v,r,dl,lead,at,lt,ci), not term_changed(q).
+
+step_down(p) :- link(p,t,i,l,tc,et,x,records,pmeta, emeta, smeta), node(n,old,v,r,dl,lead,at,lt,ci), t >= old.
+step_down(-1) :- newer(t), not link_in_term(t).
+# Reset from a valid current leader even when the proposed predecessor is absent.
+link_in_term(t) :- link(p,t,i,l,tc,et,x,records,pmeta, emeta, smeta).
+reset(p) :- step_down(p).
+reset(-1) :- granted(p,t).
+reset(-1) :- start(t).
+reset(-1) :- tick(q,now,j,1), node(n,t,v,r,-1,lead,at,lt,ci), r != 2.
+
+# An empty predecessor names the sentinel. Reject attempted rewrites of an
+# applied entry and same-term/different-value collisions as inconsistent.
+prefix(0) :- link(p,t,0,0,tc,et,x,records,pmeta, emeta, smeta).
+prefix(i) :- link(p,t,i,l,tc,et,x,records,pmeta, emeta, smeta), i > 0, entry(i,l,old,prior_count,first,prev_p,prev_e,prev_s).
+matches(i,i) :- link(p,t,i,l,tc,0,x,records,pmeta, emeta, smeta), prefix(i).
+matches(i,k) :- link(p,t,i,l,tc,et,x,records,pmeta, emeta, smeta), prefix(i), et > 0, k := i + 1, entry(k,et,x,records,first,pmeta, emeta, smeta).
+matches(i,k) :- link(p,t,i,l,tc,et,x,records,pmeta, emeta, smeta), prefix(i), et > 0, k := i + 1, keep(i,k,et,x,records,first,pmeta, emeta, smeta).
+collision(k) :- link(p,t,i,l,tc,et,x,records,pmeta, emeta, smeta), et > 0, k := i + 1, entry(k,et,other,prior,f,old_p,old_e,old_s), other != x.
+collision(k) :- link(p,t,i,l,tc,et,x,records,pmeta, emeta, smeta), et > 0, k := i + 1, entry(k,et,other,prior,f,old_p,old_e,old_s), prior != records.
+collision(k) :- link(p,t,i,l,tc,et,x,records,pmeta,emeta,smeta), et > 0, k := i + 1, entry(k,et,other,prior,f,old_p,old_e,old_s), pmeta != old_p.
+collision(k) :- link(p,t,i,l,tc,et,x,records,pmeta,emeta,smeta), et > 0, k := i + 1, entry(k,et,other,prior,f,old_p,old_e,old_s), emeta != old_e.
+collision(k) :- link(p,t,i,l,tc,et,x,records,pmeta,emeta,smeta), et > 0, k := i + 1, entry(k,et,other,prior,f,old_p,old_e,old_s), smeta != old_s.
+blocked(k) :- link(p,t,i,l,tc,et,x,records,pmeta, emeta, smeta), et > 0, k := i + 1, node(n,old,v,r,dl,lead,at,lt,ci), k <= ci.
+blocked(k) :- link(p,t,i,l,tc,et,x,records,pmeta, emeta, smeta), et > 0, k := i + 1, limit(cap,slot), k > cap.
+keep(i,k,et,x,records,first,pmeta, emeta, smeta) :- link(p,t,i,l,tc,et,x,records,pmeta, emeta, smeta), node(n,old,v,r,dl,lead,at,lt,ci), t >= old,
+  prefix(i), et > 0, k := i + 1, tail(i,first), not collision(k), not blocked(k), not entry(k,et,x,records,first,pmeta, emeta, smeta).
+keep(at,k,t,x,0,first,0,0,0) :- client_append(k,t,x,0), node(n,t,v,2,dl,lead,at,lt,ci),
+  message(5,-1,0,x,0,0,0,0,0,0,0,0), tail(at,first).
+keep(at,k,t,x,c,first,p,e,s) :- client_append(k,t,x,c), node(n,t,v,2,dl,lead,at,lt,ci),
+  admitted(9,x,c,a,b,fence,p,e,s), tail(at,first).
+keep(at,k,t,0,0,first,p,0,-1) :- control(k,t,p), node(n,t,v,2,dl,lead,at,lt,ci), tail(at,first).
+client_append(k,t,x,0) :- message(5,-1,0,x,0,0,0,0,0,0,0,0), node(n,t,v,2,dl,lead,at,lt,ci),
+  limit(cap,slot), at < cap, k := at + 1.
+client_append(k,t,x,c) :- submit(x,c,a,b), node(n,t,v,2,dl,lead,at,lt,ci),
+  limit(cap,1), at < cap, k := at + 1.
+admitted(9,x,c,0,0,0,0,0,0) :- message(9,-1,0,x,0,0,0,0,c,0,0,0), c > 0.
+admitted(k,x,c,a,b,t,p,e,s) :- message(k,-1,0,x,a,b,t,0,c,p,e,s), node(n,t,v,2,dl,lead,at,lt,ci),
+  t > 0, a >= 1, a <= 3, b >= 0, b <= 3, a != b, self := n + 1, a != self, b != self.
+submit(x,c,a,b) :- admitted(9,x,c,a,b,fence,0,0,0), c > 0.
+submit(x,c,a,b) :- admitted(9,x,c,a,b,fence,p,e,s), new_sequence(p).
+offset_needed(i) :- link(p,t,i,l,tc,et,x,c,pmeta, emeta, smeta), et > 0.
+offset_needed(i) :- client_append(k,t,x,c), node(n,t,v,r,dl,lead,i,lt,ci).
+offset_needed(i) :- control(k,t,p), node(n,t,v,r,dl,lead,i,lt,ci).
+offset_needed(ci) :- view(ci).
+# Kafka reads carry an expected leader term and an observed upper bound on the
+# native commit frontier. Default native requests keep their local behavior.
+view(ci) :- message(13,-1,0,o,0,0,0,0,0,0,0,0), node(n,t,v,r,dl,lead,at,lt,ci).
+view(ci) :- message(14,-1,0,0,0,0,0,0,0,0,0,0), node(n,t,v,r,dl,lead,at,lt,ci).
+view(cap) :- message(13,-1,0,o,t,cap,0,0,0,0,0,0), node(n,t,v,2,dl,lead,at,lt,ci), t > 0, cap >= 0, cap <= ci.
+view(cap) :- message(14,-1,0,0,t,cap,0,0,0,0,0,0), node(n,t,v,2,dl,lead,at,lt,ci), t > 0, cap >= 0, cap <= ci.
+tail(0,0) :- offset_needed(0).
+tail(i,end) :- offset_needed(i), entry(i,t,x,records,first,pmeta, emeta, smeta), end := first + records.
+writing(q) :- tick(q,now,j,pulse), keep(i,k,t,x,records,first,pmeta, emeta, smeta).
+term_changed(q) :- tick(q,now,j,pulse), hard(t,v).
+plan(t,v,i,k,et,x,records,first,pmeta, emeta, smeta) :- choice(t,v), keep(i,k,et,x,records,first,pmeta, emeta, smeta).
+plan(t,v,at,0,0,0,0,0,0,0,0) :- tick(q,now,j,pulse), hard(t,v), node(n,old,p,r,dl,lead,at,lt,ci), not writing(q).
+outstanding(q) :- tick(q,now,j,pulse), plan(t,v,i,k,et,x,records,first,pmeta, emeta, smeta).
+persist(q,t,v,i,k,et,x,records,first,pmeta, emeta, smeta) :- tick(q,now,j,pulse), plan(t,v,i,k,et,x,records,first,pmeta, emeta, smeta), not synced(q).
+ready(q) :- tick(q,now,j,pulse), not outstanding(q).
+ready(q) :- tick(q,now,j,pulse), synced(q).
+
+install(t,v,0,p) :- tick(q,now,j,pulse), ready(q), choice(t,v), step_down(p).
+install(t,v,0,lead) :- tick(q,now,j,pulse), ready(q), choice(t,v), granted(p,t), node(n,t,prior,0,dl,lead,at,lt,ci).
+install(t,n,1,-1) :- tick(q,now,j,pulse), ready(q), start(t), node(n,old,v,r,dl,lead,at,lt,ci).
+install(t,n,2,n) :- tick(q,now,j,pulse), ready(q), win(t), node(n,t,n,1,dl,lead,at,lt,ci).
+# A same-term grant with unchanged candidate/leader role needs no install;
+# a newly persisted hard vote in that term still updates the resident state.
+install(t,v,r,lead) :- tick(q,now,j,pulse), ready(q), hard(t,v), node(n,t,prior,r,dl,lead,at,lt,ci), r != 0.
+
+schedule(d) :- tick(q,now,j,pulse), ready(q), reset(leader), spread := j % 180, base := now + 240, d := base + spread.
+schedule(d) :- tick(q,now,j,pulse), ready(q), heartbeats(t), d := now + 40.
+
+send(p,1,n,t,at,lt,0,0,0,0) :- tick(q,now,j,pulse), ready(q), start(t),
+  node(n,old,v,r,dl,lead,at,lt,ci), member(p), p != n.
+send(p,2,n,t,s,1,0,0,0,0) :- tick(q,now,j,pulse), ready(q), granted(p,s), choice(t,v), node(n,old,prior,r,dl,lead,at,lt,ci).
+send(p,2,n,t,s,0,0,0,0,0) :- tick(q,now,j,pulse), ready(q), voter(p,s,i,l), not granted(p,s),
+  choice(t,v), node(n,old,prior,r,dl,lead,at,lt,ci).
+send(p,4,n,t,s,i,k,1,0,0) :- tick(q,now,j,pulse), ready(q), link(p,s,i,l,tc,et,x,records,pmeta, emeta, smeta),
+  choice(t,v), t = s, matches(i,k), node(n,old,prior,r,dl,lead,at,lt,ci).
+send(p,4,n,t,s,i,0,0,0,0) :- tick(q,now,j,pulse), ready(q), link(p,s,i,l,tc,et,x,records,pmeta, emeta, smeta),
+  choice(t,v), s < t, node(n,old,prior,r,dl,lead,at,lt,ci).
+send(p,4,n,t,s,i,0,0,0,0) :- tick(q,now,j,pulse), ready(q), link(p,s,i,l,tc,et,x,records,pmeta, emeta, smeta),
+  choice(t,v), s = t, node(n,old,prior,r,dl,lead,at,lt,ci), not matched_prefix(i).
+matched_prefix(i) :- matches(i,k).
+
+heartbeats(t) :- win(t).
+heartbeats(t) :- tick(q,now,j,1), node(n,t,v,2,dl,lead,at,lt,ci), now >= dl.
+previous(p,at) :- win(t), node(n,t,v,1,dl,lead,at,lt,ci), member(p), p != n.
+previous(p,i) :- heartbeats(t), node(n,t,v,2,dl,lead,at,lt,ci), route(p,t,k,m), i := k - 1.
+base(p,0,0) :- previous(p,0).
+base(p,i,l) :- previous(p,i), entry(i,l,x,records,first,pmeta, emeta, smeta).
+send(p,3,n,t,i,l,ci,et,x,0) :- tick(q,now,j,pulse), ready(q), heartbeats(t),
+  node(n,t,v,r,dl,lead,at,lt,ci), base(p,i,l), k := i + 1, entry(k,et,x,0,first,0,0,0).
+send(p,11,n,t,i,l,ci,et,0,k) :- tick(q,now,j,pulse), ready(q), heartbeats(t),
+  node(n,t,v,r,dl,lead,at,lt,ci), base(p,i,l), k := i + 1, entry(k,et,x,records,first,pmeta, emeta, smeta), records > 0.
+send(p,11,n,t,i,l,ci,et,0,k) :- tick(q,now,j,pulse), ready(q), heartbeats(t),
+  node(n,t,v,r,dl,lead,at,lt,ci), base(p,i,l), k := i + 1, entry(k,et,x,0,first,pmeta,emeta,smeta), pmeta != 0.
+send(p,3,n,t,i,l,ci,0,0,0) :- tick(q,now,j,pulse), ready(q), heartbeats(t),
+  node(n,t,v,r,dl,lead,i,lt,ci), base(p,i,l).
+
+response(p,i,k,1) :- message(4,p,t,t,i,k,1,0,0,0,0,0), node(n,t,v,2,dl,lead,at,lt,ci), member(p),
+  p != n, i >= 0, k >= i, k <= at, maximum := i + 1, k <= maximum.
+response(p,i,0,0) :- message(4,p,t,t,i,0,0,0,0,0,0,0), node(n,t,v,2,dl,lead,at,lt,ci), member(p),
+  p != n, i > 0, i <= at.
+progress(p,t,k,0) :- win(t), node(n,t,v,1,dl,lead,at,lt,ci), member(p), p != n, k := at + 1.
+progress(p,t,k,end) :- response(p,i,end,1), route(p,t,old,m), end > m, k := end + 1.
+progress(p,t,i,m) :- response(p,i,0,0), route(p,t,k,m), i > m, prev := k - 1, prev = i.
+
+# Two stable matches include the leader's own durable prefix. Select the
+# maximum eligible index. An older-term entry alone cannot advance commit.
+commit_candidate(i) :- tick(q,now,j,1), node(n,t,v,2,dl,lead,at,lt,ci), entry(i,t,x,records,first,pmeta, emeta, smeta),
+  i > ci, route(p,t,k,m), member(p), p != n, m >= i.
+greater(i) :- commit_candidate(i), commit_candidate(j), j > i.
+apply(i) :- commit_candidate(i), not greater(i).
+capped(tc) :- link(p,t,i,l,tc,et,x,records,pmeta, emeta, smeta), node(n,old,v,r,dl,lead,at,lt,ci), t >= old,
+  matches(i,k), tc <= k, tc > ci.
+capped(k) :- link(p,t,i,l,tc,et,x,records,pmeta, emeta, smeta), node(n,old,v,r,dl,lead,at,lt,ci), t >= old,
+  matches(i,k), tc > k, k > ci.
+apply(i) :- tick(q,now,j,pulse), ready(q), capped(i).
+
+observe(0,t,r,lead,ci,at,0) :- message(6,-1,0,0,0,0,0,0,0,0,0,0), node(n,t,v,r,dl,lead,at,lt,ci).
+observe(1,t,2,n,ci,k,x) :- tick(q,now,j,pulse), ready(q), client_append(k,t,x,0), node(n,t,v,2,dl,lead,at,lt,ci).
+observe(2,t,r,lead,ci,at,0) :- message(5,-1,0,x,0,0,0,0,0,0,0,0), node(n,t,v,r,dl,lead,at,lt,ci), r != 2.
+observe(3,t,2,n,ci,at,0) :- message(5,-1,0,x,0,0,0,0,0,0,0,0), node(n,t,v,2,dl,lead,at,lt,ci), limit(at,slot).
+observe(4,t,r,lead,ci,at,x) :- message(7,-1,0,i,0,0,0,0,0,0,0,0), node(n,t,v,r,dl,lead,at,lt,ci), i > 0,
+  i <= ci, entry(i,et,x,0,first,0,0,0).
+observe(5,t,r,lead,ci,at,0) :- message(7,-1,0,i,0,0,0,0,0,0,0,0), node(n,t,v,r,dl,lead,at,lt,ci), i > ci.
+observe(5,t,r,lead,ci,at,0) :- message(7,-1,0,i,0,0,0,0,0,0,0,0), node(n,t,v,r,dl,lead,at,lt,ci), i <= 0.
+observe(5,t,r,lead,ci,at,0) :- message(7,-1,0,i,0,0,0,0,0,0,0,0), node(n,t,v,r,dl,lead,at,lt,ci),
+  i <= ci, entry(i,et,x,c,f,pmeta, emeta, smeta), c > 0.
+
+# Observable effect invariants in the same compiled program.
+violation(1) :- send(p,k,n,t,a,b,c,d,e,blob), outstanding(q), not synced(q).
+violation(1) :- observe(1,t,r,l,ci,at,x), outstanding(q), not synced(q).
+violation(1) :- install(t,v,r,l), outstanding(q), not synced(q).
+violation(1) :- apply(i), outstanding(q), not synced(q).
+violation(2) :- apply(i), node(n,t,v,2,dl,lead,at,lt,ci), tick(q,now,j,1), entry(i,et,x,records,first,pmeta, emeta, smeta), et != t.
+violation(3) :- apply(i), node(n,t,v,r,dl,lead,at,lt,ci), i <= ci.
+
+# Client-readable replication progress. Selector is the peer id plus one.
+observe(6,t,r,lead,ci,m,k) :- message(6,-1,0,selector,0,0,0,0,0,0,0,0), node(n,t,v,r,dl,lead,at,lt,ci),
+  r = 2, route(p,t,k,m), expected := p + 1, selector = expected.
+
+# Barrier and allocation entries consume no record offsets. A returned
+# producer ID is its committed allocation entry's unique physical index.
+anchored(t) :- node(n,t,v,2,dl,lead,at,lt,ci), entry(ci,t,x,c,f,p,e,s).
+control(k,t,k) :- admitted(16,0,0,a,b,t,0,0,0), anchored(t), node(n,t,v,2,dl,lead,at,lt,ci),
+  limit(cap,1), at < cap, k := at + 1.
+control(k,t,-1) :- admitted(15,0,0,a,b,t,0,0,0), node(n,t,v,2,dl,lead,at,lt,ci),
+  t != lt, not anchored(t), limit(cap,1), at < cap, k := at + 1.
+pending_fence(at,t) :- admitted(15,0,0,a,b,t,0,0,0), node(n,t,v,2,dl,lead,at,t,ci),
+  not anchored(t).
+batch_reply(q,20,t,ci,0,0,0) :- tick(q,now,j,pulse), admitted(15,0,0,a,b,t,0,0,0),
+  anchored(t), node(n,t,v,2,dl,lead,at,lt,ci).
+
+# Allocation is observed only through the committed prefix. The sequence
+# frontier includes locally stable pending appends so overlapping requests
+# cannot assign the same range. Exact retained duplicates share that entry.
+known(p,e) :- admitted(9,x,c,a,b,t,p,requested,s), p > 0, anchored(t),
+  node(n,t,v,2,dl,lead,at,lt,ci), entry(p,et,unused,0,f,p,e,-1), p <= ci.
+known_id(p) :- known(p,e).
+sequence_end(end) :- admitted(9,x,c,a,b,t,p,e,s), known(p,e),
+  entry(i,et,old,count,f,p,e,prior), count > 0, end := prior + count.
+earlier_sequence(end) :- sequence_end(end), sequence_end(later), later > end.
+last_sequence(end) :- sequence_end(end), not earlier_sequence(end).
+has_sequence(p) :- admitted(9,x,c,a,b,t,p,e,s), sequence_end(end).
+last_sequence(0) :- admitted(9,x,c,a,b,t,p,e,s), known(p,e), not has_sequence(p).
+new_sequence(p) :- admitted(9,x,c,a,b,t,p,e,s), known(p,e), last_sequence(s),
+  c > 0, ending := s + c, ending <= 2147483648.
+duplicate(i,et,f,c) :- admitted(9,x,c,a,b,t,p,e,s), known(p,e),
+  entry(i,et,x,c,f,p,e,s), c > 0.
+
+idem_error(31) :- admitted(9,x,c,a,b,t,p,e,s), p > 0, not anchored(t).
+idem_error(27) :- admitted(9,x,c,a,b,t,p,e,s), p > 0, anchored(t), not known_id(p).
+idem_error(28) :- admitted(9,x,c,a,b,t,p,e,s), known_id(p), not known(p,e).
+idem_error(29) :- admitted(9,x,c,a,b,t,p,e,s), known(p,e),
+  not new_sequence(p), not is_duplicate(p).
+is_duplicate(p) :- admitted(9,x,c,a,b,t,p,e,s), duplicate(i,et,f,c).
+batch_reply(q,code,t,0,0,0,0) :- tick(q,now,j,pulse), admitted(9,x,c,a,b,t,p,e,s), idem_error(code).
+
+park(q,t,k,f,c,expires,a,b,t) :- tick(q,now,j,pulse), ready(q), client_append(k,t,x,c), c > 0,
+  submit(x,c,a,b), keep(i,k,t,x,c,f,p,e,s), expires := now + 3000.
+park(q,t,k,f,0,expires,a,b,t) :- tick(q,now,j,pulse), ready(q), control(k,t,p),
+  admitted(op,0,0,a,b,t,0,0,0), keep(i,k,t,0,0,f,p,0,-1), expires := now + 3000.
+park(q,t,k,f,c,expires,a,b,t) :- tick(q,now,j,pulse), pending_fence(k,t), admitted(15,0,0,a,b,t,0,0,0),
+  entry(k,t,x,c,f,p,e,s), limit(cap,1), expires := now + 3000.
+park(q,t,k,f,c,expires,a,b,et) :- tick(q,now,j,pulse), duplicate(k,et,f,c),
+  admitted(9,x,c,a,b,t,p,e,s), limit(cap,1), expires := now + 3000.
+schedule(now) :- tick(q,now,j,pulse), park(q,t,k,first,c,expires,a,b,et).
+
+# Subsequent ticks finish the parked client only once the same leader term
+# has applied this entry. Through includes the frontier installed by this tick.
+through(ci) :- node(n,t,v,r,dl,lead,at,lt,ci).
+through(ci) :- apply(ci).
+confirmed(waiter) :- waiting(waiter,t,k,first,c,expires,a,b,et), node(n,t,v,2,dl,lead,at,lt,ci),
+  entry(k,et,x,c,first,pmeta, emeta, smeta), through(end), end >= k, not replica_behind(waiter).
+replica_ready(w,0) :- waiting(w,t,k,first,c,expires,a,b,et).
+replica_ready(w,encoded) :- waiting(w,t,k,first,c,expires,a,b,et), route(p,t,n,m), m >= k, encoded := p + 1.
+replica_behind(w) :- waiting(w,t,k,first,c,expires,a,b,et), not replica_ready(w,a).
+replica_behind(w) :- waiting(w,t,k,first,c,expires,a,b,et), not replica_ready(w,b).
+batch_reply(w,20,t,k,first,c,0) :- waiting(w,t,k,first,c,expires,a,b,et), confirmed(w).
+batch_reply(w,21,t,k,first,c,0) :- waiting(w,t,k,first,c,expires,a,b,et), tick(q,now,j,pulse),
+  now >= expires, not confirmed(w).
+batch_reply(w,21,t,k,first,c,0) :- waiting(w,t,k,first,c,expires,a,b,et), node(n,t,v,r,dl,lead,at,lt,ci),
+  r != 2, not confirmed(w).
+batch_reply(w,21,t,k,first,c,0) :- waiting(w,t,k,first,c,expires,a,b,et), node(n,other,v,r,dl,lead,at,lt,ci),
+  t != other, not confirmed(w).
+batch_reply(q,22,t,0,0,0,0) :- tick(q,now,j,pulse), message(9,-1,0,x,a,b,fence,0,c,pmeta,emeta,smeta),
+  node(n,t,v,r,dl,lead,at,lt,ci), r != 2.
+batch_reply(q,23,t,0,0,0,0) :- tick(q,now,j,pulse), message(9,-1,0,x,a,b,fence,0,c,pmeta,emeta,smeta),
+  node(n,t,v,2,dl,lead,at,lt,ci), submit(x,c,a,b), limit(at,slot).
+batch_reply(q,23,t,0,0,0,0) :- tick(q,now,j,pulse), message(9,-1,0,x,a,b,fence,0,c,pmeta,emeta,smeta),
+  node(n,t,v,2,dl,lead,at,lt,ci), submit(x,c,a,b), limit(cap,0).
+
+batch_reply(q,22,t,0,0,0,0) :- tick(q,now,j,pulse), message(9,-1,0,x,a,b,fence,0,c,pmeta,emeta,smeta),
+  node(n,t,v,2,dl,lead,at,lt,ci), not admitted(9,x,c,a,b,fence,pmeta,emeta,smeta).
+# Fetch one committed batch by one-based Raft index.
+batch_reply(q,24,et,i,first,c,i) :- tick(q,now,j,pulse), message(10,-1,0,i,0,0,0,0,0,0,0,0),
+  node(n,t,v,r,dl,lead,at,lt,ci), i <= ci, entry(i,et,x,c,first,pmeta, emeta, smeta), c > 0.
+batch_reply(q,25,t,i,0,0,0) :- tick(q,now,j,pulse), message(10,-1,0,i,0,0,0,0,0,0,0,0),
+  node(n,t,v,r,dl,lead,at,lt,ci), i > ci.
+batch_reply(q,25,t,i,0,0,0) :- tick(q,now,j,pulse), message(10,-1,0,i,0,0,0,0,0,0,0,0),
+  node(n,t,v,r,dl,lead,at,lt,ci), i <= 0.
+batch_reply(q,25,t,i,0,0,0) :- tick(q,now,j,pulse), message(10,-1,0,i,0,0,0,0,0,0,0,0),
+  node(n,t,v,r,dl,lead,at,lt,ci), i <= ci, entry(i,et,x,0,first,pmeta, emeta, smeta).
+violation(1) :- park(q,t,i,f,c,deadline,a,b,et), outstanding(q), not synced(q).
+violation(4) :- batch_reply(w,20,t,i,f,c,blob), node(n,now,v,r,dl,lead,at,lt,ci),
+  i > ci, not apply_through(i).
+apply_through(i) :- waiting(w,t,i,f,c,expires,a,b,et), apply(end), end >= i.
+
+# Logical offsets are contiguous across byte batches, including after repair.
+# Numeric fixture entries consume no byte offsets.
+batch_reply(q,26,t,frontier,high,0,0) :- tick(q,now,j,pulse), message(14,-1,0,0,fence,cap,0,0,0,0,0,0),
+  node(n,t,v,r,dl,lead,at,lt,ci), view(frontier), tail(frontier,high).
+batch_reply(q,24,et,i,first,c,i) :- tick(q,now,j,pulse), message(13,-1,0,o,fence,cap,0,0,0,0,0,0),
+  view(frontier), entry(i,et,x,c,first,pmeta, emeta, smeta), i <= frontier,
+  c > 0, first <= o, end := first + c, o < end.
+batch_reply(q,25,t,0,0,0,0) :- tick(q,now,j,pulse), message(13,-1,0,o,fence,cap,0,0,0,0,0,0),
+  node(n,t,v,r,dl,lead,at,lt,ci), view(frontier), tail(frontier,high), o >= high.
+batch_reply(q,25,t,0,0,0,0) :- tick(q,now,j,pulse), message(13,-1,0,o,fence,cap,0,0,0,0,0,0),
+  node(n,t,v,r,dl,lead,at,lt,ci), view(frontier), o < 0.
+batch_reply(q,22,t,0,0,0,0) :- tick(q,now,j,pulse), message(13,-1,0,o,fence,cap,0,0,0,0,0,0),
+  node(n,t,v,r,dl,lead,at,lt,ci), fence > 0, not view(cap).
+batch_reply(q,22,t,0,0,0,0) :- tick(q,now,j,pulse), message(14,-1,0,0,fence,cap,0,0,0,0,0,0),
+  node(n,t,v,r,dl,lead,at,lt,ci), fence > 0, not view(cap).
+batch_reply(q,23,t,0,0,0,0) :- tick(q,now,j,pulse), duplicate(i,et,f,c),
+  admitted(9,x,c,a,b,t,p,e,s), limit(cap,0).
+batch_reply(q,23,t,0,0,0,0) :- tick(q,now,j,pulse), admitted(15,0,0,a,b,t,0,0,0),
+  not anchored(t), limit(cap,0).
+batch_reply(q,23,t,0,0,0,0) :- tick(q,now,j,pulse), admitted(15,0,0,a,b,t,0,0,0),
+  not anchored(t), node(n,t,v,2,dl,lead,at,lt,ci), t != lt, limit(at,slot).
+batch_reply(q,23,t,0,0,0,0) :- tick(q,now,j,pulse), admitted(16,0,0,a,b,t,0,0,0),
+  anchored(t), node(n,t,v,2,dl,lead,at,lt,ci), limit(at,slot).
+batch_reply(q,23,t,0,0,0,0) :- tick(q,now,j,pulse), admitted(16,0,0,a,b,t,0,0,0),
+  anchored(t), limit(cap,0).
+batch_reply(q,31,t,0,0,0,0) :- tick(q,now,j,pulse), admitted(16,0,0,a,b,t,0,0,0), not anchored(t).
+batch_reply(q,22,t,0,0,0,0) :- tick(q,now,j,pulse), message(op,-1,0,0,a,b,fence,0,0,0,0,0),
+  op >= 15, op <= 16, node(n,t,v,r,dl,lead,at,lt,ci), not admitted(op,0,0,a,b,fence,0,0,0).
+
+violation(5) :- batch_reply(w,20,t,i,f,c,blob), replica_behind(w).
+violation(6) :- client_append(k,t,x,c), admitted(9,x,c,a,b,fence,p,e,s), duplicate(i,et,first,c).

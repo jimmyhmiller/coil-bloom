@@ -1,0 +1,13 @@
+state do
+  loopback :readings, [:id, :reading]
+  lmax :high
+  lmax :mirror
+  lmax :later
+end
+
+bloom do
+  mirror <= high
+  high <= mirror
+  high <= readings { |r| r.reading }
+  later <+ mirror
+end

@@ -1,0 +1,137 @@
+(module bloom.bud-election-fixture)
+(import "bloom.election" :as election)
+(import "bloom.bud-clock" :as clock)
+(import "bloom.bud-durable" :as disk)
+(import "bloom.bud-file" :as file)
+(import "bloom.bud-runtime" :as rt)
+(import "bloom.bud-value" :as val)
+(import "bloom.bud-wire" :as wire)
+(import "coil.alloc" :use [malloc-allocator])
+(import "coil.os" :as os)
+(import "coil.primitive" :as primitive)
+(import "coil.slice" :use [subslice])
+
+(defn a [] (-> val/Value)
+  (val/text "127.0.0.1:47101"))
+
+(defn b [] (-> val/Value)
+  (val/text "127.0.0.1:47102"))
+
+(defn c [] (-> val/Value)
+  (val/text "127.0.0.1:47103"))
+
+(defstruct Node [(state rt/State) (clock clock/Clock) (store disk/Store)])
+
+(defn one [(state rt/State) (name (slice u8))] (-> (slice val/Value))
+  (let [id (election/collection-id name)]
+    (assert (= (rt/row-count state id) 1))
+    (rt/row state id 0)))
+
+(defn hard! [(node Node) (term i64) (voter val/Value)] (-> void)
+  (let [h (one (.state node) "hard")]
+    (assert (and (= (val/int! (get h 1)) term) (val/same? (get h 2) voter)))))
+
+(defn role! [(node Node) (term i64) (role (slice u8))] (-> void)
+  (let [r (one (.state node) "running")]
+    (assert (and (= (val/int! (get r 1)) term)
+                 (val/same? (get r 2) (val/text role))))))
+
+(defn idle! [(node (mut Node)) (at i64) (entropy i64) (pulse bool)] (-> void)
+  (set! (.mono_ms (.state node)) at)
+  (set! (.entropy (.state node)) entropy)
+  (when pulse
+    (assert (clock/advance! (mut (.clock node))
+                            (mut (.state node))
+                            at
+                            (+ at 100000))))
+  (assert (election/tick! (mut (.state node)))))
+
+(defn start [(address val/Value) (path (ptr i8)) (fresh bool) (at i64)]
+  (-> Node)
+  (let [heap (malloc-allocator)
+        (mut state) (election/create heap)
+        store (disk/open-in! heap path)]
+    (when fresh (assert (disk/initialize! store state)))
+    (assert (disk/load! store (mut state)))
+    (set! (.self state) address)
+    (set! (.mono_ms state) at)
+    (for peer [(a) (b) (c)]
+      (rt/enqueue! (mut state) (election/collection-id "members") [peer]))
+    (assert (election/tick! (mut state)))
+    (Node
+      :state state
+      :clock (clock/create heap state at)
+      :store store)))
+
+(defn close! [(node (mut Node))] (-> void)
+  (rt/release! (mut (.state node)))
+  (clock/release! (mut (.clock node)))
+  (disk/close! (.store node)))
+
+(defn count-out [(node Node) (name (slice u8))] (-> i64)
+  (let [id (election/collection-id name)]
+    (/ (len (rt/outgoing (.state node) id))
+       (.width (get (.relations (.state node)) id)))))
+
+(defn finish! [(node (mut Node)) (at i64) (entropy i64)] (-> void)
+  (assert (= (count-out node "save") 1))
+  (assert (= (disk/commit! (.store node)
+                           (mut (.state node))
+                           (primitive/fnptr-of file/ignore))
+             1))
+  (idle! (mut node) at entropy false)
+  (assert (= (count-out node "save") 0)))
+
+(defn campaign! [(node (mut Node))
+                 (at i64)
+                 (entropy i64)
+                 (before i64)
+                 (term i64)] (-> void)
+  (idle! (mut node) at entropy true)
+  (unless (and (= (count-out node "request_vote") 0)
+               (= (count-out node "save") 1))
+    (println "durability fence failed before self-vote completion")
+    (os/exit 66))
+  (if (= before 0)
+      (assert (empty? (rt/values (.state node) (election/collection-id "hard"))))
+      (assert (= (val/int! (get (one (.state node) "hard") 1)) before)))
+  (finish! (mut node) at entropy)
+  (hard! node term (.self (.state node)))
+  (assert (= (count-out node "request_vote") 2)))
+
+(const PACKET_CAPACITY wire/PACKET_LIMIT)
+
+(defstruct Frame [(bytes (array u8 PACKET_CAPACITY)) (size i64)])
+
+(defn bytes [(frame (ptr Frame))] (-> (slice u8))
+  (slice::new (primitive/cast (ptr u8) (field frame bytes)) (.size frame)))
+
+(defn encode! [(frame (ptr Frame)) (name (slice u8)) (row (slice val/Value))]
+  (-> void)
+  (let [buffer
+          (slice::new (primitive/cast (ptr u8) (field frame bytes))
+                      PACKET_CAPACITY)]
+    (set! (.size frame) (wire/encode! buffer name row))
+    (assert (> (.size frame) 0))))
+
+(defn capture! [(node Node)
+                (name (slice u8))
+                (target val/Value)
+                (frame (ptr Frame))]
+  (-> void)
+  (let [id (election/collection-id name)
+        width (.width (get (.relations (.state node)) id))
+        data (rt/outgoing (.state node) id)]
+    (block :copy
+      (for k (range 0 (/ (len data) width))
+        (let [begin (* k width)
+              row (subslice data begin (+ begin width))]
+          (when (val/same? target (get row 0))
+            (encode! frame name row)
+            (return-from :copy 0))))
+      (assert false)
+      0)))
+
+(defn inbound! [(node (mut Node)) (frame (ptr Frame)) (at i64)] (-> void)
+  (assert (wire/receive! (mut (.state node)) (bytes frame)))
+  (idle! (mut node) at 0 false))

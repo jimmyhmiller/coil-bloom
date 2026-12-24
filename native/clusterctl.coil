@@ -1,0 +1,77 @@
+(module native.clusterctl)
+(import "native.cluster-net" :as net)
+(import "native.cluster-store" :as store)
+(import "native.disk" :as disk)
+(import "native.cli" :use [number])
+(import "native.wire" :as wire)
+(import "coil.alloc" :use [malloc-allocator])
+(import "coil.os" :as os)
+(import "coil.primitive" :as primitive)
+(import "coil.socket" :use [TcpConnection])
+(import "coil.str" :as str)
+
+(defn main [(argc i32) (argv (ptr (ptr i8)))] (-> i64)
+  (unless (>= argc 2)
+    (println "usage: native-raftctl init | request PORT KIND FROM TERM A B C D E")
+    (os/exit 64))
+  (let [op (str/from-cstr (load (primitive/index argv 1)))]
+    (cond
+      (and (= op "init") (= argc 2))
+      (let [journal (disk/open-journal)]
+        (if (and (disk/uninitialized? journal) (store/boot-image! journal))
+            0
+            74))
+      (and (= op "inspect") (= argc 2))
+      (let [journal (disk/open-journal)
+            replica (store/recover! journal 0)
+            node (.node replica)]
+        (println "{} {} {}" (.term node) (.vote node) (.last node))
+        (for entry (.entries replica)
+          (if (= (.records entry) 0)
+              (println "{} {} {}" (.index entry) (.term entry) (.value entry))
+              (println "{} {} bytes {} {}"
+                       (.index entry)
+                       (.term entry)
+                       (.first entry)
+                       (.records entry))))
+        0)
+      (and (= op "request") (= argc 11))
+      (let [conn (primitive/alloc-stack TcpConnection)
+            port (number argv 2)
+            buffer
+              (primitive/cast (ptr i64) (primitive/alloc-stack (array i64 8)))
+            extended (and (= (number argv 3) 12) (= (number argv 6) 1))]
+        (match (TcpConnection::connect (malloc-allocator) conn "127.0.0.1" port)
+          (Err [_] 71)
+          (Ok [_]
+              (for at (range 0 8)
+                (wire/store-word! buffer at (number argv (+ at 3))))
+              (wire/network-words! buffer 8)
+              (let [sent (wire/transfer! conn true buffer 8)
+                    received
+                      (and sent
+                           (net/receive! conn buffer (if extended 8 7) 1200))]
+                (TcpConnection::close! conn)
+                (if received
+                    (do
+                      (if extended
+                          (println "{} {} {} {} {} {} {} {}"
+                                   (wire/word buffer 0)
+                                   (wire/word buffer 1)
+                                   (wire/word buffer 2)
+                                   (wire/word buffer 3)
+                                   (wire/word buffer 4)
+                                   (wire/word buffer 5)
+                                   (wire/word buffer 6)
+                                   (wire/word buffer 7))
+                          (println "{} {} {} {} {} {} {}"
+                                   (wire/word buffer 0)
+                                   (wire/word buffer 1)
+                                   (wire/word buffer 2)
+                                   (wire/word buffer 3)
+                                   (wire/word buffer 4)
+                                   (wire/word buffer 5)
+                                   (wire/word buffer 6)))
+                      0)
+                    75)))))
+      :else 64)))

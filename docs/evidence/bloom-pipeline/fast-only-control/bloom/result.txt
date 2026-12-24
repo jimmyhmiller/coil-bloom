@@ -1,0 +1,10 @@
+mode=bloom producers=4 warmup_records=3348 warmup_seconds=5.004 measurement_records=75870 measurement_seconds=85.010
+records_per_s=892.488 MiB_per_s=0.8716 p50_ms=11.922 p99_ms=27.800 server_cpu_s=104.960 client_cpu_s=8.242
+producer=0 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.750 producer_queue_max_ms=8.000
+producer=1 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.767 producer_queue_max_ms=13.000
+producer=2 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.711 producer_queue_max_ms=8.000
+producer=3 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.745 producer_queue_max_ms=30.000
+warmup_sync_counters=[27, 0, 24, 0, 0, 0]
+measurement_sync_counters=[495, 0, 495, 0, 0, 0]
+sync_counter_order=fsync,F_FULLFSYNC,dir_fsync,dir_F_FULLFSYNC,matched_fsync,matched_F_FULLFSYNC
+full_stock_fetch_exact_records=79218 exact_payload_bytes=81119232 offsets=[0,79218)

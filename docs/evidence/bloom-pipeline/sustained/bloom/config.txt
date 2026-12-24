@@ -1,0 +1,4 @@
+profile=page-cache required_replicas=3 kafka_acks=all
+peers=127.0.0.1:40971 127.0.0.1:40972 127.0.0.1:40973
+ports=40974 40975 40976
+leader=0

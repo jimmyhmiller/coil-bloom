@@ -1,0 +1,6 @@
+requests=4479 matched=4479 outstanding_at_end=0 peak=15 overlapping_sends=4476 wire_p50_ms=79 wire_p99_ms=163 wire_p999_ms=209 errors={}
+partitions_per_request={1 => 4479} responses_overtaking_earlier_request=0
+produce_connections=3 per_connection_peak={["bulk-0", "1"] => 5, ["bulk-1", "1"] => 5, ["bulk-2", "1"] => 5}
+batches_by_partition={0 => 2240, 1 => 2239} encoded_batch_bytes_histogram={6259 => 4479}
+successful_response_wire_p50_ms=79 successful_response_wire_p99_ms=163
+produce_connection_opens_during_measurement=0

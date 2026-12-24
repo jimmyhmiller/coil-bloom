@@ -1,0 +1,146 @@
+24697 records sent, 4920.7 records/sec (4.81 MB/sec), 2194.0 ms avg latency, 3881.0 ms max latency.
+33642 records sent, 6721.7 records/sec (6.56 MB/sec), 5063.2 ms avg latency, 5624.0 ms max latency.
+36414 records sent, 7236.5 records/sec (7.07 MB/sec), 4206.6 ms avg latency, 4803.0 ms max latency.
+32634 records sent, 6511.2 records/sec (6.36 MB/sec), 5153.2 ms avg latency, 5449.0 ms max latency.
+44226 records sent, 8841.7 records/sec (8.63 MB/sec), 4532.2 ms avg latency, 5525.0 ms max latency.
+49014 records sent, 9789.1 records/sec (9.56 MB/sec), 2411.5 ms avg latency, 4632.0 ms max latency.
+49140 records sent, 9826.0 records/sec (9.60 MB/sec), 3906.6 ms avg latency, 4666.0 ms max latency.
+73836 records sent, 14743.6 records/sec (14.40 MB/sec), 2194.8 ms avg latency, 3176.0 ms max latency.
+35154 records sent, 7000.0 records/sec (6.84 MB/sec), 3874.5 ms avg latency, 4977.0 ms max latency.
+41454 records sent, 8282.5 records/sec (8.09 MB/sec), 4408.7 ms avg latency, 4779.0 ms max latency.
+480000 records sent, 8855.8 records/sec (8.65 MB/sec), 3533.21 ms avg latency, 5624.00 ms max latency, 3743 ms 50th, 5342 ms 95th, 5471 ms 99th, 5592 ms 99.9th.
+
+Metric Name                                                                          Value
+app-info:commit-id:{client-id=batch64-0}                                           : 985bc99521dd22bb
+app-info:start-time-ms:{client-id=batch64-0}                                       : 1796220107871
+app-info:version:{client-id=batch64-0}                                             : 4.0.0
+kafka-metrics-count:count:{client-id=batch64-0}                                    : 133.000
+producer-metrics:batch-size-avg:{client-id=batch64-0}                              : 65132.059
+producer-metrics:batch-size-max:{client-id=batch64-0}                              : 65202.000
+producer-metrics:batch-split-rate:{client-id=batch64-0}                            : 0.000
+producer-metrics:batch-split-total:{client-id=batch64-0}                           : 0.000
+producer-metrics:buffer-available-bytes:{client-id=batch64-0}                      : 33554432.000
+producer-metrics:buffer-exhausted-rate:{client-id=batch64-0}                       : 0.000
+producer-metrics:buffer-exhausted-total:{client-id=batch64-0}                      : 0.000
+producer-metrics:buffer-total-bytes:{client-id=batch64-0}                          : 33554432.000
+producer-metrics:bufferpool-wait-ratio:{client-id=batch64-0}                       : 0.881
+producer-metrics:bufferpool-wait-time-ns-total:{client-id=batch64-0}               : 46721146008.000
+producer-metrics:compression-rate-avg:{client-id=batch64-0}                        : 1.000
+producer-metrics:connection-close-rate:{client-id=batch64-0}                       : 0.000
+producer-metrics:connection-close-total:{client-id=batch64-0}                      : 0.000
+producer-metrics:connection-count:{client-id=batch64-0}                            : 4.000
+producer-metrics:connection-creation-rate:{client-id=batch64-0}                    : 0.074
+producer-metrics:connection-creation-total:{client-id=batch64-0}                   : 4.000
+producer-metrics:failed-authentication-rate:{client-id=batch64-0}                  : 0.000
+producer-metrics:failed-authentication-total:{client-id=batch64-0}                 : 0.000
+producer-metrics:failed-reauthentication-rate:{client-id=batch64-0}                : 0.000
+producer-metrics:failed-reauthentication-total:{client-id=batch64-0}               : 0.000
+producer-metrics:flush-time-ns-total:{client-id=batch64-0}                         : 1237283541.000
+producer-metrics:incoming-byte-rate:{client-id=batch64-0}                          : 6783.058
+producer-metrics:incoming-byte-total:{client-id=batch64-0}                         : 364820.000
+producer-metrics:io-ratio:{client-id=batch64-0}                                    : 0.029
+producer-metrics:io-time-ns-avg:{client-id=batch64-0}                              : 40656.947
+producer-metrics:io-time-ns-total:{client-id=batch64-0}                            : 1548826410.000
+producer-metrics:io-wait-ratio:{client-id=batch64-0}                               : 0.913
+producer-metrics:io-wait-time-ns-avg:{client-id=batch64-0}                         : 1290921.696
+producer-metrics:io-wait-time-ns-total:{client-id=batch64-0}                       : 49177662026.000
+producer-metrics:metadata-age:{client-id=batch64-0}                                : 53.706
+producer-metrics:metadata-wait-time-ns-total:{client-id=batch64-0}                 : 534752917.000
+producer-metrics:network-io-rate:{client-id=batch64-0}                             : 148.747
+producer-metrics:network-io-total:{client-id=batch64-0}                            : 8002.000
+producer-metrics:outgoing-byte-rate:{client-id=batch64-0}                          : 9230349.549
+producer-metrics:outgoing-byte-total:{client-id=batch64-0}                         : 496546654.000
+producer-metrics:produce-throttle-time-avg:{client-id=batch64-0}                   : 0.000
+producer-metrics:produce-throttle-time-max:{client-id=batch64-0}                   : 0.000
+producer-metrics:reauthentication-latency-avg:{client-id=batch64-0}                : NaN
+producer-metrics:reauthentication-latency-max:{client-id=batch64-0}                : NaN
+producer-metrics:record-error-rate:{client-id=batch64-0}                           : 0.000
+producer-metrics:record-error-total:{client-id=batch64-0}                          : 0.000
+producer-metrics:record-queue-time-avg:{client-id=batch64-0}                       : 3463.343
+producer-metrics:record-queue-time-max:{client-id=batch64-0}                       : 5552.000
+producer-metrics:record-retry-rate:{client-id=batch64-0}                           : 0.000
+producer-metrics:record-retry-total:{client-id=batch64-0}                          : 0.000
+producer-metrics:record-send-rate:{client-id=batch64-0}                            : 9001.744
+producer-metrics:record-send-total:{client-id=batch64-0}                           : 480000.000
+producer-metrics:record-size-avg:{client-id=batch64-0}                             : 1110.000
+producer-metrics:record-size-max:{client-id=batch64-0}                             : 1110.000
+producer-metrics:records-per-request-avg:{client-id=batch64-0}                     : 125.984
+producer-metrics:request-latency-avg:{client-id=batch64-0}                         : 69.713
+producer-metrics:request-latency-max:{client-id=batch64-0}                         : 283.000
+producer-metrics:request-rate:{client-id=batch64-0}                                : 70.955
+producer-metrics:request-size-avg:{client-id=batch64-0}                            : 130088.199
+producer-metrics:request-size-max:{client-id=batch64-0}                            : 130467.000
+producer-metrics:request-total:{client-id=batch64-0}                               : 3817.000
+producer-metrics:requests-in-flight:{client-id=batch64-0}                          : 0.000
+producer-metrics:response-rate:{client-id=batch64-0}                               : 70.970
+producer-metrics:response-total:{client-id=batch64-0}                              : 3817.000
+producer-metrics:select-rate:{client-id=batch64-0}                                 : 706.850
+producer-metrics:select-total:{client-id=batch64-0}                                : 38095.000
+producer-metrics:successful-authentication-no-reauth-total:{client-id=batch64-0}   : 0.000
+producer-metrics:successful-authentication-rate:{client-id=batch64-0}              : 0.000
+producer-metrics:successful-authentication-total:{client-id=batch64-0}             : 0.000
+producer-metrics:successful-reauthentication-rate:{client-id=batch64-0}            : 0.000
+producer-metrics:successful-reauthentication-total:{client-id=batch64-0}           : 0.000
+producer-metrics:txn-abort-time-ns-total:{client-id=batch64-0}                     : 0.000
+producer-metrics:txn-begin-time-ns-total:{client-id=batch64-0}                     : 0.000
+producer-metrics:txn-commit-time-ns-total:{client-id=batch64-0}                    : 0.000
+producer-metrics:txn-init-time-ns-total:{client-id=batch64-0}                      : 0.000
+producer-metrics:txn-send-offsets-time-ns-total:{client-id=batch64-0}              : 0.000
+producer-metrics:waiting-threads:{client-id=batch64-0}                             : 0.000
+producer-node-metrics:incoming-byte-rate:{client-id=batch64-0, node-id=node--1}    : 16.250
+producer-node-metrics:incoming-byte-rate:{client-id=batch64-0, node-id=node--2}    : 12.549
+producer-node-metrics:incoming-byte-rate:{client-id=batch64-0, node-id=node-1}     : 6787.810
+producer-node-metrics:incoming-byte-rate:{client-id=batch64-0, node-id=node-3}     : 12.554
+producer-node-metrics:incoming-byte-total:{client-id=batch64-0, node-id=node--1}   : 874.000
+producer-node-metrics:incoming-byte-total:{client-id=batch64-0, node-id=node--2}   : 674.000
+producer-node-metrics:incoming-byte-total:{client-id=batch64-0, node-id=node-1}    : 362598.000
+producer-node-metrics:incoming-byte-total:{client-id=batch64-0, node-id=node-3}    : 674.000
+producer-node-metrics:outgoing-byte-rate:{client-id=batch64-0, node-id=node--1}    : 1.970
+producer-node-metrics:outgoing-byte-rate:{client-id=batch64-0, node-id=node--2}    : 1.654
+producer-node-metrics:outgoing-byte-rate:{client-id=batch64-0, node-id=node-1}     : 9280720.147
+producer-node-metrics:outgoing-byte-rate:{client-id=batch64-0, node-id=node-3}     : 1.657
+producer-node-metrics:outgoing-byte-total:{client-id=batch64-0, node-id=node--1}   : 106.000
+producer-node-metrics:outgoing-byte-total:{client-id=batch64-0, node-id=node--2}   : 89.000
+producer-node-metrics:outgoing-byte-total:{client-id=batch64-0, node-id=node-1}    : 496546370.000
+producer-node-metrics:outgoing-byte-total:{client-id=batch64-0, node-id=node-3}    : 89.000
+producer-node-metrics:request-latency-avg:{client-id=batch64-0, node-id=node--1}   : NaN
+producer-node-metrics:request-latency-avg:{client-id=batch64-0, node-id=node--2}   : NaN
+producer-node-metrics:request-latency-avg:{client-id=batch64-0, node-id=node-1}    : 69.713
+producer-node-metrics:request-latency-avg:{client-id=batch64-0, node-id=node-3}    : NaN
+producer-node-metrics:request-latency-max:{client-id=batch64-0, node-id=node--1}   : NaN
+producer-node-metrics:request-latency-max:{client-id=batch64-0, node-id=node--2}   : NaN
+producer-node-metrics:request-latency-max:{client-id=batch64-0, node-id=node-1}    : 283.000
+producer-node-metrics:request-latency-max:{client-id=batch64-0, node-id=node-3}    : NaN
+producer-node-metrics:request-rate:{client-id=batch64-0, node-id=node--1}          : 0.037
+producer-node-metrics:request-rate:{client-id=batch64-0, node-id=node--2}          : 0.037
+producer-node-metrics:request-rate:{client-id=batch64-0, node-id=node-1}           : 71.228
+producer-node-metrics:request-rate:{client-id=batch64-0, node-id=node-3}           : 0.037
+producer-node-metrics:request-size-avg:{client-id=batch64-0, node-id=node--1}      : 53.000
+producer-node-metrics:request-size-avg:{client-id=batch64-0, node-id=node--2}      : 44.500
+producer-node-metrics:request-size-avg:{client-id=batch64-0, node-id=node-1}       : 130292.934
+producer-node-metrics:request-size-avg:{client-id=batch64-0, node-id=node-3}       : 44.500
+producer-node-metrics:request-size-max:{client-id=batch64-0, node-id=node--1}      : 57.000
+producer-node-metrics:request-size-max:{client-id=batch64-0, node-id=node--2}      : 49.000
+producer-node-metrics:request-size-max:{client-id=batch64-0, node-id=node-1}       : 130467.000
+producer-node-metrics:request-size-max:{client-id=batch64-0, node-id=node-3}       : 49.000
+producer-node-metrics:request-total:{client-id=batch64-0, node-id=node--1}         : 2.000
+producer-node-metrics:request-total:{client-id=batch64-0, node-id=node--2}         : 2.000
+producer-node-metrics:request-total:{client-id=batch64-0, node-id=node-1}          : 3811.000
+producer-node-metrics:request-total:{client-id=batch64-0, node-id=node-3}          : 2.000
+producer-node-metrics:response-rate:{client-id=batch64-0, node-id=node--1}         : 0.037
+producer-node-metrics:response-rate:{client-id=batch64-0, node-id=node--2}         : 0.037
+producer-node-metrics:response-rate:{client-id=batch64-0, node-id=node-1}          : 71.343
+producer-node-metrics:response-rate:{client-id=batch64-0, node-id=node-3}          : 0.037
+producer-node-metrics:response-total:{client-id=batch64-0, node-id=node--1}        : 2.000
+producer-node-metrics:response-total:{client-id=batch64-0, node-id=node--2}        : 2.000
+producer-node-metrics:response-total:{client-id=batch64-0, node-id=node-1}         : 3811.000
+producer-node-metrics:response-total:{client-id=batch64-0, node-id=node-3}         : 2.000
+producer-topic-metrics:byte-rate:{client-id=batch64-0, topic=sat-batch64}          : 9308593.732
+producer-topic-metrics:byte-total:{client-id=batch64-0, topic=sat-batch64}         : 496306292.000
+producer-topic-metrics:compression-rate:{client-id=batch64-0, topic=sat-batch64}   : 1.000
+producer-topic-metrics:record-error-rate:{client-id=batch64-0, topic=sat-batch64}  : 0.000
+producer-topic-metrics:record-error-total:{client-id=batch64-0, topic=sat-batch64} : 0.000
+producer-topic-metrics:record-retry-rate:{client-id=batch64-0, topic=sat-batch64}  : 0.000
+producer-topic-metrics:record-retry-total:{client-id=batch64-0, topic=sat-batch64} : 0.000
+producer-topic-metrics:record-send-rate:{client-id=batch64-0, topic=sat-batch64}   : 9002.757
+producer-topic-metrics:record-send-total:{client-id=batch64-0, topic=sat-batch64}  : 480000.000

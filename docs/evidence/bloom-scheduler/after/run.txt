@@ -1,0 +1,22 @@
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/scheduler-rf3/after/bloom-raft
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/scheduler-rf3/after/bloom-kafka
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/scheduler-rf3/after/bloom-net
+mode=bloom warmup_records=765 warmup_seconds=4.010 measurement_records=4800 measurement_seconds=35.010
+records_per_s=137.104 MiB_per_s=0.1339 p50_ms=18.019 p99_ms=55.733 server_cpu_s=32.440 client_cpu_s=2.213
+batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 offsets=[765,5565)
+producer_queue_avg_ms=0.487 producer_queue_max_ms=12.000
+warmup_sync_counters=[9, 0, 6, 0, 0, 0]
+measurement_sync_counters=[33, 0, 33, 0, 0, 0]
+sync_counter_order=fsync,F_FULLFSYNC,dir_fsync,dir_F_FULLFSYNC,matched_fsync,matched_F_FULLFSYNC
+sampled_fetch_exact_offsets=[0,3)
+sampled_fetch_exact_offsets=[5562,5565)
+mode=apache warmup_records=1041 warmup_seconds=4.003 measurement_records=18192 measurement_seconds=35.004
+records_per_s=519.710 MiB_per_s=0.5075 p50_ms=3.744 p99_ms=24.412 server_cpu_s=24.200 client_cpu_s=5.129
+batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 offsets=[1041,19233)
+producer_queue_avg_ms=0.318 producer_queue_max_ms=10.000
+warmup_sync_counters=[5, 29, 0, 5, 2, 0]
+measurement_sync_counters=[27, 237, 0, 27, 0, 0]
+sync_counter_order=fsync,F_FULLFSYNC,dir_fsync,dir_F_FULLFSYNC,matched_fsync,matched_F_FULLFSYNC
+sampled_fetch_exact_offsets=[0,3)
+sampled_fetch_exact_offsets=[19230,19233)
+./bench/bloom-kafka-throughput.sh: line 223: unexpected EOF while looking for matching `"'

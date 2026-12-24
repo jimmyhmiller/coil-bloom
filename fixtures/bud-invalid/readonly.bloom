@@ -1,0 +1,6 @@
+state do
+  periodic :events, 0.1
+end
+bloom do
+  events <+ [['external', 1]]
+end

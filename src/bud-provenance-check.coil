@@ -1,0 +1,192 @@
+(module bloom.bud-provenance-check)
+(import "bloom.quorum_provenance" :as program)
+(import "bloom.bud-codec" :as codec)
+(import "bloom.bud-lattice" :as lat)
+(import "bloom.bud-provenance" :as prov)
+(import "bloom.bud-runtime" :as rt)
+(import "bloom.bud-value" :as val)
+(import "bloom.bud-wire" :as wire)
+(import "coil.alloc" :use [malloc-allocator])
+(import "coil.primitive" :as primitive)
+(import "coil.slice" :use [subslice])
+(import "coil.str" :as str)
+
+(const CAP wire/PACKET_LIMIT)
+
+(const WIDTH 5)
+
+(defstruct Packet
+  [(size i64) (row (array val/Value WIDTH)) (bytes (array u8 CAP))])
+
+(defn endpoint [(sender i64)] (-> val/Value)
+  (val/text (get ["127.0.0.1:47001"
+                  "127.0.0.1:47002"
+                  "127.0.0.1:47003"
+                  "127.0.0.1:47004"]
+                 sender)))
+
+(defn sender [(packet i64) (scenario (slice u8))] (-> i64)
+  (cond
+    (= scenario "duplicates") 0
+    (and (= scenario "mixed") (= packet 2)) 1
+    :else packet))
+
+(defn name [(source i64)] (-> val/Value)
+  (val/text (get ["a" "b" "c"] source)))
+
+(defn depth [(packet i64) (reverse bool)] (-> i64)
+  (if reverse (- 2 packet) packet))
+
+(defn row [(p (ptr Packet))] (-> (slice val/Value))
+  (slice::new (primitive/cast (ptr val/Value) (field p row)) WIDTH))
+
+(defn buffer [(p (ptr Packet))] (-> (slice u8))
+  (slice::new (primitive/cast (ptr u8) (field p bytes)) CAP))
+
+(defn observe! [(state rt/State)
+                (event (slice u8))
+                (tick i64)
+                (relation i64)
+                (packet i64)
+                (row (slice val/Value))] (-> void)
+  (prov/observed! (.allocator state)
+                  event
+                  (.self state)
+                  tick
+                  relation
+                  packet
+                  row))
+
+(defn seed! [(state (mut rt/State))
+             (relation i64)
+             (tuple (slice val/Value))
+             (traced bool)] (-> void)
+  (rt/enqueue! (mut state) relation tuple)
+  (when traced (observe! state "seed" (.time state) relation -1 tuple)))
+
+(defn step! [(state (mut rt/State)) (traced bool)] (-> void)
+  (assert (if traced
+              (program/tick-traced! (mut state))
+              (program/tick! (mut state)))))
+
+(defn traffic! [(packets (ptr Packet))
+                (scenario (slice u8))
+                (reverse bool)
+                (traced bool)]
+  (-> void)
+  (let [offer (program/collection-id "offer")
+        vote (program/collection-id "vote")]
+    (for node (range 0 3)
+      (let [(mut sender-state) (program/create (malloc-allocator))]
+        (defer (rt/release! (mut sender-state)))
+        (set! (.self sender-state) (endpoint node))
+        (for id (range 0 3)
+          (when (= (sender id scenario) node)
+            (seed! (mut sender-state)
+                   offer
+                   [(val/integer id)
+                    (endpoint 3)
+                    (name node)
+                    (val/integer (depth id reverse))]
+                   traced)))
+        (step! (mut sender-state) traced)
+        (let [out (rt/outgoing sender-state vote)]
+          (for i (range 0 (/ (len out) WIDTH))
+            (let [tuple (subslice out (* i WIDTH) (* (+ i 1) WIDTH))
+                  id (val/int! (get tuple 4))
+                  packet (primitive/index packets id)
+                  (mut copy) (row packet)
+                  n (wire/encode! (buffer packet) "vote" tuple)]
+              (assert (> n 0))
+              (set! (.size packet) n)
+              (for j (range 0 WIDTH) (set! (mut copy) j (get tuple j)))
+              (when traced (observe! sender-state "packet" 0 vote id tuple))
+              (println "S packet {} {} {}"
+                       id
+                       n
+                       (codec/crc32c (subslice (buffer packet) 0 n))))))))))
+
+(defn actual! [(state rt/State) (id i64) (traced bool)] (-> void)
+  (let [relation (get (.relations state) id)]
+    (if (= (.kind relation) rt/CUSTOM_LATTICE)
+        (let [(mut out) (str/StrBuf::new (.allocator state))]
+          (defer (free! (mut out)))
+          (prov/lattice! (mut out) (rt/lattice-value state id))
+          (println "S lattice {} {}" (.name relation) (str out)))
+        (for i (range 0 (rt/row-count state id))
+          (let [(mut out) (str/StrBuf::new (.allocator state))
+                item (rt/row state id i)]
+            (defer (free! (mut out)))
+            (prov/row! (mut out) item)
+            (println "S fact {} {}" (.name relation) (str out))
+            (when traced
+              (observe! state "output" (- (.time state) 1) id -1 item)))))))
+
+(defn metadata! [(state rt/State)] (-> void)
+  (for i (range 0 (len (.relations state)))
+    (let [r (get (.relations state) i)]
+      (println "P relation {} {} {}" i (.name r) (.kind r))))
+  (for i (range 0 (program/rule-count))
+    (let [r (program/rule-site i)]
+      (println "P rule {} {} {} {} {}"
+               i
+               (.start r)
+               (.end r)
+               (.target r)
+               (.operator r)))))
+
+(defn arg [(argv (ptr (ptr i8))) (i i64)] (-> (slice u8))
+  (str/from-cstr (load (primitive/index argv i))))
+
+(defn main [(argc i32) (argv (ptr (ptr i8)))] (-> i64)
+  (assert (= argc 5))
+  (let [omissions
+          (match (str/parse-int (arg argv 1)) (Some [value] value) (None [] -1))
+        scenario (arg argv 2)
+        reverse (= (arg argv 3) "reverse")
+        traced (= (arg argv 4) "trace")
+        packets
+          (primitive/cast (ptr Packet) (primitive/alloc-stack (array Packet 3)))
+        (mut leader) (program/create (malloc-allocator))
+        vote (program/collection-id "vote")]
+    (assert (and (>= omissions 0)
+                 (< omissions 8)
+                 (or (= scenario "correct")
+                     (= scenario "bug")
+                     (= scenario "duplicates")
+                     (= scenario "mixed"))
+                 (or reverse (= (arg argv 3) "forward"))
+                 (or traced (= (arg argv 4) "plain"))))
+    (defer (rt/release! (mut leader)))
+    (set! (.self leader) (endpoint 3))
+    (when traced (metadata! leader))
+    (traffic! packets scenario reverse traced)
+    (seed! (mut leader)
+           (program/collection-id "settings")
+           [(val/integer (if (= scenario "bug") 1 0))]
+           traced)
+    (for index (range 0 3)
+      (let [id (if reverse (- 2 index) index)
+            packet (primitive/index packets id)]
+        (if (= (& omissions (<< 1 id)) 0)
+            (do
+              (assert (wire/receive! (mut leader)
+                                     (subslice (buffer packet) 0 (.size packet))))
+              (when traced (observe! leader "deliver" 0 vote id (row packet))))
+            (when traced (observe! leader "omit" 0 vote id (row packet))))))
+    (step! (mut leader) traced)
+    (for id (range 0 (len (.relations leader))) (actual! leader id traced))
+    (let [eligible (rt/row-count leader (program/collection-id "eligible"))
+          served (rt/row-count leader (program/collection-id "served"))
+          threshold
+            (lat/reveal (rt/lattice-value leader
+                                          (program/collection-id "threshold")))
+          ballots
+            (lat/size (lat/reveal (rt/lattice-value leader
+                                                    (program/collection-id "ballots"))))]
+      (println "OBS {} {} {} {}"
+               eligible
+               served
+               (.bits threshold)
+               (.bits ballots))))
+  0)

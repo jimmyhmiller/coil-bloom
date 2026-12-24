@@ -1,0 +1,60 @@
+class WideChannel
+  include Bud
+
+  state do
+    stream_input :stream_bytes
+    stream_output :stream_ack
+    scratch :stream_length, [:raw, :length]
+    table :destination, [:peer]
+    table :source, [:payload]
+    table :requests, [:token] => [:return_to]
+    channel :start_transfer, [:@addr => :text, :return_to => :text, :token => :i64]
+    channel :transfer_status, [:@addr => :text, :token => :i64, :bytes => :i64]
+    channel :wide_packet, [:@addr => :text, :return_to => :text, :token => :i64, :payload => :bytes]
+    channel :wide_echo, [:@addr => :text, :token => :i64, :payload => :bytes]
+    channel :start_batch, [:@addr => :text, :return_to => :text, :token => :i64]
+    channel :verify_batch, [:@addr => :text, :return_to => :text, :token => :i64, :peer => :text]
+    channel :batch_append, [:@addr => :text, :reply_to => :text, :request => :i64, :records => :i64, :payload => :bytes]
+    channel :batch_ack, [:@addr => :text, :request => :i64, :idx => :i64, :entry_term => :i64, :base => :i64, :end_offset => :i64, :ok => :i64]
+    channel :batch_read, [:@addr => :text, :reply_to => :text, :request => :i64, :offset => :i64]
+    channel :batch_data, [:@addr => :text, :request => :i64, :idx => :i64, :entry_term => :i64, :base => :i64, :end_offset => :i64, :payload => :bytes]
+    scratch :read_reply, [:token, :return_to, :base, :end_offset, :value]
+    scratch :verified, [:token, :return_to, :bytes]
+  end
+
+  bloom :client_frame do
+    stream_length <= stream_bytes { |r| [r.data, u32be_at(r.data, 0)] if bytes_size(r.data) >= 4 }
+    stream_ack <~ stream_length do |r|
+      [r.length + 4, concat_bytes(uint32be(r.length), uint32be(crc32c(bytes_slice(r.raw, 4, r.length)))), 0] if r.length <= 278524 && bytes_size(r.raw) >= r.length + 4
+    end
+    stream_ack <~ stream_length { |r| [4, concat_bytes(), 1] if r.length > 278524 }
+  end
+
+  bloom :round_trip do
+    requests <+ start_transfer { |r| [r.token, r.return_to] }
+    wide_packet <~ (start_transfer * destination * source).pairs() do |r, d, s|
+      [d.peer, ip_port, r.token, s.payload]
+    end
+    wide_echo <~ wide_packet { |p| [p.return_to, p.token, p.payload] }
+    verified <= (requests * wide_echo * source).pairs(requests.token => wide_echo.token) do |r, e, s|
+      [r.token, r.return_to, bytes_size(e.payload)] if e.payload == s.payload
+    end
+    requests <+ start_batch { |r| [r.token, r.return_to] }
+    requests <+ verify_batch { |r| [r.token, r.return_to] }
+    batch_append <~ (start_batch * destination * source).pairs() do |r, d, s|
+      [d.peer, ip_port, r.token, 1, s.payload]
+    end
+    batch_read <~ verify_batch { |r| [r.peer, ip_port, r.token, 0] }
+    verified <= (requests * batch_ack).pairs(:token => :request) do |r, a|
+      [r.token, r.return_to, a.end_offset] if a.ok == 1 && a.base == 0 && a.end_offset == 1
+    end
+    read_reply <= (requests * batch_data).pairs(:token => :request) do |r, b|
+      [r.token, r.return_to, b.base, b.end_offset, b.payload]
+    end
+    verified <= (read_reply * source).pairs() do |b, s|
+      [b.token, b.return_to, bytes_size(b.value)] if b.base == 0 && b.end_offset == u32be_at(s.payload, 57) && b.value == s.payload
+    end
+    transfer_status <~ verified { |r| [r.return_to, r.token, r.bytes] }
+    requests <- (requests * verified).pairs(:token => :token) { |r, v| [r.token, r.return_to] }
+  end
+end

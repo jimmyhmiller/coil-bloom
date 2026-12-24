@@ -1,0 +1,3 @@
+input inbox(ticket);
+effect outgoing(ticket);
+outgoing(missing) :- inbox(ticket).

@@ -1,0 +1,5 @@
+(module native.seeded)
+(import "native.runtime" :as runtime)
+
+(defn main [(argc i32) (argv (ptr (ptr i8)))] (-> i64)
+  (runtime/run [true false] argc argv))

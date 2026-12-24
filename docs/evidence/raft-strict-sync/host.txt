@@ -1,0 +1,17 @@
+Tue Dec  1 16:19:56 UTC 2026
+ProductName:		macOS
+ProductVersion:		27.2.1
+BuildVersion:		26B131
+Apple M2 Max
+Filesystem   512-blocks       Used Available Capacity  Mounted on
+/dev/disk3s5 1942638920 1703669992 170980304    91%    /System/Volumes/Data
+Python 3.15.0
+coil 0.1.0 (commit 05b7cb21e4fb, 2026-12-01)
+4128a1e641344cad4bb850d17a7ddb27cdf2b2d655c7285296c67284a15263bf  raft/node.py
+aec44ed9e793a08154c29b63fb10f273f69e69bfad1957df4e64026fb38e179a  raft/runtime.py
+3fd1ff40b44414ff9ec3880f38559e5b29cb800bac2edf67360bb33a54f576ac  raft/wire.py
+6db0982077edafcc50eec6df3de0da2f4cbe386b84a3ef72cbc8c8b174b799d7  raft/autonomous.py
+a0863b726a265f5eb7d4b9297389577040b98fd69ec8a4c34b0e6b8b2e880299  raft/client.py
+2b3059b04f6c8d1b22b94279fe7d88cc215c66704d1f2e3221092493361106c6  raft/storage.py
+2aa886a7ba9439cdf5c3766ad7e6d021dd2c413dcb8c1dd407adfd9da84ebe45  raft/core.coil
+25f0db8add38402d0a20ce5de0adcd5c02f4583078df18e3aa6d90f1f5bd4d2f  raft/commit.rules

@@ -1,0 +1,38 @@
+native byte leader 1 term 1
+0 1 0 1 0 0 0
+0 1 2 1 0 0 0
+0 1 0 1 0 0 0
+first ack 20 1 1 0 3
+24 1 1 0 3
+24 1 1 0 3
+24 1 1 0 3
+0 1 2 1 1 2 0
+isolated outcome unknown 21 1 2 3 4
+replacement ack 20 2 2 3 2
+repaired journal at sync-before-ack cut
+2 -1 2
+1 1 bytes 0 3
+2 2 bytes 3 2
+24 1 1 0 3
+24 2 2 3 2
+24 1 1 0 3
+24 2 2 3 2
+24 1 1 0 3
+24 2 2 3 2
+whole-cluster restart ack 20 3 3 5 1
+24 1 1 0 3
+24 2 2 3 2
+24 3 3 5 1
+24 1 1 0 3
+24 2 2 3 2
+24 3 3 5 1
+24 1 1 0 3
+24 2 2 3 2
+24 3 3 5 1
+logical offset 4 through watermark 6 verified
+24 3 4 6 1
+4 3 2 2 5 5 517
+24 3 6 7 2
+24 3 6 7 2
+24 3 6 7 2
+native byte commit, exact ranges, failover, torn-frame rejection and restart passed

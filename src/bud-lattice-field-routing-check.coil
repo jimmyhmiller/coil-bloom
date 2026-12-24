@@ -1,0 +1,142 @@
+(module bloom.bud-lattice-field-routing-check)
+(import "bloom.lattice_field_routing" :as program)
+(import "bloom.bud-runtime" :as rt)
+(import "bloom.bud-lattice" :as lat)
+(import "bloom.bud-value" :as val)
+(import "coil.alloc" :use [malloc-allocator])
+(import "coil.str" :as str)
+
+(defstruct Reading [(source (slice u8)) (bucket (slice u8)) (amount i64)])
+
+(defn snapshot! [(out (mut str/StrBuf))
+                 (state rt/State)
+                 (name (slice u8))
+                 (nested bool)] (-> void)
+  (let [relation (program/collection-id name)
+        count (rt/row-count state relation)
+        (mut seen) 0]
+    (str/format! (mut out) " {}=" name)
+    (for key ["alpha" "omega"]
+      (for row-index (range 0 count)
+        (let [row (rt/row state relation row-index)]
+          (when (val/same? (get row 0) (val/text key))
+            (when (> seen 0) (str/format! (mut out) "|"))
+            (set! seen (+ seen 1))
+            (str/format! (mut out) "{}:" key)
+            (let [cell (lat/from-cell (get row 1))
+                  raw (lat/reveal cell)]
+              (if nested
+                  (let [(mut entries) 0]
+                    (assert (= (lat/nominal cell) 1))
+                    (for bucket ["main" "reserve"]
+                      (let [lookup
+                              (lat/from-atom! (rt/lattice-store state)
+                                              (val/text bucket))
+                            score (lat/at raw lookup)]
+                        (unless (= (.kind score) lat/NIL)
+                          (assert (= (lat/nominal score) 0))
+                          (when (> entries 0) (str/format! (mut out) ","))
+                          (str/format! (mut out)
+                                       "{}={}"
+                                       bucket
+                                       (.bits (lat/reveal score)))
+                          (set! entries (+ entries 1)))))
+                    (assert (= entries (.bits (lat/size raw)))))
+                  (do
+                    (assert (and (= (lat/nominal cell) 0)
+                                 (= (.kind raw) lat/INTEGER)))
+                    (str/format! (mut out) "{}" (.bits raw)))))))))
+    (assert (= seen count))
+    (when (= count 0) (str/format! (mut out) "-"))))
+
+(defn enqueue! [(state (mut rt/State))
+                (relation (slice u8))
+                (rows (slice Reading))
+                (reverse bool)] (-> void)
+  (let [id (program/collection-id relation)]
+    (for i (range 0 (len rows))
+      (let [r (get rows (if reverse (- (- (len rows) 1) i) i))]
+        (rt/enqueue! (mut state)
+                     id
+                     [(val/text (.source r))
+                      (val/text (.bucket r))
+                      (val/integer (.amount r))])))))
+
+(defn observe! [(state rt/State) (reverse bool) (tick i64)] (-> void)
+  (let [(mut line) (str/StrBuf::new (.allocator state))]
+    (defer (free! (mut line)))
+    (str/format! (mut line) "{} {}" (if reverse "reverse" "forward") tick)
+    (snapshot! (mut line) state "routed" true)
+    (snapshot! (mut line) state "projected" true)
+    (snapshot! (mut line) state "chosen" false)
+    (snapshot! (mut line) state "ready" false)
+    (snapshot! (mut line) state "deferred" true)
+    (let [top (rt/lattice-value state (program/collection-id "highest"))
+          combined (rt/lattice-value state (program/collection-id "combined"))
+          store (rt/lattice-store state)
+          raw (lat/reveal combined)
+          main (lat/at raw (lat/from-atom! store (val/text "main")))
+          reserve (lat/at raw (lat/from-atom! store (val/text "reserve")))]
+      (assert (and (= (lat/nominal top) 0)
+                   (= (lat/nominal combined) 1)
+                   (= (.bits (lat/size raw)) 2)))
+      (str/format! (mut line)
+                   " highest={} combined=main={},reserve={}"
+                   (.bits (lat/reveal top))
+                   (.bits (lat/reveal main))
+                   (.bits (lat/reveal reserve))))
+    (println "{}" (str line))
+    (rt/collect-lattices! state)))
+
+(defn check! [(reverse bool)] (-> void)
+  (let [heap (malloc-allocator)
+        (mut state) (program/create heap)
+        routes (program/collection-id "routes")]
+    (defer (rt/release! (mut state)))
+    (rt/enqueue! (mut state) routes [(val/text "acct-r7") (val/text "alpha")])
+    (rt/enqueue! (mut state) routes [(val/text "acct-x2") (val/text "omega")])
+    (enqueue! (mut state)
+              "readings"
+              [(Reading
+                 :source "acct-r7"
+                 :bucket "main"
+                 :amount 5)
+               (Reading
+                 :source "acct-x2"
+                 :bucket "main"
+                 :amount 2)]
+              reverse)
+    (enqueue! (mut state)
+              "late_readings"
+              [(Reading
+                 :source "acct-r7"
+                 :bucket "main"
+                 :amount 11)
+               (Reading
+                 :source "acct-r7"
+                 :bucket "reserve"
+                 :amount 3)]
+              reverse)
+    (assert (program/tick! (mut state)))
+    (observe! state reverse 0)
+    (enqueue! (mut state)
+              "readings"
+              [(Reading
+                 :source "acct-r7"
+                 :bucket "main"
+                 :amount 15)
+               (Reading
+                 :source "acct-r7"
+                 :bucket "reserve"
+                 :amount 8)]
+              reverse)
+    (assert (program/tick! (mut state)))
+    (observe! state reverse 1)
+    (assert (program/tick! (mut state)))
+    (observe! state reverse 2)
+    (assert (not (rt/runnable? state)))))
+
+(defn main [] (-> i64)
+  (check! false)
+  (check! true)
+  0)

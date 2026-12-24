@@ -1,0 +1,5 @@
+(module ground.cycle-entry)
+(import "ground.cycle" :as cycle)
+
+(defn main [] (-> i64)
+  (cycle/facts-at 0 3))

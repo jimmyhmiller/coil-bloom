@@ -1,0 +1,46 @@
+require 'bud'
+
+class ChannelMax < Bud::Lattice
+  wrapper_name :lchannel_max
+  def initialize(value = nil)
+    @v = value
+  end
+
+  def merge(other)
+    self.class.new([@v, other.reveal].compact.max)
+  end
+end
+
+class ChannelMap < Bud::Lattice
+  wrapper_name :lchannel_map
+  def initialize(value = {})
+    @v = value
+  end
+
+  def merge(other)
+    self.class.new(@v.merge(other.reveal) { |key, left, right| left.merge(right) })
+  end
+end
+
+class LatticeChannel
+  include Bud
+
+  state do
+    lchannel_max :peak
+    scratch :samples, [:value]
+    scratch :send_max, [:addr]
+    scratch :send_map, [:addr, :part, :zone, :key, :value]
+    channel :maxima, [:@addr] => [:payload]
+    channel :maps, [:@addr, :part] => [:payload]
+    table :max_log, [] => [:value]
+    table :map_log, [] => [:value]
+  end
+
+  bloom do
+    maxima <~ send_max { |s| [s.addr, peak] }
+    maps <~ send_map { |s| [s.addr, s.part, ChannelMap.new({s.zone => ChannelMap.new({s.key => ChannelMax.new(s.value)})})] }
+    max_log <= maxima { |m| [m.payload] }
+    map_log <= maps { |m| [m.payload] }
+    peak <= samples { |s| s.value }
+  end
+end

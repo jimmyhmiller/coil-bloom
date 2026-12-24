@@ -1,0 +1,9 @@
+ProductName:		macOS
+ProductVersion:		27.2.1
+BuildVersion:		26B131
+Apple M2 Max
+Filesystem   512-blocks       Used Available Capacity  Mounted on
+/dev/disk3s5 1942638920 1703940272 170710024    91%    /System/Volumes/Data
+openjdk version "21.0.1" 2023-10-17
+OpenJDK Runtime Environment (build 21.0.1+12-29)
+OpenJDK 64-Bit Server VM (build 21.0.1+12-29, mixed mode, sharing)

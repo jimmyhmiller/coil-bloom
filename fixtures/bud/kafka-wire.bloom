@@ -1,0 +1,1148 @@
+class KafkaMetadata
+  include Bud
+
+  state do
+    stream_input :received
+    stream_output :transmit
+    table :listener_port, [:port]
+    table :cache_profile, [:port]
+    table :wide_ingress, [:port]
+    table :extended_batch_tier, [:port]
+    scratch :standard_validation, [:port]
+    scratch :fetch_byte_cap, [:limit]
+    scratch :narrow_ingress, [:port]
+    scratch :frame_cap, [:cap]
+    scratch :batch_cap, [:consumed, :partition, :cap, :records]
+    scratch :synced_listener, listener_port.schema
+    scratch :accepted_ack, [:acks]
+    table :catalog, [:name]
+    stream_await :await_reply
+    stream_continue :continue_produce
+    table :produce_pipeline_enabled, [:slot]
+    scratch :produce_pipeline, [:slot]
+    scratch :offered_input, received.schema
+    scratch :busy_input, received.schema
+    scratch :idle_input, received.schema
+    scratch :pipeline_open, [:ticket, :connection, :consumed]
+    table :pipeline_request, [:ticket] => [:connection]
+    scratch :pipeline_active, pipeline_request.schema
+    scratch :pipeline_head, pipeline_request.schema
+    scratch :pipeline_closed, pipeline_request.schema
+    scratch :pipeline_sent, pipeline_request.schema
+    table :pipeline_body, [:ticket] => [:connection, :correlation, :body]
+    scratch :serial_payload, [:ticket, :connection, :correlation, :body]
+    scratch :pipeline_payload, serial_payload.schema
+    scratch :append_ready, [:ticket, :peer, :count, :payload, :kind]
+    scratch :serial_append, append_ready.schema
+    scratch :live_append, append_ready.schema
+    table :pipeline_append, [:ticket] => [:peer, :count, :payload, :kind]
+    scratch :partition_order, [:connection, :partition, :parent, :ticket]
+    scratch :partition_head, partition_order.schema
+    table :gateway_window_enabled, [:slot]
+    scratch :gateway_window, [:slot]
+    table :append_reservation, [:ticket] => [:peer, :term, :idx]
+    scratch :matched_reservation, append_reservation.schema
+    scratch :current_reservation, append_reservation.schema
+    scratch :reserved_order, partition_order.schema
+    scratch :unreserved_order, partition_order.schema
+    scratch :window_head, partition_order.schema
+    scratch :reservation_predecessor, partition_order.schema
+    scratch :reservation_pair, partition_order.schema
+    scratch :window_full, [:connection, :partition]
+    scratch :window_candidate, append_ready.schema
+    scratch :window_eligible, partition_order.schema
+    table :partition_queue_enabled, [:slot]
+    scratch :partition_queue, [:slot]
+    table :partition_credit, [:ticket] => [:partition, :parent, :peer, :term, :deadline]
+    scratch :released_credit, partition_credit.schema
+    scratch :current_credit, partition_credit.schema
+    scratch :credit_second, partition_credit.schema
+    scratch :credit_third, partition_credit.schema
+    scratch :credit_full, [:partition]
+    scratch :partition_offer, partition_credit.schema
+    scratch :guarded_wait, [:ticket, :parent, :connection, :correlation, :api, :partition, :peer, :term, :deadline]
+    scratch :current_offer, partition_credit.schema
+    scratch :free_offer, partition_credit.schema
+    scratch :live_offer, partition_credit.schema
+    scratch :ordinary_dispatch, append_ready.schema
+    scratch :queued_dispatch, append_ready.schema
+    scratch :fair_offer, partition_credit.schema
+    scratch :pipeline_dispatch, append_ready.schema
+    scratch :append_dispatch, append_ready.schema
+    stream_reply :reply_later
+    stream_end :disconnected
+    table :peer_ports, [:first, :second, :third]
+    table :replica_endpoints, [:peer] => [:group_id, :id, :port]
+    table :partition_groups, [:partition] => [:group_id]
+    scratch :backends, [:peer] => [:partition, :id, :port]
+    scratch :configured_partitions, [:partition]
+    scratch :known_partitions, [:partition]
+    periodic :discovery, 0.040
+    channel :inspect_leader, [:@addr => :text, :reply_to => :text]
+    channel :leader_state, [:@addr => :text, :peer => :text, :term => :i64, :role => :text, :leader => :text]
+    channel :batch_append, [:@addr => :text, :reply_to => :text, :request => :i64, :records => :i64, :payload => :bytes]
+    channel :batch_append_cached, [:@addr => :text, :reply_to => :text, :request => :i64, :records => :i64, :payload => :bytes]
+    channel :batch_ack, [:@addr => :text, :request => :i64, :idx => :i64, :entry_term => :i64, :base => :i64, :end_offset => :i64, :ok => :i64]
+    channel :read_partition, [:@addr => :text, :reply_to => :text, :request => :i64, :generation => :i64, :offset => :i64]
+    channel :partition_data, [:@addr => :text, :peer => :text, :request => :i64, :generation => :i64, :term => :i64, :error => :i64, :high => :i64, :offset => :i64, :base => :i64, :end_offset => :i64, :payload => :bytes]
+
+    table :producer_scope_enabled, [:slot]
+    table :producer_cache_enabled, [:slot]
+    scratch :producer_scope_live, [:slot]
+    channel :allocate_producer, [:@addr => :text, :reply_to => :text, :request => :i64]
+    channel :producer_allocated, [:@addr => :text, :request => :i64, :producer_id => :i64, :term => :i64, :ok => :i64]
+    channel :check_producer, [:@addr => :text, :reply_to => :text, :request => :i64, :pid => :i64]
+    channel :producer_checked, [:@addr => :text, :peer => :text, :request => :i64, :pid => :i64, :term => :i64, :error => :i64]
+    channel :authorized_append, [:@addr => :text, :reply_to => :text, :request => :i64, :payload => :bytes]
+    channel :sequence_reserved, [:@addr => :text, :peer => :text, :request => :i64, :term => :i64, :idx => :i64]
+    channel :sequenced_ack, [:@addr => :text, :request => :i64, :idx => :i64, :term => :i64, :base => :i64, :end_offset => :i64, :error => :i64]
+    scratch :identity_route, [:peer, :term]
+    scratch :init_valid, [:consumed, :api, :version, :correlation, :body]
+    scratch :init_enabled, [:consumed, :api, :version, :correlation, :body]
+    scratch :init_disabled, [:consumed, :api, :version, :correlation, :body]
+    scratch :init_routed, [:consumed, :correlation, :peer, :term]
+    scratch :init_unrouted, [:consumed, :api, :version, :correlation, :body]
+    scratch :init_admitted, [:ticket, :connection, :consumed, :correlation, :peer, :term]
+    table :init_pending, [:ticket] => [:connection, :correlation, :term, :deadline]
+    scratch :init_live, init_pending.schema
+    scratch :init_result, [:ticket, :connection, :correlation, :error, :pid, :epoch]
+    scratch :init_expiring, init_pending.schema
+    scratch :init_expired, init_pending.schema
+    scratch :init_retire, init_pending.schema
+
+    scratch :produce_envelope, [:consumed, :correlation, :name, :partition, :batch, :count]
+    scratch :produce_scoped, [:consumed, :correlation, :name, :partition, :batch, :count]
+    scratch :scope_epoch_bad, [:consumed, :correlation, :name, :partition, :batch, :count]
+    scratch :sequence_publish, [:peer, :ticket, :count, :payload]
+    scratch :sequence_lookup, [:ticket, :target, :authority, :authority_term, :pid, :payload]
+    scratch :sequence_no_authority, [:peer, :ticket, :count, :payload]
+    table :sequence_lookup_pending, [:ticket] => [:target, :authority, :authority_term, :pid, :payload]
+    table :producer_check_share_enabled, [:slot]
+    scratch :producer_check_share, [:slot]
+    scratch :direct_check_mode, [:slot]
+    scratch :direct_checks, sequence_lookup.schema
+    scratch :shared_waiters, sequence_lookup_pending.schema
+    scratch :shared_current, sequence_lookup_pending.schema
+    scratch :shared_stale, sequence_lookup_pending.schema
+    scratch :shared_candidate, sequence_lookup_pending.schema
+    scratch :shared_first, sequence_lookup_pending.schema
+    table :shared_check, [:authority, :authority_term, :pid] => [:request, :deadline]
+    scratch :shared_active, shared_check.schema
+    scratch :shared_reply, [:authority, :authority_term, :pid, :request, :error]
+    scratch :shared_used, shared_check.schema
+    scratch :shared_finished, shared_check.schema
+    scratch :sequence_lookup_matched, [:ticket, :target, :pid, :payload, :error]
+
+    table :fast_validation, [:slot]
+    scratch :validator_seed, [:slot]
+    scratch :legacy_validation, [:slot]
+    loopback :record_start, [:ticket] => [:payload, :count]
+    scratch :cursor_live, record_start.schema
+    bounded_scratch :record_cursor, [:ticket, :ordinal] => [:pos]
+    bounded_scratch :length_word, [:ticket, :ordinal] => [:head, :size]
+    bounded_scratch :record_span, [:ticket, :ordinal] => [:first, :end_pos]
+    bounded_scratch :record_offset, record_span.schema
+    bounded_scratch :record_key, record_span.schema
+    bounded_scratch :record_value, record_span.schema
+    bounded_scratch :record_headers, record_span.schema
+    bounded_scratch :record_valid, record_cursor.schema
+    scratch :record_done, record_cursor.schema
+    scratch :invalid_cursor, cursor_live.schema
+    scratch :record_bad, [:ticket]
+
+    loopback :scan_record, [:ticket] => [:payload, :ordinal, :count, :pos, :limit, :field, :shift, :acc]
+    scratch :scan_live, scan_record.schema
+    scratch :scan_byte, [:ticket, :payload, :ordinal, :count, :pos, :limit, :field, :shift, :acc, :byte]
+    scratch :scan_value, scan_byte.schema
+    scratch :scan_next, scan_record.schema
+    scratch :scan_done, scan_record.schema
+    scratch :scan_stalled, scan_record.schema
+    scratch :scan_invalid, scan_record.schema
+
+    scratch :live_listener, listener_port.schema
+    scratch :standalone, listener_port.schema
+    scratch :fresh_report, [:peer] => [:partition, :term, :role, :leader, :seen]
+    table :reports, fresh_report.schema
+    scratch :term_order, [:partition, :order, :term]
+    scratch :highest_term, term_order.schema
+    scratch :leader_report, fresh_report.schema
+    scratch :routing, [:partition, :peer, :term, :id, :port]
+    scratch :local_route, routing.schema
+    scratch :live_without_leader, configured_partitions.schema
+    scratch :standalone_versions, [:entries, :count]
+    scratch :live_versions, standalone_versions.schema
+    scratch :capabilities, standalone_versions.schema
+    table :group_lookup_enabled, [:slot]
+    scratch :group_lookup_live, group_lookup_enabled.schema
+    scratch :group_versions, [:entries, :count, :prior_count]
+    scratch :advertised_versions, capabilities.schema
+    scratch :group_lookup, [:consumed, :correlation, :error]
+    scratch :group_coordinator, routing.schema
+    scratch :group_found, [:consumed, :correlation, :id, :port]
+    scratch :group_valid, [:consumed, :correlation]
+    scratch :group_missing, group_valid.schema
+    channel :group_offset_command, [:@addr => :text, :reply_to => :text, :request => :i64, :term => :i64, :operation => :i64, :generation => :i64, :member => :bytes, :payload => :bytes]
+    channel :group_offset_result, [:@addr => :text, :request => :i64, :term => :i64, :error => :i64, :offset => :i64]
+    scratch :offset_head, [:consumed, :correlation, :api, :body, :key_end]
+    scratch :offset_topics, [:consumed, :correlation, :api, :body, :key_end, :at, :error]
+    scratch :offset_shape, [:consumed, :correlation, :api, :body, :group_id, :topic, :at, :error]
+    scratch :offset_scan, [:consumed, :api, :body, :ord, :pos, :count]
+    scratch :offset_meta, [:consumed, :ord, :count, :part, :value, :pos, :size, :limit]
+    scratch :offset_item, [:consumed, :ord, :count, :part, :value, :error, :next]
+    scratch :offset_item_first, offset_item.schema
+    scratch :offset_scan_second, offset_scan.schema
+    scratch :offset_meta_second, offset_meta.schema
+    scratch :offset_complete, [:consumed, :count]
+    scratch :offset_open, [:ticket, :connection, :consumed, :correlation, :api, :group_id, :topic, :count, :error]
+    table :offset_parent, [:ticket] => [:connection, :correlation, :api, :topic, :count, :deadline]
+    table :offset_jobs, [:ticket, :ord] => [:part, :payload, :member_error, :item_error, :api, :known]
+    table :offset_sent, [:ticket, :ord] => [:work, :term]
+    table :offset_saved, [:ticket, :ord] => [:part, :error, :value]
+    scratch :offset_live, offset_parent.schema
+    scratch :offset_ready, offset_jobs.schema
+    scratch :offset_unsent, offset_jobs.schema
+    scratch :offset_offer, offset_jobs.schema
+    scratch :offset_unrouted, offset_jobs.schema
+    scratch :offset_dispatch, [:ticket, :ord, :part, :payload, :api, :peer, :term]
+    scratch :offset_active_send, offset_sent.schema
+    scratch :offset_inflight, offset_sent.schema
+    scratch :offset_answer, offset_saved.schema
+    scratch :offset_encoded, [:ticket, :ord, :payload]
+    scratch :offset_second_encoded, offset_encoded.schema
+    scratch :offset_entries, [:ticket, :payload]
+    scratch :offset_reply, [:ticket, :connection, :correlation, :payload]
+    scratch :offset_fetch_failure, [:ticket, :error]
+    scratch :offset_fetch_error, offset_fetch_failure.schema
+    scratch :offset_fetch_entries, offset_entries.schema
+    scratch :offset_available, offset_jobs.schema
+    scratch :offset_overdue, offset_jobs.schema
+    scratch :offset_unfinished, offset_jobs.schema
+    scratch :offset_expired, [:ticket, :connection]
+    scratch :offset_retire, offset_expired.schema
+
+
+    scratch :produce_two_head, [:consumed, :correlation, :body, :length, :acks, :first_size]
+    scratch :produce_two_tail, [:consumed, :correlation, :body, :length, :acks, :first_size, :second_at, :second_size]
+    scratch :produce_two, produce_two_tail.schema
+    scratch :fetch_two, [:consumed, :correlation, :body, :length]
+    scratch :multi_frame, [:consumed, :correlation, :api, :name, :first, :second]
+    scratch :multi_open, [:ticket, :connection, :consumed, :correlation, :api, :name, :first, :second]
+    scratch :multi_offered, [:ticket, :work, :partition, :consumed, :connection]
+    table :multi_request, [:ticket] => [:connection, :correlation, :api, :name]
+    table :multi_result, [:work] => [:ticket, :encoded, :bytes_used, :error]
+    scratch :multi_first, multi_result.schema
+    scratch :multi_second, multi_result.schema
+    scratch :multi_response, [:ticket, :connection, :correlation, :api, :name, :partitions, :bytes_used, :error]
+    scratch :multi_retired, multi_request.schema
+    scratch :multi_result_retired, multi_result.schema
+
+    scratch :known_frame, [:consumed]
+    scratch :produce_name, [:consumed, :correlation, :body, :length, :acks]
+    scratch :produce_body, [:consumed, :correlation, :name, :partition, :acks, :batch]
+    scratch :produce_prepared, [:consumed, :correlation, :name, :partition, :batch, :count]
+    scratch :produce_checked, produce_prepared.schema
+    scratch :known_produce, produce_body.schema
+    scratch :wide_cache_ingress, [:port]
+    scratch :extended_offer, known_produce.schema
+    scratch :extended_plain_batch, known_produce.schema
+    scratch :extended_candidate, known_produce.schema
+    scratch :wide_batch, known_produce.schema
+    scratch :narrow_batch, known_produce.schema
+    scratch :unknown_produce, produce_body.schema
+    scratch :unchecked_batch, known_produce.schema
+    scratch :bad_batch, produce_body.schema
+    scratch :wrong_acks, produce_body.schema
+    scratch :publishable, [:peer, :ticket, :count, :payload]
+    scratch :fetch_name, [:consumed, :correlation, :body, :length]
+    scratch :fetch_body, [:consumed, :correlation, :name, :partition, :offset, :part_limit, :request_limit]
+    scratch :known_fetch, fetch_body.schema
+    scratch :unknown_fetch, fetch_body.schema
+    scratch :eligible_io, [:consumed, :correlation, :api, :name, :partition, :count, :offset, :payload]
+    scratch :routed_io, [:consumed, :correlation, :api, :name, :partition, :count, :offset, :payload, :peer, :term]
+    scratch :unrouted, eligible_io.schema
+    scratch :single_routed, routed_io.schema
+    scratch :admission, [:ticket, :parent, :connection, :consumed, :correlation, :api, :name, :partition, :count, :offset, :payload, :peer, :term]
+    scratch :serial_admission, admission.schema
+    scratch :serial_multi, multi_open.schema
+    table :pending_io, [:ticket] => [:parent, :connection, :correlation, :api, :partition, :peer, :term, :deadline]
+    scratch :pending_live, pending_io.schema
+    scratch :result, [:ticket, :connection, :correlation, :api, :partition, :error, :high, :base, :payload]
+    scratch :expired, pending_io.schema
+    scratch :timeouts, pending_io.schema
+    scratch :retired, pending_io.schema
+    scratch :immediate_error, [:consumed, :correlation, :api, :name, :partition, :error]
+    scratch :single_error, immediate_error.schema
+    scratch :partition_reply, [:work, :encoded, :bytes_used, :error]
+    scratch :async_body, [:ticket, :connection, :correlation, :body]
+    scratch :async_payload, async_body.schema
+    scratch :fetched, result.schema
+    scratch :fetch_policy, [:consumed, :min_bytes, :max_wait]
+    scratch :fetch_open, [:ticket, :connection, :consumed]
+    table :fetch_control, [:ticket] => [:connection, :min_bytes, :deadline, :round, :sample_at]
+    scratch :fetch_active, fetch_control.schema
+    scratch :fetch_closed, fetch_control.schema
+    scratch :fetch_plan_input, [:work, :parent, :connection, :correlation, :partition, :term, :peer, :offset, :part_limit, :request_limit]
+    table :fetch_plan, [:work] => [:parent, :connection, :correlation, :partition, :term, :peer, :offset, :part_limit, :request_limit]
+    scratch :fetch_candidate, [:ticket, :connection, :correlation, :body, :bytes_used, :error]
+    table :fetch_snapshot, [:ticket] => [:connection, :correlation, :body, :round]
+    scratch :fetch_stale, fetch_snapshot.schema
+    scratch :fetch_retry, fetch_control.schema
+    scratch :fetch_ready, async_body.schema
+    scratch :fetch_fallback, async_body.schema
+    scratch :fetch_terminal, [:ticket, :connection]
+    table :fetch_wait, [:work] => [:parent, :peer, :offset, :part_limit, :request_limit]
+    scratch :fetch_window, [:work, :parent, :peer, :offset, :part_limit, :remaining, :allow_first]
+    table :fetch_cursor, [:work] => [:peer, :offset, :high, :budget, :allow_first, :payload, :generation]
+    scratch :fetch_seed, fetch_cursor.schema
+    scratch :fetch_live, [:work, :peer, :offset, :high, :budget, :allow_first, :payload, :generation, :term]
+    scratch :fetch_progress, fetch_cursor.schema
+    scratch :fetch_advance, fetch_cursor.schema
+    scratch :fetch_start, fetch_cursor.schema
+    scratch :pending_save, pending_io.schema
+    scratch :fetch_observed, [:work, :peer, :high, :budget, :allow_first, :prior, :base, :end_offset, :batch, :generation]
+    scratch :fetch_accept, fetch_cursor.schema
+    scratch :fetch_done, [:work, :error, :high, :payload]
+
+    scratch :length_prefix, [:data, :length]
+    scratch :invalid_length, length_prefix.schema
+    scratch :frame, [:consumed, :data]
+    scratch :header, [:consumed, :data, :api, :version, :correlation, :client_length]
+    scratch :body_start, [:consumed, :data, :api, :version, :correlation, :offset]
+    scratch :request, [:consumed, :api, :version, :correlation, :body]
+    scratch :responses, [:consumed] => [:correlation, :body]
+    scratch :unknown_frame, frame.schema
+    scratch :packet, [:consumed] => [:payload]
+
+    scratch :producer_versions, [:entries, :count, :prior_count]
+    scratch :ordinary_live_versions, [:entries, :count]
+    scratch :versions_ok, [:entries]
+    scratch :versions_fallback, [:entries]
+
+    scratch :topic_request, [:consumed, :correlation, :scope, :name]
+    scratch :named_probe, [:consumed, :correlation, :body, :length]
+    scratch :named_topic, [:consumed, :correlation, :name]
+    scratch :found, named_topic.schema
+    scratch :missing, named_topic.schema
+    scratch :topics, [:consumed] => [:correlation, :encoded]
+    scratch :brokers, [:encoded]
+    scratch :partition_metadata, [:partition] => [:encoded]
+    scratch :first_partition, partition_metadata.schema
+    scratch :second_partition, partition_metadata.schema
+    scratch :second_configured, [:first]
+    scratch :single_partition, partition_metadata.schema
+    scratch :partition_array, [:encoded]
+  end
+
+  bootstrap do
+    catalog <= [['bloom']]
+    partition_groups <= [[0, 0], [1, 1]]
+  end
+
+  bloom :framing do
+    # The input is the unread stream prefix. Partial prefixes emit no action.
+    busy_input <= (received * pipeline_head).pairs(:connection => :connection) { |r, p| [r.data, r.connection, r.ticket] }
+    idle_input <= received.notin(busy_input, :ticket => :ticket)
+    offered_input <= idle_input
+    offered_input <= busy_input do |r|
+      [r.data, r.connection, r.ticket] if bytes_size(r.data) >= 8 && u16be_at(r.data, 4) == 0 && u16be_at(r.data, 6) == 4
+    end
+    length_prefix <= offered_input { |r| [r.data, u32be_at(r.data, 0)] if bytes_size(r.data) >= 4 }
+    narrow_ingress <= listener_port.notin(wide_ingress, :port => :port)
+    standard_validation <= listener_port.notin(extended_batch_tier, :port => :port)
+    frame_cap <= (narrow_ingress * standard_validation).pairs(:port => :port) { |p, s| [8188] }
+    frame_cap <= (wide_ingress * standard_validation).pairs(:port => :port) { |p, s| [73724] }
+    frame_cap <= (listener_port * extended_batch_tier).pairs(:port => :port) { |p, e| [278524] }
+    invalid_length <= (length_prefix * frame_cap).pairs() { |r, f| [r.data, r.length] if r.length < 10 || r.length > f.cap }
+    # A larger prefix needs the API and version before the broker can decide.
+    invalid_length <= (length_prefix * frame_cap).pairs() do |r, f|
+      [r.data, r.length] if r.length > 4096 && r.length <= f.cap && bytes_size(r.data) >= 8 && (u16be_at(r.data, 4) != 0 || u16be_at(r.data, 6) != 4)
+    end
+    frame <= (length_prefix * frame_cap).pairs() do |r, f|
+      [r.length + 4, bytes_slice(r.data, 4, r.length)] if r.length >= 10 && r.length <= f.cap && bytes_size(r.data) >= r.length + 4 && (r.length <= 4096 || (u16be_at(r.data, 4) == 0 && u16be_at(r.data, 6) == 4))
+    end
+
+    # Both request header versions begin with these legacy fields.
+    header <= frame { |f| [f.consumed, f.data, u16be_at(f.data, 0), u16be_at(f.data, 2), u32be_at(f.data, 4), u16be_at(f.data, 8)] }
+    body_start <= header { |h| [h.consumed, h.data, h.api, h.version, h.correlation, 10] if h.client_length == 65535 }
+    body_start <= header { |h| [h.consumed, h.data, h.api, h.version, h.correlation, 10 + h.client_length] if h.client_length <= 32767 }
+    request <= body_start do |h|
+      [h.consumed, h.api, h.version, h.correlation, bytes_slice(h.data, h.offset, bytes_size(h.data) - h.offset)] if h.offset <= bytes_size(h.data)
+    end
+
+    known_frame <= responses { |r| [r.consumed] }
+    known_frame <= init_admitted { |r| [r.consumed] }
+    known_frame <= admission { |r| [r.consumed] }
+    known_frame <= multi_open { |r| [r.consumed] }
+    unknown_frame <= frame.notin(known_frame, :consumed => :consumed)
+    transmit <~ (invalid_length * idle_input).pairs() { |r, s| [0, concat_bytes(), 1] }
+    transmit <~ (unknown_frame * idle_input).pairs() { |r, s| [0, concat_bytes(), 1] }
+    packet <= responses { |r| [r.consumed, concat_bytes(uint32be(r.correlation), r.body)] }
+    transmit <~ (packet * idle_input).pairs() { |p, s| [p.consumed, concat_bytes(uint32be(bytes_size(p.payload)), p.payload), 0] }
+  end
+
+  bloom :api_versions do
+    # Advertised inclusive ranges. Unsupported ApiVersions uses the v0
+    # response format and advertises only the supported ApiVersions range.
+    versions_fallback <= [[concat_bytes(uint16be(18), uint16be(0), uint16be(0))]]
+    versions_ok <= versions_fallback { |v| [concat_bytes(uint16be(3), uint16be(4), uint16be(4), v.entries)] }
+    standalone_versions <= (standalone * versions_ok).pairs() { |s, v| [v.entries, 2] }
+    live_versions <= (live_listener * versions_ok).pairs() { |s, v| [concat_bytes(uint16be(0), uint16be(4), uint16be(4), uint16be(1), uint16be(4), uint16be(4), v.entries), 4] }
+    capabilities <= standalone_versions
+    producer_versions <= (live_versions * producer_scope_live).pairs() { |v, s| [concat_bytes(v.entries, uint16be(22), uint16be(0), uint16be(0)), v.count + 1, v.count] }
+    ordinary_live_versions <= live_versions.notin(producer_versions, :count => :prior_count)
+    capabilities <= ordinary_live_versions
+    capabilities <= producer_versions { |v| [v.entries, v.count] }
+    group_versions <= (capabilities * group_lookup_live).pairs() { |v, g| [concat_bytes(v.entries, uint16be(10), uint16be(1), uint16be(1), uint16be(8), uint16be(2), uint16be(2), uint16be(9), uint16be(2), uint16be(2)), v.count + 3, v.count] }
+    advertised_versions <= capabilities.notin(group_versions, :count => :prior_count)
+    advertised_versions <= group_versions { |v| [v.entries, v.count] }
+    responses <= (request * advertised_versions).pairs() do |r, v|
+      [r.consumed, r.correlation, concat_bytes(uint16be(0), uint32be(v.count), v.entries)] if r.api == 18 && r.version == 0 && bytes_size(r.body) == 0
+    end
+    responses <= (request * versions_fallback).pairs() do |r, v|
+      [r.consumed, r.correlation, concat_bytes(uint16be(35), uint32be(1), v.entries)] if r.api == 18 && r.version > 0 && r.version <= 32767
+    end
+  end
+
+  bloom :classic_group_lookup do
+    # The Raft group backing partition zero is the fixed internal coordinator
+    # shard for every group id. Its elected leader determines the listener.
+    group_lookup_live <= (group_lookup_enabled * second_configured * synced_listener).pairs() { |f, p, s| [f.slot] }
+    group_coordinator <= routing { |r| [r.partition, r.peer, r.term, r.id, r.port] if r.partition == 0 }
+    group_valid <= (request * group_lookup_live).pairs() do |r, g|
+      [r.consumed, r.correlation] if r.api == 10 && r.version == 1 && bytes_size(r.body) >= 4 && u16be_at(r.body, 0) == bytes_size(r.body) - 3 && u8_at(r.body, bytes_size(r.body) - 1) == 0
+    end
+    group_lookup <= (request * group_lookup_live).pairs() do |r, g|
+      [r.consumed, r.correlation, 42] if r.api == 10 && r.version == 1 && (bytes_size(r.body) < 4 || u16be_at(r.body, 0) != bytes_size(r.body) - 3 || u8_at(r.body, bytes_size(r.body) - 1) != 0)
+    end
+    group_found <= (group_valid * group_coordinator).pairs() { |q, r| [q.consumed, q.correlation, r.id, r.port] }
+    group_missing <= group_valid.notin(group_found, :consumed => :consumed)
+    group_lookup <= group_missing { |q| [q.consumed, q.correlation, 15] }
+    responses <= group_found { |q| [q.consumed, q.correlation, concat_bytes(uint32be(0), uint16be(0), uint16be(-1), uint32be(q.id), uint16be(9), '127.0.0.1', uint32be(q.port))] }
+    responses <= group_lookup { |q| [q.consumed, q.correlation, concat_bytes(uint32be(0), uint16be(q.error), uint16be(-1), uint32be(-1), uint16be(0), uint32be(-1))] }
+  end
+
+  bloom :classic_offset_wire do
+    offset_head <= (request * group_lookup_live).pairs() do |r, s|
+      [r.consumed, r.correlation, r.api, r.body, u16be_at(r.body, 0) + 2] if ((r.api == 8 && r.version == 2) || (r.api == 9 && r.version == 2)) && u16be_at(r.body, 0) >= 1 && u16be_at(r.body, 0) <= 255
+    end
+    offset_topics <= offset_head { |r| [r.consumed, r.correlation, r.api, r.body, r.key_end, r.key_end, 0] if r.api == 9 }
+    offset_topics <= offset_head do |r|
+      [r.consumed, r.correlation, r.api, r.body, r.key_end, r.key_end + 14 + u16be_at(r.body, r.key_end + 4), 0] if r.api == 8 && u16be_at(r.body, r.key_end + 4) >= 0 && u16be_at(r.body, r.key_end + 4) <= 255 && u32be_at(r.body, r.key_end) == 4294967295 && u16be_at(r.body, r.key_end + 4) == 0
+    end
+    offset_topics <= offset_head do |r|
+      [r.consumed, r.correlation, r.api, r.body, r.key_end, r.key_end + 14 + u16be_at(r.body, r.key_end + 4), 25] if r.api == 8 && u16be_at(r.body, r.key_end + 4) >= 0 && u16be_at(r.body, r.key_end + 4) <= 255 && (u32be_at(r.body, r.key_end) != 4294967295 || u16be_at(r.body, r.key_end + 4) != 0)
+    end
+    offset_shape <= offset_topics do |r|
+      [r.consumed, r.correlation, r.api, r.body, bytes_slice(r.body, 2, r.key_end - 2), bytes_slice(r.body, r.at + 6, u16be_at(r.body, r.at + 4)), r.at + 6 + u16be_at(r.body, r.at + 4), r.error] if u32be_at(r.body, r.at) == 1 && u16be_at(r.body, r.at + 4) >= 1 && u16be_at(r.body, r.at + 4) <= 249
+    end
+    offset_scan <= offset_shape { |r| [r.consumed, r.api, r.body, 0, r.at + 4, u32be_at(r.body, r.at)] if u32be_at(r.body, r.at) >= 1 && u32be_at(r.body, r.at) <= 2 }
+    offset_item_first <= offset_scan do |r|
+      [r.consumed, r.ord, r.count, u32be_at(r.body, r.pos), 0, 0, r.pos + 4] if r.api == 9 && r.pos + 4 <= bytes_size(r.body)
+    end
+    offset_meta <= offset_scan do |r|
+      [r.consumed, r.ord, r.count, u32be_at(r.body, r.pos), u64be_at(r.body, r.pos + 4), r.pos + 14, u16be_at(r.body, r.pos + 12), bytes_size(r.body)] if r.api == 8 && r.pos + 14 <= bytes_size(r.body)
+    end
+    offset_item_first <= offset_meta { |r| [r.consumed, r.ord, r.count, r.part, r.value, 0, r.pos] if (r.size == 0 || r.size == 65535) && r.value >= 0 }
+    offset_item_first <= offset_meta { |r| [r.consumed, r.ord, r.count, r.part, r.value, 12, r.pos + r.size] if r.size > 0 && r.size <= 32767 && r.pos + r.size <= r.limit && r.value >= 0 }
+    offset_scan_second <= (offset_item_first * offset_shape).pairs(:consumed => :consumed) { |p, r| [r.consumed, r.api, r.body, 1, p.next, p.count] if p.ord == 0 && p.count == 2 }
+    offset_item <= offset_item_first
+    offset_item <= offset_scan_second do |r|
+      [r.consumed, r.ord, r.count, u32be_at(r.body, r.pos), 0, 0, r.pos + 4] if r.api == 9 && r.pos + 4 <= bytes_size(r.body)
+    end
+    offset_meta_second <= offset_scan_second do |r|
+      [r.consumed, r.ord, r.count, u32be_at(r.body, r.pos), u64be_at(r.body, r.pos + 4), r.pos + 14, u16be_at(r.body, r.pos + 12), bytes_size(r.body)] if r.api == 8 && r.pos + 14 <= bytes_size(r.body)
+    end
+    offset_item <= offset_meta_second { |r| [r.consumed, r.ord, r.count, r.part, r.value, 0, r.pos] if (r.size == 0 || r.size == 65535) && r.value >= 0 }
+    offset_item <= offset_meta_second { |r| [r.consumed, r.ord, r.count, r.part, r.value, 12, r.pos + r.size] if r.size > 0 && r.size <= 32767 && r.pos + r.size <= r.limit && r.value >= 0 }
+    offset_complete <= (offset_item * offset_shape).pairs(:consumed => :consumed) { |p, r| [r.consumed, p.count] if p.ord + 1 == p.count && p.next == bytes_size(r.body) }
+
+    offset_open <= (offset_complete * offset_shape * received).pairs(offset_complete.consumed => offset_shape.consumed) { |p, r, s| [s.ticket, s.connection, r.consumed, r.correlation, r.api, r.group_id, r.topic, p.count, r.error] }
+    known_frame <= offset_open { |r| [r.consumed] }
+    await_reply <~ offset_open { |r| [r.consumed, 3000] }
+    offset_parent <+ offset_open { |r| [r.ticket, r.connection, r.correlation, r.api, retain_bytes(r.topic), r.count, monotonic_ms + 2200] }
+    offset_jobs <+ (offset_open * offset_item).pairs(:consumed => :consumed) do |r, p|
+      [r.ticket, p.ord, p.part, retain_bytes(concat_bytes(uint16be(bytes_size(r.group_id)), uint16be(bytes_size(r.topic)), uint32be(p.part), uint64be(p.value), r.group_id, r.topic)), r.error, p.error, r.api, retain_bytes(r.topic)]
+    end
+    offset_live <= offset_parent.notin(disconnected, :ticket => :ticket, :connection => :connection)
+    offset_ready <= (offset_jobs * offset_live).pairs(:ticket => :ticket) { |j, p| [j.ticket, j.ord, j.part, j.payload, j.member_error, j.item_error, j.api, j.known] if j.ord == 0 }
+    offset_ready <= (offset_jobs * offset_saved * offset_live).pairs(offset_jobs.ticket => offset_saved.ticket, offset_jobs.ticket => offset_live.ticket) { |j, r, p| [j.ticket, j.ord, j.part, j.payload, j.member_error, j.item_error, j.api, j.known] if j.ord == 1 && r.ord == 0 }
+    offset_unsent <= offset_ready.notin(offset_sent, :ticket => :ticket, :ord => :ord)
+    offset_available <= offset_unsent.notin(offset_expired, :ticket => :ticket)
+    offset_offer <= offset_available.notin(offset_saved, :ticket => :ticket, :ord => :ord)
+    offset_dispatch <= (offset_offer * group_coordinator * listener_port).pairs(group_coordinator.port => listener_port.port) do |j, r, l|
+      [j.ticket, j.ord, j.part, j.payload, j.api, r.peer, r.term] if j.member_error == 0 && j.item_error == 0 && j.known == bytes_literal('bloom') && j.part <= 1
+    end
+    group_offset_command <~ offset_dispatch { |j| [j.peer, ip_port, 0 - shift_left(j.ticket, 1) - j.ord, j.term, j.api - 8, -1, retain_bytes(concat_bytes()), j.payload] }
+    offset_sent <+ offset_dispatch { |j| [j.ticket, j.ord, 0 - shift_left(j.ticket, 1) - j.ord, j.term] }
+    offset_active_send <= (offset_sent * offset_live).pairs(:ticket => :ticket) { |w, p| [w.ticket, w.ord, w.work, w.term] }
+    offset_inflight <= offset_active_send.notin(offset_expired, :ticket => :ticket)
+    offset_answer <= (offset_inflight * group_offset_result * offset_jobs).pairs(offset_inflight.work => group_offset_result.request, offset_inflight.ticket => offset_jobs.ticket, offset_inflight.ord => offset_jobs.ord) do |w, r, j|
+      [j.ticket, j.ord, j.part, r.error, r.offset] if r.term >= w.term
+    end
+    offset_answer <= offset_offer { |j| [j.ticket, j.ord, j.part, j.member_error, -1] if j.member_error != 0 }
+    offset_answer <= offset_offer { |j| [j.ticket, j.ord, j.part, j.item_error, -1] if j.member_error == 0 && j.item_error != 0 }
+    offset_answer <= offset_offer { |j| [j.ticket, j.ord, j.part, 3, -1] if j.member_error == 0 && j.item_error == 0 && (j.known != bytes_literal('bloom') || j.part > 1) }
+    offset_unrouted <= offset_offer.notin(offset_dispatch, :ticket => :ticket, :ord => :ord)
+    offset_answer <= offset_unrouted { |j| [j.ticket, j.ord, j.part, 16, -1] if j.member_error == 0 && j.item_error == 0 && j.known == bytes_literal('bloom') && j.part <= 1 }
+
+    offset_overdue <= (offset_jobs * offset_expired).pairs(:ticket => :ticket) { |j, p| [j.ticket, j.ord, j.part, j.payload, j.member_error, j.item_error, j.api, j.known] }
+    offset_unfinished <= offset_overdue.notin(offset_saved, :ticket => :ticket, :ord => :ord)
+    offset_answer <= offset_unfinished { |j| [j.ticket, j.ord, j.part, 14, -1] }
+    offset_saved <+ offset_answer.notin(offset_saved, :ticket => :ticket, :ord => :ord)
+    offset_encoded <= (offset_saved * offset_live).pairs(:ticket => :ticket) { |r, p| [r.ticket, r.ord, concat_bytes(uint32be(r.part), uint16be(r.error))] if p.api == 8 }
+    offset_encoded <= (offset_saved * offset_live).pairs(:ticket => :ticket) { |r, p| [r.ticket, r.ord, concat_bytes(uint32be(r.part), uint64be(r.value), uint16be(0), uint16be(r.error))] if p.api == 9 }
+    offset_entries <= (offset_encoded * offset_live).pairs(:ticket => :ticket) { |r, p| [r.ticket, r.payload] if r.ord == 0 && p.count == 1 }
+    offset_second_encoded <= offset_encoded { |r| [r.ticket, r.ord, r.payload] if r.ord == 1 }
+    offset_entries <= (offset_encoded * offset_second_encoded * offset_live).pairs(offset_encoded.ticket => offset_second_encoded.ticket, offset_encoded.ticket => offset_live.ticket) { |a, b, p| [a.ticket, concat_bytes(a.payload, b.payload)] if a.ord == 0 && b.ord == 1 && p.count == 2 }
+    offset_reply <= (offset_entries * offset_live).pairs(:ticket => :ticket) { |e, p| [p.ticket, p.connection, p.correlation, concat_bytes(uint32be(1), uint16be(bytes_size(p.topic)), p.topic, uint32be(p.count), e.payload)] if p.api == 8 }
+    offset_fetch_failure <= (offset_saved * offset_live).pairs(:ticket => :ticket) { |r, p| [r.ticket, r.error] if p.api == 9 && (r.error == 14 || r.error == 16) }
+    offset_fetch_error <= offset_fetch_failure.argmin([:ticket], :error)
+    offset_fetch_entries <= offset_entries.notin(offset_fetch_error, :ticket => :ticket)
+    offset_reply <= (offset_fetch_entries * offset_live).pairs(:ticket => :ticket) { |e, p| [p.ticket, p.connection, p.correlation, concat_bytes(uint32be(1), uint16be(bytes_size(p.topic)), p.topic, uint32be(p.count), e.payload, uint16be(0))] if p.api == 9 }
+    offset_reply <= (offset_fetch_error * offset_live * offset_entries).pairs(offset_fetch_error.ticket => offset_live.ticket, offset_fetch_error.ticket => offset_entries.ticket) { |e, p, r| [p.ticket, p.connection, p.correlation, concat_bytes(uint32be(0), uint16be(e.error))] }
+    offset_expired <= (offset_live * discovery).pairs() { |p, d| [p.ticket, p.connection] if monotonic_ms >= p.deadline }
+    offset_retire <= offset_reply { |p| [p.ticket, p.connection] }
+    offset_retire <= (offset_parent * disconnected).pairs(:ticket => :ticket, :connection => :connection) { |p, d| [p.ticket, p.connection] }
+    offset_parent <- (offset_parent * offset_retire).pairs(:ticket => :ticket) { |p, r| [p.ticket, p.connection, p.correlation, p.api, p.topic, p.count, p.deadline] }
+    offset_jobs <- (offset_jobs * offset_retire).pairs(:ticket => :ticket) { |j, p| [j.ticket, j.ord, j.part, j.payload, j.member_error, j.item_error, j.api, j.known] }
+    offset_sent <- (offset_sent * offset_retire).pairs(:ticket => :ticket) { |w, p| [w.ticket, w.ord, w.work, w.term] }
+    offset_saved <- (offset_saved * offset_retire).pairs(:ticket => :ticket) { |r, p| [r.ticket, r.ord, r.part, r.error, r.value] }
+    reply_later <~ offset_reply { |r| [r.connection, r.ticket, concat_bytes(uint32be(4 + bytes_size(r.payload)), uint32be(r.correlation), r.payload), 0] }
+  end
+
+  bloom :producer_identity do
+    # Both producer modes require the fixed two-partition topology.
+    producer_scope_live <= (producer_scope_enabled * synced_listener * second_configured).pairs() { |f, s, p| [f.slot] }
+    producer_scope_live <= (producer_cache_enabled * cache_profile * second_configured).pairs() { |f, s, p| [f.slot] }
+    identity_route <= routing { |r| [r.peer, r.term] if r.partition == 0 }
+    init_valid <= request { |r| [r.consumed, r.api, r.version, r.correlation, r.body] if r.api == 22 && r.version == 0 && bytes_size(r.body) == 6 && u16be_at(r.body, 0) == 65535 && u32be_at(r.body, 2) > 0 && u32be_at(r.body, 2) <= 2147483647 }
+    init_enabled <= (init_valid * producer_scope_live).pairs() { |r, s| [r.consumed, r.api, r.version, r.correlation, r.body] }
+    init_disabled <= init_valid.notin(init_enabled, :consumed => :consumed)
+    init_routed <= (init_enabled * identity_route).pairs() { |r, p| [r.consumed, r.correlation, p.peer, p.term] }
+    init_unrouted <= init_enabled.notin(init_routed, :consumed => :consumed)
+    responses <= init_disabled { |r| [r.consumed, r.correlation, concat_bytes(uint32be(0), uint16be(35), uint64be(-1), uint16be(-1))] }
+    responses <= init_unrouted { |r| [r.consumed, r.correlation, concat_bytes(uint32be(0), uint16be(7), uint64be(-1), uint16be(-1))] }
+    responses <= request do |r|
+      [r.consumed, r.correlation, concat_bytes(uint32be(0), uint16be(42), uint64be(-1), uint16be(-1))] if r.api == 22 && r.version == 0 && (bytes_size(r.body) != 6 || u16be_at(r.body, 0) != 65535 || u32be_at(r.body, 2) == 0 || u32be_at(r.body, 2) > 2147483647)
+    end
+    init_admitted <= (init_routed * received).pairs() { |r, s| [s.ticket, s.connection, r.consumed, r.correlation, r.peer, r.term] }
+    await_reply <~ init_admitted { |r| [r.consumed, 2200] }
+    allocate_producer <~ init_admitted { |r| [r.peer, ip_port, r.ticket] }
+    init_pending <+ init_admitted { |r| [r.ticket, r.connection, r.correlation, r.term, monotonic_ms + 1500] }
+    init_live <= init_pending.notin(disconnected, :ticket => :ticket, :connection => :connection)
+    init_result <= (init_live * producer_allocated).pairs(:ticket => :request) { |r, a| [r.ticket, r.connection, r.correlation, 0, a.producer_id, 0] if a.ok == 1 && a.term >= r.term && a.producer_id > 0 }
+    init_result <= (init_live * producer_allocated).pairs(:ticket => :request) { |r, a| [r.ticket, r.connection, r.correlation, 7, -1, -1] if a.ok == 0 }
+    init_expiring <= (init_live * discovery).pairs() { |r, t| [r.ticket, r.connection, r.correlation, r.term, r.deadline] if monotonic_ms >= r.deadline }
+    init_expired <= init_expiring.notin(init_result, :ticket => :ticket)
+    init_retire <= (init_pending * disconnected).pairs(:ticket => :ticket, :connection => :connection) { |r, d| [r.ticket, r.connection, r.correlation, r.term, r.deadline] }
+    init_retire <= (init_live * init_result).pairs(:ticket => :ticket) { |r, a| [r.ticket, r.connection, r.correlation, r.term, r.deadline] }
+    init_retire <= init_expired
+    init_pending <- init_retire
+    reply_later <~ init_result { |r| [r.connection, r.ticket, concat_bytes(uint32be(20), uint32be(r.correlation), uint32be(0), uint16be(r.error), uint64be(r.pid), uint16be(r.epoch)), 0] }
+    reply_later <~ init_expired { |r| [r.connection, r.ticket, concat_bytes(uint32be(20), uint32be(r.correlation), uint32be(0), uint16be(7), uint64be(-1), uint16be(-1)), 0] }
+  end
+
+  bloom :metadata_request do
+    # Metadata v4. Empty arrays ask for brokers only; null arrays ask for
+    # all topics. The bounded named-query path accepts exactly one name.
+    topic_request <= request do |r|
+      [r.consumed, r.correlation, 'none', concat_bytes()] if r.api == 3 && r.version == 4 && bytes_size(r.body) == 5 && u32be_at(r.body, 0) == 0 && u8_at(r.body, 4) <= 1
+    end
+    topic_request <= request do |r|
+      [r.consumed, r.correlation, 'all', concat_bytes()] if r.api == 3 && r.version == 4 && bytes_size(r.body) == 5 && u32be_at(r.body, 0) == 4294967295 && u8_at(r.body, 4) <= 1
+    end
+    named_probe <= request do |r|
+      [r.consumed, r.correlation, r.body, u16be_at(r.body, 4)] if r.api == 3 && r.version == 4 && bytes_size(r.body) >= 7 && u32be_at(r.body, 0) == 1
+    end
+    named_topic <= named_probe do |r|
+      [r.consumed, r.correlation, bytes_slice(r.body, 6, r.length)] if r.length > 0 && r.length <= 249 && bytes_size(r.body) == 7 + r.length && u8_at(r.body, 6 + r.length) <= 1
+    end
+    found <= (named_topic * catalog).pairs() { |r, t| [r.consumed, r.correlation, r.name] if r.name == concat_bytes(t.name) }
+    found <= (topic_request * catalog).pairs() { |r, t| [r.consumed, r.correlation, concat_bytes(t.name)] if r.scope == 'all' }
+    missing <= named_topic.notin(found, :consumed => :consumed)
+  end
+
+  bloom :metadata_response do
+    # Advertise a leader only from a fresh highest-term observation.
+    partition_metadata <= standalone { |p| [0, concat_bytes(uint16be(5), uint32be(0), uint32be(-1), uint32be(0), uint32be(0))] }
+    partition_metadata <= live_without_leader { |p| [p.partition, concat_bytes(uint16be(5), uint32be(p.partition), uint32be(-1), uint32be(3), uint32be(0), uint32be(1), uint32be(2), uint32be(0))] }
+    partition_metadata <= routing do |r|
+      [r.partition, concat_bytes(uint16be(0), uint32be(r.partition), uint32be(r.id), uint32be(3), uint32be(0), uint32be(1), uint32be(2), uint32be(0))]
+    end
+    first_partition <= partition_metadata { |p| [p.partition, p.encoded] if p.partition == 0 }
+    second_partition <= partition_metadata { |p| [p.partition, p.encoded] if p.partition == 1 }
+    single_partition <= first_partition.notin(second_configured, :partition => :first)
+    partition_array <= single_partition { |p| [concat_bytes(uint32be(1), p.encoded)] }
+    partition_array <= (first_partition * second_partition).pairs() { |a, b| [concat_bytes(uint32be(2), a.encoded, b.encoded)] }
+    topics <= topic_request { |r| [r.consumed, r.correlation, uint32be(0)] if r.scope == 'none' }
+    topics <= (found * partition_array).pairs() do |r, p|
+      [r.consumed, r.correlation, concat_bytes(uint32be(1), uint16be(0), uint16be(bytes_size(r.name)), r.name, uint8(0), p.encoded)]
+    end
+    topics <= missing do |r|
+      [r.consumed, r.correlation, concat_bytes(uint32be(1), uint16be(3), uint16be(bytes_size(r.name)), r.name, uint8(0), uint32be(0))]
+    end
+    brokers <= standalone do |p|
+      [concat_bytes(uint32be(1), uint32be(0), uint16be(bytes_size('127.0.0.1')), '127.0.0.1', uint32be(p.port), uint16be(-1))]
+    end
+    brokers <= peer_ports do |p|
+      [concat_bytes(uint32be(3), uint32be(0), uint16be(9), '127.0.0.1', uint32be(p.first), uint16be(-1), uint32be(1), uint16be(9), '127.0.0.1', uint32be(p.second), uint16be(-1), uint32be(2), uint16be(9), '127.0.0.1', uint32be(p.third), uint16be(-1))]
+    end
+    responses <= (topics * brokers).pairs() do |r, b|
+      [r.consumed, r.correlation, concat_bytes(uint32be(0), b.encoded, uint16be(bytes_size('AHAs0diZRmWnp0KekztzBA')), 'AHAs0diZRmWnp0KekztzBA', uint32be(-1), r.encoded)]
+    end
+  end
+
+  bloom :leader_discovery do
+    live_listener <= (listener_port * peer_ports).pairs() { |p, c| [p.port] }
+    standalone <= listener_port.notin(live_listener, :port => :port)
+    backends <= (partition_groups * replica_endpoints).pairs(:group_id => :group_id) { |p, b| [b.peer, p.partition, b.id, b.port] }
+    configured_partitions <= backends { |b| [b.partition] }
+    known_partitions <= configured_partitions
+    known_partitions <= standalone { |p| [0] }
+    second_configured <= configured_partitions { |p| [0] if p.partition == 1 }
+    inspect_leader <~ (discovery * backends).pairs() { |t, b| [b.peer, ip_port] }
+    fresh_report <= (leader_state * backends).pairs(:peer => :peer) { |s, b| [s.peer, b.partition, s.term, s.role, s.leader, monotonic_ms] if s.term >= 0 }
+    reports <+- fresh_report.notin(reports, :peer => :peer)
+    reports <+- (fresh_report * reports).pairs(:peer => :peer) { |s, r| [s.peer, s.partition, s.term, s.role, s.leader, s.seen] if s.term >= r.term }
+    term_order <= reports { |r| [r.partition, 0 - r.term, r.term] }
+    highest_term <= term_order.argmin([:partition], :order)
+    leader_report <= (highest_term * reports).pairs(:term => :term, :partition => :partition) do |t, r|
+      [r.peer, r.partition, r.term, r.role, r.leader, r.seen] if r.role == 'leader' && r.peer == r.leader && r.term > 0 && monotonic_ms - r.seen <= 200
+    end
+    routing <= (leader_report * backends).pairs(:peer => :peer) { |r, b| [r.partition, r.peer, r.term, b.id, b.port] }
+    local_route <= (routing * listener_port).pairs(:port => :port) { |r, p| [r.partition, r.peer, r.term, r.id, r.port] }
+    live_without_leader <= configured_partitions.notin(routing, :partition => :partition)
+  end
+
+  bloom :produce_request do
+    synced_listener <= listener_port.notin(cache_profile, :port => :port)
+    accepted_ack <= synced_listener { |p| [1] }
+    accepted_ack <= producer_scope_live { |s| [65535] }
+    accepted_ack <= cache_profile { |p| [65535] }
+    # Produce v4 uses request header v1 and a legacy nontransactional body.
+    produce_name <= request do |r|
+      [r.consumed, r.correlation, r.body, u16be_at(r.body, 12), u16be_at(r.body, 2)] if r.api == 0 && r.version == 4 && bytes_size(r.body) >= 27 && u16be_at(r.body, 0) == 65535 && u32be_at(r.body, 8) == 1
+    end
+    produce_body <= (produce_name * live_listener).pairs() do |p, l|
+      [p.consumed, p.correlation, bytes_slice(p.body, 14, p.length), u32be_at(p.body, 18 + p.length), p.acks, bytes_slice(p.body, 26 + p.length, u32be_at(p.body, 22 + p.length))] if p.length > 0 && p.length <= 249 && u32be_at(p.body, 14 + p.length) == 1 && u32be_at(p.body, 22 + p.length) > 0 && bytes_size(p.body) == 26 + p.length + u32be_at(p.body, 22 + p.length)
+    end
+    # Validate the complete envelope before admitting either partition.
+    produce_two_head <= (produce_name * live_listener).pairs() do |p, l|
+      [p.consumed, p.correlation, p.body, p.length, p.acks, u32be_at(p.body, 22 + p.length)] if p.length > 0 && p.length <= 249 && p.acks != 0 && u32be_at(p.body, 14 + p.length) == 2
+    end
+    produce_two_tail <= produce_two_head do |p|
+      [p.consumed, p.correlation, p.body, p.length, p.acks, p.first_size, 26 + p.length + p.first_size, u32be_at(p.body, 30 + p.length + p.first_size)] if p.first_size >= 0 && p.first_size <= bytes_size(p.body) - 34 - p.length
+    end
+    produce_two <= produce_two_tail do |p|
+      [p.consumed, p.correlation, p.body, p.length, p.acks, p.first_size, p.second_at, p.second_size] if p.second_size >= 0 && bytes_size(p.body) == p.second_at + 8 + p.second_size && u32be_at(p.body, 18 + p.length) != u32be_at(p.body, p.second_at)
+    end
+    multi_frame <= produce_two do |p|
+      [p.consumed, p.correlation, 0, bytes_slice(p.body, 14, p.length), u32be_at(p.body, 18 + p.length), u32be_at(p.body, p.second_at)]
+    end
+    produce_body <= produce_two do |p|
+      [p.consumed, p.correlation, bytes_slice(p.body, 14, p.length), u32be_at(p.body, 18 + p.length), p.acks, bytes_slice(p.body, 26 + p.length, p.first_size)]
+    end
+    produce_body <= produce_two do |p|
+      [p.consumed, p.correlation, bytes_slice(p.body, 14, p.length), u32be_at(p.body, p.second_at), p.acks, bytes_slice(p.body, p.second_at + 8, p.second_size)]
+    end
+    known_produce <= (produce_body * known_partitions).pairs(:partition => :partition) { |p, k| [p.consumed, p.correlation, p.name, p.partition, p.acks, p.batch] if p.name == concat_bytes('bloom') }
+    unknown_produce <= produce_body.notin(known_produce, :consumed => :consumed, :partition => :partition)
+    wide_batch <= (known_produce * wide_ingress * synced_listener).pairs(wide_ingress.port => synced_listener.port) do |p, w, s|
+      [p.consumed, p.correlation, p.name, p.partition, p.acks, p.batch] if bytes_size(p.batch) >= 62 && u64be_at(p.batch, 43) == -1 && u16be_at(p.batch, 51) == 65535 && u32be_at(p.batch, 53) == 4294967295
+    end
+    wide_cache_ingress <= (wide_ingress * cache_profile * producer_scope_live).pairs(wide_ingress.port => cache_profile.port) { |w, c, p| [w.port] }
+    wide_batch <= (known_produce * wide_cache_ingress).pairs() do |p, w|
+      [p.consumed, p.correlation, p.name, p.partition, p.acks, p.batch] if p.acks == 65535 && bytes_size(p.batch) >= 62 && u64be_at(p.batch, 43) > 0
+    end
+    batch_cap <= (wide_batch * standard_validation).pairs() { |p, s| [p.consumed, p.partition, 65536, 64] }
+    narrow_batch <= known_produce.notin(wide_batch, :consumed => :consumed, :partition => :partition)
+    batch_cap <= (narrow_batch * standard_validation).pairs() { |p, s| [p.consumed, p.partition, 7168, 64] }
+    # The live page-cache tier raises caps for sequenced all-replica writes.
+    # The isolated validator can exercise the envelope without Raft scope.
+    extended_offer <= (known_produce * listener_port * extended_batch_tier).pairs(listener_port.port => extended_batch_tier.port) { |p, l, e| [p.consumed, p.correlation, p.name, p.partition, p.acks, p.batch] }
+    extended_plain_batch <= (extended_offer * producer_cache_enabled).pairs() do |p, c|
+      [p.consumed, p.correlation, p.name, p.partition, p.acks, p.batch] if p.acks != 65535 || bytes_size(p.batch) < 62 || u64be_at(p.batch, 43) <= 0
+    end
+    extended_candidate <= extended_offer.notin(extended_plain_batch, :consumed => :consumed, :partition => :partition)
+    batch_cap <= extended_plain_batch { |p| [p.consumed, p.partition, 7168, 64] }
+    batch_cap <= extended_candidate { |p| [p.consumed, p.partition, 262144, 250] }
+    produce_prepared <= (known_produce * accepted_ack * batch_cap).pairs(known_produce.acks => accepted_ack.acks, known_produce.consumed => batch_cap.consumed, known_produce.partition => batch_cap.partition) do |p, a, b|
+      [p.consumed, p.correlation, p.name, p.partition, p.batch, u32be_at(p.batch, 57)] if bytes_size(p.batch) >= 62 && bytes_size(p.batch) <= b.cap && u32be_at(p.batch, 57) <= b.records
+    end
+    # One whole magic-2 batch. CRC begins at attributes and excludes base offset.
+    produce_envelope <= produce_prepared do |p|
+      [p.consumed, p.correlation, p.name, p.partition, p.batch, p.count] if p.count >= 1 && u64be_at(p.batch, 0) == 0 && u32be_at(p.batch, 8) == bytes_size(p.batch) - 12 && u8_at(p.batch, 16) == 2 && u16be_at(p.batch, 21) == 0 && u32be_at(p.batch, 23) == p.count - 1 && u32be_at(p.batch, 17) == crc32c(bytes_slice(p.batch, 21, bytes_size(p.batch) - 21))
+    end
+    produce_checked <= produce_envelope { |p| [p.consumed, p.correlation, p.name, p.partition, p.batch, p.count] if u64be_at(p.batch, 43) == -1 && u16be_at(p.batch, 51) == 65535 && u32be_at(p.batch, 53) == 4294967295 }
+    produce_scoped <= (produce_envelope * producer_scope_live * known_produce).pairs(produce_envelope.consumed => known_produce.consumed, produce_envelope.partition => known_produce.partition) { |p, s, q| [p.consumed, p.correlation, p.name, p.partition, p.batch, p.count] if q.acks == 65535 && u64be_at(p.batch, 43) > 0 && u32be_at(p.batch, 53) <= 2147483648 - p.count }
+    produce_checked <= produce_scoped { |p| [p.consumed, p.correlation, p.name, p.partition, p.batch, p.count] if u16be_at(p.batch, 51) == 0 }
+    scope_epoch_bad <= produce_scoped { |p| [p.consumed, p.correlation, p.name, p.partition, p.batch, p.count] if u16be_at(p.batch, 51) != 0 }
+    immediate_error <= scope_epoch_bad { |p| [p.consumed, p.correlation, 0, p.name, p.partition, 47] }
+    unchecked_batch <= known_produce.notin(produce_checked, :consumed => :consumed, :partition => :partition)
+    bad_batch <= unchecked_batch.notin(scope_epoch_bad, :consumed => :consumed, :partition => :partition)
+    immediate_error <= (bad_batch * accepted_ack * batch_cap).pairs(bad_batch.acks => accepted_ack.acks, bad_batch.consumed => batch_cap.consumed, bad_batch.partition => batch_cap.partition) do |p, a, b|
+      [p.consumed, p.correlation, 0, p.name, p.partition, 2] if bytes_size(p.batch) <= b.cap
+    end
+    immediate_error <= (known_produce * accepted_ack * batch_cap).pairs(known_produce.acks => accepted_ack.acks, known_produce.consumed => batch_cap.consumed, known_produce.partition => batch_cap.partition) do |p, a, b|
+      [p.consumed, p.correlation, 0, p.name, p.partition, 10] if bytes_size(p.batch) > b.cap
+    end
+    immediate_error <= (unknown_produce * accepted_ack).pairs(:acks => :acks) { |p, a| [p.consumed, p.correlation, 0, p.name, p.partition, 3] }
+    wrong_acks <= produce_body.notin(accepted_ack, :acks => :acks)
+    immediate_error <= wrong_acks { |p| [p.consumed, p.correlation, 0, p.name, p.partition, 21] if p.acks != 0 }
+    eligible_io <= produce_checked { |p| [p.consumed, p.correlation, 0, p.name, p.partition, p.count, 0, p.batch] }
+  end
+
+  bloom :record_validation do
+    # A deferred cursor validates exactly count records before submitting the
+    # batch to Raft. The loopback queues one bounded byte step at a time.
+    validator_seed <= [[0]]
+    legacy_validation <= validator_seed.notin(fast_validation, :slot => :slot)
+    scan_record <~ (admission * legacy_validation).pairs() { |q, m| [q.ticket, retain_bytes(q.payload), 0, q.count, 61, bytes_size(q.payload), 'length', 0, 0] if q.api == 0 }
+    scan_live <= (scan_record * pending_live).pairs(:ticket => :ticket) do |c, p|
+      [c.ticket, c.payload, c.ordinal, c.count, c.pos, c.limit, c.field, c.shift, c.acc]
+    end
+    scan_byte <= scan_live do |c|
+      [c.ticket, c.payload, c.ordinal, c.count, c.pos, c.limit, c.field, c.shift, c.acc, u8_at(c.payload, c.pos)] if c.pos < c.limit
+    end
+
+    # A timestamp delta is a varlong. Its numerical value need not change.
+    scan_next <= scan_byte do |c|
+      [c.ticket, c.payload, c.ordinal, c.count, c.pos + 1, c.limit, 'timestamp', c.shift + 7, 0] if c.field == 'timestamp' && c.byte >= 128 && c.shift < 63
+    end
+    scan_next <= scan_byte do |c|
+      [c.ticket, c.payload, c.ordinal, c.count, c.pos + 1, c.limit, 'offset', 0, 0] if c.field == 'timestamp' && c.byte < 128 && (c.shift < 63 || c.byte <= 1) && (c.shift == 0 || c.byte > 0)
+    end
+
+    # All other fields are signed zigzag varints. Their accepted meanings
+    # are bounded by the record length, within an unsigned 32-bit word.
+    scan_next <= scan_byte do |c|
+      [c.ticket, c.payload, c.ordinal, c.count, c.pos + 1, c.limit, c.field, c.shift + 7, c.acc + shift_left(c.byte % 128, c.shift)] if c.field != 'timestamp' && c.byte >= 128 && c.shift < 28
+    end
+    scan_value <= scan_byte do |c|
+      [c.ticket, c.payload, c.ordinal, c.count, c.pos + 1, c.limit, c.field, c.shift, c.acc + shift_left(c.byte, c.shift), c.byte] if c.field != 'timestamp' && c.byte < 128 && (c.shift < 28 || c.byte <= 15) && (c.shift == 0 || c.byte > 0)
+    end
+    scan_next <= scan_value do |c|
+      [c.ticket, c.payload, c.ordinal, c.count, c.pos + 1, c.pos + shift_right(c.acc, 1), 'timestamp', 0, 0] if c.field == 'length' && c.acc >= 12 && c.acc % 2 == 0 && c.pos + shift_right(c.acc, 1) <= c.limit && u8_at(c.payload, c.pos) == 0
+    end
+    scan_next <= scan_value do |c|
+      [c.ticket, c.payload, c.ordinal, c.count, c.pos, c.limit, 'key', 0, 0] if c.field == 'offset' && c.acc == shift_left(c.ordinal, 1)
+    end
+    scan_next <= scan_value do |c|
+      [c.ticket, c.payload, c.ordinal, c.count, c.pos + shift_right(c.acc, 1), c.limit, 'value', 0, 0] if c.field == 'key' && (c.acc == 1 || c.acc % 2 == 0) && c.pos + shift_right(c.acc, 1) <= c.limit
+    end
+    scan_next <= scan_value do |c|
+      [c.ticket, c.payload, c.ordinal, c.count, c.pos + shift_right(c.acc, 1), c.limit, 'headers', 0, 0] if c.field == 'value' && (c.acc == 1 || c.acc % 2 == 0) && c.pos + shift_right(c.acc, 1) <= c.limit
+    end
+    # This slice supports zero record headers.
+    scan_next <= scan_value do |c|
+      [c.ticket, c.payload, c.ordinal + 1, c.count, c.pos, bytes_size(c.payload), 'length', 0, 0] if c.field == 'headers' && c.acc == 0 && c.pos == c.limit && c.ordinal + 1 < c.count
+    end
+    scan_done <= scan_value do |c|
+      [c.ticket, c.payload, c.ordinal, c.count, c.pos, c.limit, c.field, 0, 0] if c.field == 'headers' && c.acc == 0 && c.pos == c.limit && c.pos == bytes_size(c.payload) && c.ordinal + 1 == c.count
+    end
+    scan_record <~ scan_next
+    scan_stalled <= scan_live.notin(scan_next, :ticket => :ticket)
+    scan_invalid <= scan_stalled.notin(scan_done, :ticket => :ticket)
+
+    publishable <= (scan_done * pending_live).pairs(:ticket => :ticket) { |c, p| [p.peer, c.ticket, c.count, c.payload] }
+    append_ready <= publishable { |p| [p.ticket, p.peer, p.count, p.payload, 0] if u64be_at(p.payload, 43) == -1 }
+    result <= (scan_invalid * pending_live).pairs(:ticket => :ticket) { |c, p| [p.ticket, p.connection, p.correlation, 0, p.partition, 2, -1, -1, concat_bytes()] }
+  end
+
+  bloom :sequenced_produce do
+    sequence_publish <= publishable { |p| [p.peer, p.ticket, p.count, p.payload] if u64be_at(p.payload, 43) > 0 }
+    sequence_lookup <= (sequence_publish * identity_route).pairs() { |p, a| [p.ticket, p.peer, a.peer, a.term, u64be_at(p.payload, 43), p.payload] }
+    sequence_no_authority <= sequence_publish.notin(sequence_lookup, :ticket => :ticket)
+    result <= (sequence_no_authority * pending_live).pairs(:ticket => :ticket) { |q, p| [p.ticket, p.connection, p.correlation, 0, p.partition, 7, -1, -1, concat_bytes()] }
+    sequence_lookup_pending <+ sequence_lookup { |q| [q.ticket, q.target, q.authority, q.authority_term, q.pid, retain_bytes(q.payload)] }
+    # Share only a live request to the same observed authority term. All
+    # validated sequenced Produce here is epoch zero. Never retain a result.
+    producer_check_share <= (producer_check_share_enabled * produce_pipeline).pairs() { |c, p| [c.slot] }
+    direct_check_mode <= validator_seed.notin(producer_check_share, :slot => :slot)
+    direct_checks <= (sequence_lookup * direct_check_mode).pairs() { |q, m| [q.ticket, q.target, q.authority, q.authority_term, q.pid, q.payload] }
+    check_producer <~ direct_checks { |q| [q.authority, ip_port, q.ticket, q.pid] }
+    shared_waiters <= (sequence_lookup_pending * pending_live * producer_check_share).pairs(sequence_lookup_pending.ticket => pending_live.ticket) { |q, p, c| [q.ticket, q.target, q.authority, q.authority_term, q.pid, q.payload] if monotonic_ms < p.deadline }
+    shared_active <= shared_check { |q| [q.authority, q.authority_term, q.pid, q.request, q.deadline] if monotonic_ms < q.deadline }
+    shared_current <= (shared_waiters * identity_route).pairs(:authority => :peer, :authority_term => :term) { |q, r| [q.ticket, q.target, q.authority, q.authority_term, q.pid, q.payload] }
+    shared_stale <= shared_waiters.notin(shared_current, :ticket => :ticket)
+    sequence_lookup_matched <= shared_stale { |q| [q.ticket, q.target, q.pid, q.payload, 6] }
+    shared_candidate <= shared_current.notin(shared_active, :authority => :authority, :authority_term => :authority_term, :pid => :pid)
+    shared_first <= shared_candidate.argmin([:authority, :authority_term, :pid], :ticket)
+    shared_check <+- shared_first { |q| [q.authority, q.authority_term, q.pid, q.ticket, monotonic_ms + 2200] }
+    check_producer <~ shared_first { |q| [q.authority, ip_port, q.ticket, q.pid] }
+    shared_reply <= (shared_active * producer_checked * identity_route).pairs(shared_active.request => producer_checked.request, shared_active.authority => producer_checked.peer, shared_active.pid => producer_checked.pid, shared_active.authority => identity_route.peer, shared_active.authority_term => identity_route.term) { |q, a, r| [q.authority, q.authority_term, q.pid, q.request, a.error] if a.term == q.authority_term || a.error == 6 }
+    shared_finished <= (shared_active * shared_reply).pairs(:authority => :authority, :authority_term => :authority_term, :pid => :pid) { |q, a| [q.authority, q.authority_term, q.pid, q.request, q.deadline] }
+    shared_used <= (shared_check * shared_current).pairs(:authority => :authority, :authority_term => :authority_term, :pid => :pid) { |q, w| [q.authority, q.authority_term, q.pid, q.request, q.deadline] }
+    shared_check <- shared_finished
+    shared_check <- shared_check.notin(shared_used, :authority => :authority, :authority_term => :authority_term, :pid => :pid)
+    sequence_lookup_matched <= (shared_current * shared_reply).pairs(:authority => :authority, :authority_term => :authority_term, :pid => :pid) { |q, a| [q.ticket, q.target, q.pid, q.payload, a.error] if a.error == 0 || q.ticket == a.request }
+    sequence_lookup_matched <= (sequence_lookup_pending * producer_checked * direct_check_mode).pairs(sequence_lookup_pending.ticket => producer_checked.request, sequence_lookup_pending.authority => producer_checked.peer, sequence_lookup_pending.pid => producer_checked.pid) { |q, a, m| [q.ticket, q.target, q.pid, q.payload, a.error] if a.term >= q.authority_term || a.error == 6 }
+    append_ready <= (sequence_lookup_matched * pending_live).pairs(:ticket => :ticket) { |q, p| [q.ticket, q.target, 0, q.payload, 1] if q.error == 0 }
+    result <= (sequence_lookup_matched * pending_live).pairs(:ticket => :ticket) { |q, p| [p.ticket, p.connection, p.correlation, 0, p.partition, q.error, -1, -1, concat_bytes()] if q.error != 0 }
+    sequence_lookup_pending <- (sequence_lookup_pending * sequence_lookup_matched).pairs(:ticket => :ticket) { |q, m| [q.ticket, q.target, q.authority, q.authority_term, q.pid, q.payload] }
+    sequence_lookup_pending <- (sequence_lookup_pending * retired).pairs(:ticket => :ticket) { |q, p| [q.ticket, q.target, q.authority, q.authority_term, q.pid, q.payload] }
+    result <= (pending_live * sequenced_ack).pairs(:ticket => :request) { |p, a| [p.ticket, p.connection, p.correlation, 0, p.partition, a.error, a.end_offset, a.base, concat_bytes()] if p.api == 0 && (a.error != 0 || a.term >= p.term) }
+  end
+
+  bloom :whole_record_validation do
+    # Bound every integer by its containing record or batch. Keep the
+    # Kafka field meanings and cursor acceptance in Bloom.
+    record_start <~ (admission * fast_validation).pairs() { |q, m| [q.ticket, retain_bytes(q.payload), q.count] if q.api == 0 }
+    cursor_live <= (record_start * pending_live).pairs(:ticket => :ticket) { |r, p| [r.ticket, r.payload, r.count] }
+    record_cursor <= cursor_live { |b| [b.ticket, 0, 61] }
+    length_word <= (record_cursor * cursor_live).pairs(:ticket => :ticket) do |r, b|
+      [r.ticket, r.ordinal, varuint_end(b.payload, r.pos, bytes_size(b.payload), 32), varuint32_at(b.payload, r.pos, bytes_size(b.payload))]
+    end
+    record_span <= (length_word * cursor_live).pairs(:ticket => :ticket) do |r, b|
+      [r.ticket, r.ordinal, r.head + 1, r.head + shift_right(r.size, 1)] if r.head >= 0 && r.head < bytes_size(b.payload) && r.size >= 12 && r.size % 2 == 0 && r.head + shift_right(r.size, 1) <= bytes_size(b.payload) && u8_at(b.payload, r.head) == 0
+    end
+    record_offset <= (record_span * cursor_live).pairs(:ticket => :ticket) do |r, b|
+      [r.ticket, r.ordinal, varuint_end(b.payload, r.first, r.end_pos, 64), r.end_pos]
+    end
+    record_key <= (record_offset * cursor_live).pairs(:ticket => :ticket) do |r, b|
+      [r.ticket, r.ordinal, varuint_end(b.payload, r.first, r.end_pos, 32), r.end_pos] if r.first >= 0 && varuint32_at(b.payload, r.first, r.end_pos) == shift_left(r.ordinal, 1)
+    end
+    record_value <= (record_key * cursor_live).pairs(:ticket => :ticket) do |r, b|
+      [r.ticket, r.ordinal, varuint_end(b.payload, r.first, r.end_pos, 32) + shift_right(varuint32_at(b.payload, r.first, r.end_pos), 1), r.end_pos] if r.first >= 0 && varuint32_at(b.payload, r.first, r.end_pos) >= 0 && (varuint32_at(b.payload, r.first, r.end_pos) == 1 || varuint32_at(b.payload, r.first, r.end_pos) % 2 == 0)
+    end
+    record_headers <= (record_value * cursor_live).pairs(:ticket => :ticket) do |r, b|
+      [r.ticket, r.ordinal, varuint_end(b.payload, r.first, r.end_pos, 32) + shift_right(varuint32_at(b.payload, r.first, r.end_pos), 1), r.end_pos] if r.first >= 0 && varuint32_at(b.payload, r.first, r.end_pos) >= 0 && (varuint32_at(b.payload, r.first, r.end_pos) == 1 || varuint32_at(b.payload, r.first, r.end_pos) % 2 == 0)
+    end
+    record_valid <= (record_headers * cursor_live).pairs(:ticket => :ticket) do |r, b|
+      [r.ticket, r.ordinal + 1, r.end_pos] if r.first == r.end_pos - 1 && u8_at(b.payload, r.first) == 0 && (r.ordinal + 1 < b.count || r.end_pos == bytes_size(b.payload))
+    end
+    record_cursor <= (record_valid * cursor_live).pairs(:ticket => :ticket) { |r, b| [r.ticket, r.ordinal, r.pos] if r.ordinal < b.count }
+    record_done <= (record_valid * cursor_live).pairs(:ticket => :ticket) { |r, b| [r.ticket, r.ordinal, r.pos] if r.ordinal == b.count }
+    # Each admission ticket already identifies its connection, request and partition.
+    invalid_cursor <= cursor_live.notin(record_done, :ticket => :ticket)
+    record_bad <= invalid_cursor { |r| [r.ticket] }
+    publishable <= (record_done * cursor_live * pending_live).pairs(record_done.ticket => cursor_live.ticket, record_done.ticket => pending_live.ticket) do |r, b, p|
+      [p.peer, r.ticket, b.count, b.payload]
+    end
+    result <= (record_bad * pending_live).pairs(:ticket => :ticket) { |r, p| [p.ticket, p.connection, p.correlation, 0, p.partition, 2, -1, -1, concat_bytes()] }
+  end
+
+  bloom :fetch_request do
+    # Fetch v4 has no fetch sessions, leader-epoch field, or topic UUID.
+    fetch_name <= request do |r|
+      [r.consumed, r.correlation, r.body, u16be_at(r.body, 21)] if r.api == 1 && r.version == 4 && bytes_size(r.body) >= 44 && u32be_at(r.body, 4) <= 2147483647 && u32be_at(r.body, 8) <= 2147483647 && u32be_at(r.body, 12) <= 2147483647 && u32be_at(r.body, 0) == 4294967295 && u8_at(r.body, 16) == 0 && u32be_at(r.body, 17) == 1
+    end
+    fetch_body <= (fetch_name * live_listener).pairs() do |f, l|
+      [f.consumed, f.correlation, bytes_slice(f.body, 23, f.length), u32be_at(f.body, 27 + f.length), u64be_at(f.body, 31 + f.length), u32be_at(f.body, 39 + f.length), u32be_at(f.body, 12)] if f.length > 0 && f.length <= 249 && bytes_size(f.body) == 43 + f.length && u32be_at(f.body, 23 + f.length) == 1 && u32be_at(f.body, 39 + f.length) <= 2147483647
+    end
+    fetch_two <= (fetch_name * live_listener).pairs() do |f, l|
+      [f.consumed, f.correlation, f.body, f.length] if f.length > 0 && f.length <= 249 && bytes_size(f.body) == 59 + f.length && u32be_at(f.body, 23 + f.length) == 2 && u32be_at(f.body, 39 + f.length) <= 2147483647 && u32be_at(f.body, 55 + f.length) <= 2147483647 && u32be_at(f.body, 27 + f.length) != u32be_at(f.body, 43 + f.length)
+    end
+    multi_frame <= fetch_two do |f|
+      [f.consumed, f.correlation, 1, bytes_slice(f.body, 23, f.length), u32be_at(f.body, 27 + f.length), u32be_at(f.body, 43 + f.length)]
+    end
+    fetch_body <= fetch_two do |f|
+      [f.consumed, f.correlation, bytes_slice(f.body, 23, f.length), u32be_at(f.body, 27 + f.length), u64be_at(f.body, 31 + f.length), u32be_at(f.body, 39 + f.length), u32be_at(f.body, 12)]
+    end
+    fetch_body <= fetch_two do |f|
+      [f.consumed, f.correlation, bytes_slice(f.body, 23, f.length), u32be_at(f.body, 43 + f.length), u64be_at(f.body, 47 + f.length), u32be_at(f.body, 55 + f.length), u32be_at(f.body, 12)]
+    end
+    fetch_policy <= (fetch_body * fetch_name).pairs(:consumed => :consumed) do |f, h|
+      [f.consumed, u32be_at(h.body, 8), u32be_at(h.body, 4)] if u32be_at(h.body, 4) <= 5000
+    end
+    fetch_policy <= (fetch_body * fetch_name).pairs(:consumed => :consumed) do |f, h|
+      [f.consumed, u32be_at(h.body, 8), 5000] if u32be_at(h.body, 4) > 5000
+    end
+    known_fetch <= (fetch_body * known_partitions).pairs(:partition => :partition) { |f, k| [f.consumed, f.correlation, f.name, f.partition, f.offset, f.part_limit, f.request_limit] if f.name == concat_bytes('bloom') }
+    unknown_fetch <= fetch_body.notin(known_fetch, :consumed => :consumed, :partition => :partition)
+    immediate_error <= unknown_fetch { |f| [f.consumed, f.correlation, 1, f.name, f.partition, 3] }
+    eligible_io <= known_fetch { |f| [f.consumed, f.correlation, 1, f.name, f.partition, 0, f.offset, concat_bytes()] }
+    responses <= (request * live_listener).pairs() do |r, l|
+      [r.consumed, r.correlation, concat_bytes(uint32be(0), uint32be(0))] if r.api == 1 && r.version == 4 && bytes_size(r.body) == 21 && u32be_at(r.body, 0) == 4294967295 && u8_at(r.body, 16) == 0 && u32be_at(r.body, 17) == 0
+    end
+  end
+
+  bloom :requested_io do
+    routed_io <= (eligible_io * local_route).pairs(:partition => :partition) do |q, l|
+      [q.consumed, q.correlation, q.api, q.name, q.partition, q.count, q.offset, q.payload, l.peer, l.term]
+    end
+    unrouted <= eligible_io.notin(routed_io, :consumed => :consumed, :partition => :partition)
+    immediate_error <= unrouted { |q| [q.consumed, q.correlation, q.api, q.name, q.partition, 6] }
+    single_routed <= routed_io.notin(multi_frame, :consumed => :consumed)
+    admission <= (single_routed * received).pairs() do |q, s|
+      [s.ticket, s.ticket, s.connection, q.consumed, q.correlation, q.api, q.name, q.partition, q.count, q.offset, q.payload, q.peer, q.term]
+    end
+    multi_open <= (multi_frame * received).pairs() do |q, s|
+      [s.ticket, s.connection, q.consumed, q.correlation, q.api, q.name, q.first, q.second]
+    end
+    # First and second work IDs occupy a disjoint negative range from TCP tickets.
+    multi_offered <= multi_open { |q| [q.ticket, 0 - shift_left(q.ticket, 1), q.first, q.consumed, q.connection] }
+    multi_offered <= multi_open { |q| [q.ticket, 0 - shift_left(q.ticket, 1) - 1, q.second, q.consumed, q.connection] }
+    admission <= (routed_io * multi_offered).pairs(:consumed => :consumed, :partition => :partition) do |q, s|
+      [s.work, s.ticket, s.connection, q.consumed, q.correlation, q.api, q.name, q.partition, q.count, q.offset, q.payload, q.peer, q.term]
+    end
+    pipeline_open <= (admission * produce_pipeline).pairs() { |q, p| [q.parent, q.connection, q.consumed] if q.ticket > 0 && q.api == 0 }
+    pipeline_open <= (multi_open * produce_pipeline).pairs() { |q, p| [q.ticket, q.connection, q.consumed] if q.api == 0 }
+    serial_admission <= admission.notin(pipeline_open, :parent => :ticket)
+    serial_multi <= multi_open.notin(pipeline_open, :ticket => :ticket)
+    await_reply <~ serial_admission { |q| [q.consumed, 2200] if q.ticket > 0 && q.api == 0 }
+    await_reply <~ serial_multi { |q| [q.consumed, 2200] if q.api == 0 }
+    fetch_open <= admission { |q| [q.parent, q.connection, q.consumed] if q.ticket > 0 && q.api == 1 }
+    fetch_open <= multi_open { |q| [q.ticket, q.connection, q.consumed] if q.api == 1 }
+    await_reply <~ (fetch_open * fetch_policy).pairs(:consumed => :consumed) { |q, p| [q.consumed, p.max_wait + 2200] }
+    fetch_control <+ (fetch_open * fetch_policy).pairs(:consumed => :consumed) do |q, p|
+      [q.ticket, q.connection, p.min_bytes, monotonic_ms + p.max_wait, 0, monotonic_ms]
+    end
+    pending_io <+ admission { |q| [q.ticket, q.parent, q.connection, q.correlation, q.api, q.partition, q.peer, q.term, monotonic_ms + 1500] }
+
+    pending_live <= pending_io.notin(disconnected, :parent => :ticket, :connection => :connection)
+    retired <= (pending_io * disconnected).pairs(:parent => :ticket, :connection => :connection) { |p, d| [p.ticket, p.parent, p.connection, p.correlation, p.api, p.partition, p.peer, p.term, p.deadline] }
+    result <= (pending_live * batch_ack).pairs(:ticket => :request) do |p, a|
+      [p.ticket, p.connection, p.correlation, p.api, p.partition, 0, a.end_offset, a.base, concat_bytes()] if p.api == 0 && a.ok == 1 && a.entry_term >= p.term
+    end
+    result <= (pending_live * batch_ack).pairs(:ticket => :request) do |p, a|
+      [p.ticket, p.connection, p.correlation, p.api, p.partition, 6, -1, -1, concat_bytes()] if p.api == 0 && a.ok == 0
+    end
+    result <= (pending_live * fetch_done).pairs(:ticket => :work) do |p, r|
+      [p.ticket, p.connection, p.correlation, 1, p.partition, r.error, r.high, 0, r.payload] if p.api == 1
+    end
+    expired <= (pending_live * discovery).pairs() { |p, t| [p.ticket, p.parent, p.connection, p.correlation, p.api, p.partition, p.peer, p.term, p.deadline] if monotonic_ms >= p.deadline }
+    timeouts <= expired.notin(result, :ticket => :ticket)
+    retired <= (pending_live * fetch_terminal).pairs(:parent => :ticket, :connection => :connection) { |p, f| [p.ticket, p.parent, p.connection, p.correlation, p.api, p.partition, p.peer, p.term, p.deadline] }
+    retired <= timeouts
+    retired <= (pending_live * result).pairs(:ticket => :ticket) { |p, r| [p.ticket, p.parent, p.connection, p.correlation, p.api, p.partition, p.peer, p.term, p.deadline] }
+    pending_io <- retired
+  end
+
+  bloom :fetch_batches do
+    # Record bytes are capped below the stream output capacity to leave room
+    # for the Kafka response envelope. The client's lower limit still applies.
+    fetch_byte_cap <= standard_validation { |s| [128000] }
+    fetch_byte_cap <= (listener_port * extended_batch_tier).pairs(:port => :port) { |p, e| [262144] }
+    fetch_plan_input <= (admission * known_fetch * fetch_byte_cap).pairs(admission.consumed => known_fetch.consumed, admission.partition => known_fetch.partition) do |q, f, b|
+      [q.ticket, q.parent, q.connection, q.correlation, q.partition, q.term, q.peer, f.offset, f.part_limit, f.request_limit] if q.api == 1 && f.request_limit <= b.limit
+    end
+    fetch_plan_input <= (admission * known_fetch * fetch_byte_cap).pairs(admission.consumed => known_fetch.consumed, admission.partition => known_fetch.partition) do |q, f, b|
+      [q.ticket, q.parent, q.connection, q.correlation, q.partition, q.term, q.peer, f.offset, f.part_limit, b.limit] if q.api == 1 && f.request_limit > b.limit
+    end
+    fetch_plan <+ fetch_plan_input
+    fetch_wait <+ fetch_plan_input { |q| [q.work, q.parent, q.peer, q.offset, q.part_limit, q.request_limit] }
+    fetch_wait <+ (fetch_plan * fetch_retry).pairs(:parent => :ticket) { |q, c| [q.work, q.parent, q.peer, q.offset, q.part_limit, q.request_limit] }
+    pending_io <+ (fetch_plan * fetch_retry).pairs(:parent => :ticket) do |q, c|
+      [q.work, q.parent, q.connection, q.correlation, 1, q.partition, q.peer, q.term, monotonic_ms + 1500]
+    end
+    fetch_window <= (fetch_wait * pending_live).pairs(:work => :ticket) do |q, p|
+      [q.work, q.parent, q.peer, q.offset, q.part_limit, q.request_limit, 1] if (q.work > 0 || q.work % 2 == 0) && monotonic_ms < p.deadline
+    end
+    # The second partition sees what the first actually returned, including
+    # its oversized batch. A zero-size first result leaves the exception open.
+    fetch_window <= (fetch_wait * pending_live * multi_first).pairs(fetch_wait.work => pending_live.ticket, fetch_wait.parent => multi_first.ticket) do |q, p, f|
+      [q.work, q.parent, q.peer, q.offset, q.part_limit, q.request_limit - f.bytes_used, 1] if q.work < 0 && q.work % 2 != 0 && f.bytes_used == 0 && monotonic_ms < p.deadline
+    end
+    fetch_window <= (fetch_wait * pending_live * multi_first).pairs(fetch_wait.work => pending_live.ticket, fetch_wait.parent => multi_first.ticket) do |q, p, f|
+      [q.work, q.parent, q.peer, q.offset, q.part_limit, q.request_limit - f.bytes_used, 0] if q.work < 0 && q.work % 2 != 0 && f.bytes_used > 0 && monotonic_ms < p.deadline
+    end
+    # Generation and offset echoes distinguish late replies from the
+    # current sampling round and current cursor position.
+    fetch_seed <= (fetch_window * fetch_active).pairs(:parent => :ticket) do |q, c|
+      [q.work, q.peer, q.offset, -1, q.remaining, q.allow_first, concat_bytes(), c.round] if q.remaining <= q.part_limit
+    end
+    fetch_seed <= (fetch_window * fetch_active).pairs(:parent => :ticket) do |q, c|
+      [q.work, q.peer, q.offset, -1, q.part_limit, q.allow_first, concat_bytes(), c.round] if q.part_limit < q.remaining
+    end
+    fetch_wait <- (fetch_wait * fetch_seed).pairs(:work => :work) { |q, s| [q.work, q.parent, q.peer, q.offset, q.part_limit, q.request_limit] }
+    fetch_wait <- (fetch_wait * retired).pairs(:work => :ticket) { |q, r| [q.work, q.parent, q.peer, q.offset, q.part_limit, q.request_limit] }
+    fetch_start <= fetch_seed.notin(retired, :work => :ticket)
+    fetch_cursor <+ fetch_start { |q| [q.work, q.peer, q.offset, q.high, q.budget, q.allow_first, retain_bytes(q.payload), q.generation] }
+    read_partition <~ fetch_start { |q| [q.peer, ip_port, q.work, q.generation, q.offset] }
+
+    fetch_live <= (fetch_cursor * pending_live).pairs(:work => :ticket) do |q, p|
+      [q.work, q.peer, q.offset, q.high, q.budget, q.allow_first, q.payload, q.generation, p.term] if monotonic_ms < p.deadline
+    end
+    # The offset echo rejects delayed replies from earlier cursor positions.
+    fetch_observed <= (fetch_live * partition_data).pairs(:work => :request, :generation => :generation, :peer => :peer, :offset => :offset) do |q, a|
+      [q.work, q.peer, a.high, q.budget, q.allow_first, q.payload, a.base, a.end_offset, a.payload, q.generation] if a.error == 0 && a.term >= q.term && q.high < 0
+    end
+    fetch_observed <= (fetch_live * partition_data).pairs(:work => :request, :generation => :generation, :peer => :peer, :offset => :offset) do |q, a|
+      [q.work, q.peer, q.high, q.budget, q.allow_first, q.payload, a.base, a.end_offset, a.payload, q.generation] if a.error == 0 && a.term >= q.term && q.high >= 0 && a.end_offset <= q.high
+    end
+    fetch_done <= (fetch_live * partition_data).pairs(:work => :request, :generation => :generation, :peer => :peer, :offset => :offset) do |q, a|
+      [q.work, a.error, a.high, concat_bytes()] if a.term >= q.term && a.error != 0
+    end
+    # The batch base offset is outside its CRC. Keep each batch intact.
+    fetch_accept <= fetch_observed do |a|
+      [a.work, a.peer, a.end_offset, a.high, a.budget, 0, concat_bytes(a.prior, uint64be(a.base), bytes_slice(a.batch, 8, bytes_size(a.batch) - 8)), a.generation] if bytes_size(a.batch) >= 61 && (a.allow_first == 1 || bytes_size(a.prior) + bytes_size(a.batch) <= a.budget)
+    end
+    fetch_progress <= fetch_accept { |a| [a.work, a.peer, a.offset, a.high, a.budget, a.allow_first, a.payload, a.generation] if a.offset < a.high && bytes_size(a.payload) < a.budget }
+    fetch_done <= fetch_accept { |a| [a.work, 0, a.high, a.payload] if a.offset == a.high || bytes_size(a.payload) >= a.budget }
+    fetch_done <= fetch_observed do |a|
+      [a.work, 0, a.high, a.prior] if bytes_size(a.batch) == 0 || (a.allow_first == 0 && bytes_size(a.prior) + bytes_size(a.batch) > a.budget)
+    end
+    fetch_advance <= fetch_progress.notin(retired, :work => :ticket)
+    fetch_cursor <+- fetch_advance { |a| [a.work, a.peer, a.offset, a.high, a.budget, a.allow_first, retain_bytes(a.payload), a.generation] }
+    read_partition <~ fetch_advance { |a| [a.peer, ip_port, a.work, a.generation, a.offset] }
+    fetch_cursor <- (fetch_cursor * retired).pairs(:work => :ticket) { |q, r| [q.work, q.peer, q.offset, q.high, q.budget, q.allow_first, q.payload, q.generation] }
+  end
+
+  bloom :data_responses do
+    single_error <= immediate_error.notin(multi_frame, :consumed => :consumed)
+    responses <= single_error do |e|
+      [e.consumed, e.correlation, concat_bytes(uint32be(1), uint16be(bytes_size(e.name)), e.name, uint32be(1), uint32be(e.partition), uint16be(e.error), uint64be(-1), uint64be(-1), uint32be(0))] if e.api == 0
+    end
+    responses <= single_error do |e|
+      [e.consumed, e.correlation, concat_bytes(uint32be(0), uint32be(1), uint16be(bytes_size(e.name)), e.name, uint32be(1), uint32be(e.partition), uint16be(e.error), uint64be(-1), uint64be(-1), uint32be(-1), uint32be(0))] if e.api == 1
+    end
+    async_body <= result do |r|
+      [r.ticket, r.connection, r.correlation, concat_bytes(uint32be(1), uint16be(5), 'bloom', uint32be(1), uint32be(r.partition), uint16be(r.error), uint64be(r.base), uint64be(-1), uint32be(0))] if r.api == 0 && r.ticket > 0
+    end
+    async_body <= timeouts do |r|
+      [r.ticket, r.connection, r.correlation, concat_bytes(uint32be(1), uint16be(5), 'bloom', uint32be(1), uint32be(r.partition), uint16be(7), uint64be(-1), uint64be(-1), uint32be(0))] if r.api == 0 && r.ticket > 0
+    end
+    fetched <= result { |r| [r.ticket, r.connection, r.correlation, r.api, r.partition, r.error, r.high, r.base, r.payload] if r.api == 1 }
+    fetched <= timeouts { |r| [r.ticket, r.connection, r.correlation, 1, r.partition, 7, -1, -1, concat_bytes()] if r.api == 1 }
+    fetch_candidate <= fetched do |r|
+      [r.ticket, r.connection, r.correlation, concat_bytes(uint32be(0), uint32be(1), uint16be(5), 'bloom', uint32be(1), uint32be(r.partition), uint16be(r.error), uint64be(r.high), uint64be(r.high), uint32be(-1), uint32be(bytes_size(r.payload)), r.payload), bytes_size(r.payload), r.error] if r.ticket > 0
+    end
+    async_payload <= async_body { |r| [r.ticket, r.connection, r.correlation, concat_bytes(uint32be(r.correlation), r.body)] }
+    serial_payload <= async_payload.notin(pipeline_request, :ticket => :ticket)
+    reply_later <~ serial_payload do |r|
+      [r.connection, r.ticket, concat_bytes(uint32be(bytes_size(r.body)), r.body), 0]
+    end
+  end
+  bloom :multi_completion do
+    multi_request <+ multi_open { |q| [q.ticket, q.connection, q.correlation, q.api, retain_bytes(q.name)] }
+    multi_result <+ (immediate_error * multi_offered).pairs(:consumed => :consumed, :partition => :partition) do |e, w|
+      [w.work, w.ticket, retain_bytes(concat_bytes(uint32be(e.partition), uint16be(e.error), uint64be(-1), uint64be(-1))), 0, e.error] if e.api == 0
+    end
+    multi_result <+ (immediate_error * multi_offered).pairs(:consumed => :consumed, :partition => :partition) do |e, w|
+      [w.work, w.ticket, retain_bytes(concat_bytes(uint32be(e.partition), uint16be(e.error), uint64be(-1), uint64be(-1), uint32be(-1), uint32be(0))), 0, e.error] if e.api == 1
+    end
+    partition_reply <= result do |r|
+      [r.ticket, concat_bytes(uint32be(r.partition), uint16be(r.error), uint64be(r.base), uint64be(-1)), 0, r.error] if r.api == 0 && r.ticket < 0
+    end
+    partition_reply <= timeouts do |r|
+      [r.ticket, concat_bytes(uint32be(r.partition), uint16be(7), uint64be(-1), uint64be(-1)), 0, 7] if r.api == 0 && r.ticket < 0
+    end
+    partition_reply <= fetched do |r|
+      [r.ticket, concat_bytes(uint32be(r.partition), uint16be(r.error), uint64be(r.high), uint64be(r.high), uint32be(-1), uint32be(bytes_size(r.payload)), r.payload), bytes_size(r.payload), r.error] if r.ticket < 0
+    end
+    pending_save <= pending_live.notin(fetch_terminal, :parent => :ticket)
+    multi_result <+ (partition_reply * pending_save).pairs(:work => :ticket) { |r, p| [r.work, p.parent, retain_bytes(r.encoded), r.bytes_used, r.error] }
+
+    multi_first <= multi_result { |r| [r.work, r.ticket, r.encoded, r.bytes_used, r.error] if r.work % 2 == 0 }
+    multi_second <= multi_result { |r| [r.work, r.ticket, r.encoded, r.bytes_used, r.error] if r.work % 2 != 0 }
+    multi_response <= (multi_request * multi_first * multi_second).pairs(multi_request.ticket => multi_first.ticket, multi_first.ticket => multi_second.ticket) do |q, a, b|
+      [q.ticket, q.connection, q.correlation, q.api, q.name, concat_bytes(a.encoded, b.encoded), a.bytes_used + b.bytes_used, a.error + b.error]
+    end
+    async_body <= multi_response do |r|
+      [r.ticket, r.connection, r.correlation, concat_bytes(uint32be(1), uint16be(bytes_size(r.name)), r.name, uint32be(2), r.partitions, uint32be(0))] if r.api == 0
+    end
+    fetch_candidate <= multi_response do |r|
+      [r.ticket, r.connection, r.correlation, concat_bytes(uint32be(0), uint32be(1), uint16be(bytes_size(r.name)), r.name, uint32be(2), r.partitions), r.bytes_used, r.error] if r.api == 1
+    end
+    multi_retired <= (multi_request * async_body).pairs(:ticket => :ticket) { |q, r| [q.ticket, q.connection, q.correlation, q.api, q.name] if q.api == 0 }
+    multi_result_retired <= (multi_result * fetch_candidate).pairs(:ticket => :ticket) { |r, f| [r.work, r.ticket, r.encoded, r.bytes_used, r.error] }
+    multi_retired <= (multi_request * fetch_terminal).pairs(:ticket => :ticket, :connection => :connection) { |q, r| [q.ticket, q.connection, q.correlation, q.api, q.name] }
+    multi_retired <= (multi_request * disconnected).pairs(:ticket => :ticket, :connection => :connection) { |q, d| [q.ticket, q.connection, q.correlation, q.api, q.name] }
+    multi_result_retired <= (multi_result * multi_retired).pairs(:ticket => :ticket) { |r, q| [r.work, r.ticket, r.encoded, r.bytes_used, r.error] }
+    multi_request <- multi_retired
+    multi_result <- multi_result_retired
+  end
+
+  bloom :produce_continuations do
+    # The opt-in producer profile supplies the existing three-replica ACK path.
+    produce_pipeline <= (produce_pipeline_enabled * producer_scope_live * cache_profile).pairs() { |p, i, c| [p.slot] }
+    continue_produce <~ pipeline_open { |p| [p.consumed, 4200] }
+    pipeline_request <+ pipeline_open { |p| [p.ticket, p.connection] }
+    pipeline_active <= pipeline_request.notin(disconnected, :ticket => :ticket, :connection => :connection)
+    pipeline_head <= pipeline_active.argmin([:connection], :ticket)
+    pipeline_body <+ (async_payload * pipeline_active).pairs(:ticket => :ticket) { |r, p| [r.ticket, r.connection, r.correlation, retain_bytes(r.body)] }
+    pipeline_payload <= (pipeline_body * pipeline_head).pairs(:ticket => :ticket) { |r, p| [r.ticket, r.connection, r.correlation, r.body] }
+    reply_later <~ pipeline_payload { |r| [r.connection, r.ticket, concat_bytes(uint32be(bytes_size(r.body)), r.body), 0] }
+    pipeline_sent <= pipeline_payload { |p| [p.ticket, p.connection] }
+    pipeline_closed <= pipeline_sent
+    pipeline_closed <= (pipeline_request * disconnected).pairs(:ticket => :ticket, :connection => :connection) { |p, d| [p.ticket, p.connection] }
+    pipeline_request <- pipeline_closed
+    pipeline_body <- (pipeline_body * pipeline_closed).pairs(:ticket => :ticket) { |r, p| [r.ticket, r.connection, r.correlation, r.body] }
+  
+    # Parent order is the original stream order. A same-term local
+    # reservation can release dispatch order while the final ACK waits.
+    gateway_window <= (gateway_window_enabled * produce_pipeline).pairs() { |w, p| [w.slot] }
+    matched_reservation <= (sequence_reserved * pending_live * gateway_window).pairs(sequence_reserved.request => pending_live.ticket, sequence_reserved.peer => pending_live.peer, sequence_reserved.term => pending_live.term) { |a, p, w| [p.ticket, a.peer, a.term, a.idx] if p.api == 0 && a.idx > 0 }
+    append_reservation <+ matched_reservation.notin(retired, :ticket => :ticket)
+    append_reservation <- (append_reservation * retired).pairs(:ticket => :ticket) { |a, p| [a.ticket, a.peer, a.term, a.idx] }
+    current_reservation <= (append_reservation * pending_live * local_route).pairs(append_reservation.ticket => pending_live.ticket, pending_live.partition => local_route.partition, append_reservation.peer => local_route.peer, append_reservation.term => local_route.term) { |a, p, r| [a.ticket, a.peer, a.term, a.idx] }
+    reserved_order <= (partition_order * current_reservation).pairs(:ticket => :ticket) { |p, a| [p.connection, p.partition, p.parent, p.ticket] }
+    unreserved_order <= partition_order.notin(reserved_order, :ticket => :ticket)
+    window_head <= unreserved_order.argmin([:connection, :partition], :parent)
+    reservation_predecessor <= (reserved_order * reserved_order).pairs(:connection => :connection, :partition => :partition) { |a, b| [b.connection, b.partition, b.parent, b.ticket] if a.parent < b.parent }
+    reservation_pair <= (reservation_predecessor * reserved_order).pairs(:connection => :connection, :partition => :partition) { |a, b| [b.connection, b.partition, b.parent, b.ticket] if a.parent < b.parent }
+    window_full <= reservation_pair { |a| [a.connection, a.partition] }
+    window_eligible <= window_head.notin(window_full, :connection => :connection, :partition => :partition)
+    window_candidate <= (pipeline_append * window_eligible * pending_live).pairs(pipeline_append.ticket => window_eligible.ticket, pipeline_append.ticket => pending_live.ticket) { |a, w, p| [a.ticket, a.peer, a.count, a.payload, a.kind] if a.kind == 1 }
+    partition_order <= (pending_live * pipeline_active).pairs(:parent => :ticket) { |p, q| [p.connection, p.partition, p.parent, p.ticket] }
+    partition_head <= partition_order.argmin([:connection, :partition], :parent)
+    serial_append <= (append_ready * pending_live).pairs(:ticket => :ticket) { |a, p| [a.ticket, a.peer, a.count, a.payload, a.kind] }
+    append_dispatch <= serial_append.notin(partition_order, :ticket => :ticket)
+    live_append <= append_ready.notin(retired, :ticket => :ticket)
+    pipeline_append <+ (live_append * partition_order).pairs(:ticket => :ticket) { |a, p| [a.ticket, a.peer, a.count, retain_bytes(a.payload), a.kind] }
+    pipeline_dispatch <= (pipeline_append * partition_head).pairs(:ticket => :ticket) { |a, p| [a.ticket, a.peer, a.count, a.payload, a.kind] }
+    pipeline_dispatch <= (window_candidate * pending_live * local_route).pairs(window_candidate.ticket => pending_live.ticket, pending_live.partition => local_route.partition, pending_live.term => local_route.term, window_candidate.peer => local_route.peer) { |a, p, r| [a.ticket, a.peer, a.count, a.payload, a.kind] }
+    # The serving gateway shares the three Raft slots across connections.
+    # Retain the existing per-connection head rule, then select the oldest
+    # ready parent on each partition. A disconnect does not cancel a send.
+    partition_queue <= (partition_queue_enabled * gateway_window).pairs() { |q, w| [q.slot] }
+    partition_offer <= (pipeline_dispatch * pending_live * partition_queue).pairs(pipeline_dispatch.ticket => pending_live.ticket) { |a, p, q| [p.ticket, p.partition, p.parent, p.peer, p.term, p.deadline] if a.kind == 1 }
+    current_offer <= (partition_offer * local_route).pairs(:partition => :partition, :peer => :peer, :term => :term) { |p, r| [p.ticket, p.partition, p.parent, p.peer, p.term, p.deadline] }
+    released_credit <= (partition_credit * sequenced_ack).pairs(:ticket => :request) { |p, a| [p.ticket, p.partition, p.parent, p.peer, p.term, p.deadline] if a.error != 0 || a.term >= p.term }
+    released_credit <= (partition_credit * discovery).pairs() { |p, d| [p.ticket, p.partition, p.parent, p.peer, p.term, p.deadline] if monotonic_ms >= p.deadline }
+    released_credit <= (partition_credit * routing).pairs(:partition => :partition) { |p, r| [p.ticket, p.partition, p.parent, p.peer, p.term, p.deadline] if r.term > p.term }
+    partition_credit <- released_credit
+    current_credit <= partition_credit.notin(released_credit, :ticket => :ticket)
+    credit_second <= (current_credit * current_credit).pairs(:partition => :partition) { |a, b| [b.ticket, b.partition, b.parent, b.peer, b.term, b.deadline] if a.parent < b.parent }
+    credit_third <= (credit_second * current_credit).pairs(:partition => :partition) { |a, b| [b.ticket, b.partition, b.parent, b.peer, b.term, b.deadline] if a.parent < b.parent }
+    credit_full <= credit_third { |p| [p.partition] }
+    free_offer <= current_offer.notin(credit_full, :partition => :partition)
+    live_offer <= free_offer.notin(retired, :ticket => :ticket)
+    fair_offer <= live_offer.argmin([:partition], :parent)
+    partition_credit <+ fair_offer
+    queued_dispatch <= (pipeline_dispatch * fair_offer).pairs(:ticket => :ticket) { |a, p| [a.ticket, a.peer, a.count, a.payload, a.kind] }
+    ordinary_dispatch <= pipeline_dispatch.notin(partition_offer, :ticket => :ticket)
+    append_dispatch <= ordinary_dispatch.notin(retired, :ticket => :ticket)
+    append_dispatch <= queued_dispatch
+    guarded_wait <= (pipeline_append * pending_live * partition_queue).pairs(pipeline_append.ticket => pending_live.ticket) { |a, p, q| [p.ticket, p.parent, p.connection, p.correlation, p.api, p.partition, p.peer, p.term, p.deadline] if a.kind == 1 }
+    result <= (guarded_wait * routing).pairs(:partition => :partition) { |p, r| [p.ticket, p.connection, p.correlation, 0, p.partition, 6, -1, -1, concat_bytes()] if r.term > p.term }
+    pipeline_append <- append_dispatch
+    pipeline_append <- (pipeline_append * retired).pairs(:ticket => :ticket) { |a, p| [a.ticket, a.peer, a.count, a.payload, a.kind] }
+    authorized_append <~ append_dispatch { |a| [a.peer, ip_port, a.ticket, a.payload] if a.kind == 1 }
+    batch_append <~ (append_dispatch * synced_listener).pairs() { |a, m| [a.peer, ip_port, a.ticket, a.count, a.payload] if a.kind == 0 }
+    batch_append_cached <~ (append_dispatch * cache_profile).pairs() { |a, m| [a.peer, ip_port, a.ticket, a.count, a.payload] if a.kind == 0 }
+  end
+  
+  bloom :fetch_long_poll do
+    fetch_active <= fetch_control.notin(disconnected, :ticket => :ticket, :connection => :connection)
+    fetch_ready <= (fetch_candidate * fetch_active).pairs(:ticket => :ticket) do |f, c|
+      [f.ticket, f.connection, f.correlation, f.body] if f.error != 0 || f.bytes_used >= c.min_bytes || c.sample_at >= c.deadline || monotonic_ms >= c.deadline + 100
+    end
+    fetch_snapshot <+- (fetch_candidate * fetch_active).pairs(:ticket => :ticket) do |f, c|
+      [f.ticket, f.connection, f.correlation, retain_bytes(concat_bytes(uint32be(bytes_size(f.body) + 4), uint32be(f.correlation), f.body)), c.round] if f.error == 0 && f.bytes_used < c.min_bytes && c.sample_at < c.deadline && monotonic_ms < c.deadline + 100
+    end
+    fetch_stale <= fetch_snapshot.notin(fetch_candidate, :ticket => :ticket)
+    fetch_fallback <= (fetch_stale * fetch_active).pairs(:ticket => :ticket) do |f, c|
+      [f.ticket, f.connection, f.correlation, f.body] if monotonic_ms >= c.deadline + 100
+    end
+    # Resample from the original offsets on the existing discovery tick.
+    # A sample started at expiry sees data committed near the deadline.
+    # If it runs slowly, keep the previous complete selection as a fallback.
+    fetch_retry <= (fetch_snapshot * fetch_active * discovery).pairs(fetch_snapshot.ticket => fetch_active.ticket) do |f, c, t|
+      [c.ticket, c.connection, c.min_bytes, c.deadline, c.round + 1, monotonic_ms] if f.round == c.round && c.sample_at < c.deadline && monotonic_ms < c.deadline + 100
+    end
+    fetch_control <+- fetch_retry
+    async_body <= fetch_ready
+    reply_later <~ fetch_fallback { |f| [f.connection, f.ticket, f.body, 0] }
+    fetch_terminal <= fetch_ready { |f| [f.ticket, f.connection] }
+    fetch_terminal <= fetch_fallback { |f| [f.ticket, f.connection] }
+
+    fetch_closed <= (fetch_control * fetch_terminal).pairs(:ticket => :ticket, :connection => :connection) { |c, f| [c.ticket, c.connection, c.min_bytes, c.deadline, c.round, c.sample_at] }
+    fetch_closed <= (fetch_control * disconnected).pairs(:ticket => :ticket, :connection => :connection) { |c, d| [c.ticket, c.connection, c.min_bytes, c.deadline, c.round, c.sample_at] }
+    fetch_control <- fetch_closed
+    fetch_snapshot <- (fetch_snapshot * fetch_closed).pairs(:ticket => :ticket) { |s, c| [s.ticket, s.connection, s.correlation, s.body, s.round] }
+    fetch_plan <- (fetch_plan * fetch_closed).pairs(:parent => :ticket) { |q, c| [q.work, q.parent, q.connection, q.correlation, q.partition, q.term, q.peer, q.offset, q.part_limit, q.request_limit] }
+  end
+
+end

@@ -1,0 +1,6 @@
+state do
+  table :edge, [:from, :to]
+end
+bootstrap do
+  edge <= [[1]]
+end

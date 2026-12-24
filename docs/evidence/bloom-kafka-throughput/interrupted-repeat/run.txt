@@ -1,0 +1,11 @@
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/throughput/rf3-rerun/bloom-raft
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/throughput/rf3-rerun/bloom-kafka
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/throughput/rf3-rerun/bloom-net
+mode=bloom warmup_records=159 warmup_seconds=4.038 measurement_records=1368 measurement_seconds=35.030
+records_per_s=39.052 MiB_per_s=0.0381 p50_ms=74.743 p99_ms=133.221 server_cpu_s=9.920 client_cpu_s=1.049
+batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 offsets=[159,1527)
+warmup_sync_counters=[6, 0, 3, 0, 0, 0]
+measurement_sync_counters=[9, 0, 9, 0, 0, 0]
+sync_counter_order=fsync,F_FULLFSYNC,dir_fsync,dir_F_FULLFSYNC,matched_fsync,matched_F_FULLFSYNC
+sampled_fetch_exact_offsets=[0,3)
+sampled_fetch_exact_offsets=[1524,1527)

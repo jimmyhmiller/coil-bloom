@@ -1,0 +1,141 @@
+(module bloom.bud-bytes)
+(import "bloom.bud-runtime" :as rt)
+(import "bloom.bud-codec" :as codec)
+(import "bloom.bud-value" :as val)
+(import "coil.primitive" :as primitive)
+(import "coil.slice" :use [subslice])
+
+(defn reserve! [(state (mut rt/State)) (count i64)] (-> (slice u8))
+  (let [start (.byte_at state)
+        end (+ start count)]
+    (assert (and (>= count 0) (<= end (len (.byte_arena state)))))
+    (set! (.byte_at state) end)
+    (slice::new (if (= count 0)
+                    (primitive/cast (ptr u8) 0)
+                    (primitive/index (data (.byte_arena state)) start))
+                count)))
+
+(defn size [(value val/Value)] (-> val/Value)
+  (assert (or (val/bytes-kind? (.kind value)) (= (.kind value) val/TEXT)))
+  (val/integer (.size value)))
+
+(defn fits? [(at i64) (width i64) (length i64)] (-> bool)
+  (and (>= at 0) (>= width 0) (<= at length) (<= width (- length at))))
+
+(defn sub [(value val/Value) (offset val/Value) (count val/Value)]
+  (-> val/Value)
+  (let [bytes (val/byte-view value)
+        at (val/int! offset)
+        width (val/int! count)]
+    (val/borrowed-bytes (if (and (> width 0) (fits? at width (len bytes)))
+                            (subslice bytes at (+ at width))
+                            []))))
+
+(defn read-be [(value val/Value) (offset val/Value) (width i64)] (-> val/Value)
+  (let [at (val/int! offset)]
+    (if (fits? at width (.size value))
+        (let [bytes
+                (if (val/cold-bytes? value)
+                    (let [memory
+                            (primitive/cast (ptr u8)
+                                            (primitive/alloc-stack (array u8 8)))
+                          scratch (slice::new memory width)]
+                      (assert (<= width 8))
+                      (val/copy-cold-range! value at scratch)
+                      scratch)
+                    (subslice (val/byte-view value) at (+ at width)))
+              (mut bits) 0]
+          (for byte bytes (set! bits (+ (<< bits 8) (primitive/cast i64 byte))))
+          (val/integer bits))
+        (val/integer -1))))
+
+(defn write-be! [(state (mut rt/State)) (value val/Value) (width i64)]
+  (-> val/Value)
+  (let [(mut out) (reserve! (mut state) width)
+        bits (val/int! value)]
+    (for i (range 0 width)
+      (set! (mut out) i (primitive/cast u8 (>> bits (* 8 (- (- width i) 1))))))
+    (val/borrowed-bytes out)))
+
+(defn concat! [(state (mut rt/State)) (values (slice val/Value))] (-> val/Value)
+  (let [(mut count) 0
+        (mut at) 0]
+    (for part values (set! count (+ count (val/int! (size part)))))
+    (let [(mut out) (reserve! (mut state) count)]
+      (for part values
+        (if (val/bytes-kind? (.kind part))
+            (for byte (val/byte-view part)
+              (set! (mut out) at byte)
+              (set! at (+ at 1)))
+            (for i (range 0 (.size part))
+              (set! (mut out) at (get (.bytes part) i))
+              (set! at (+ at 1)))))
+      (val/borrowed-bytes out))))
+
+;; Fixed-width fields preserve tuple identity, including negative integers.
+;; Use owned bytes so key construction needs no I/O scratch arena.
+(defn integer-key! [(state (mut rt/State)) (fields (slice val/Value))]
+  (-> val/Value)
+  (assert (and (>= (len fields) 1) (<= (len fields) 4)))
+  (let [storage (primitive/cast (ptr u8) (primitive/alloc-stack (array u8 32)))
+        (mut bytes) (slice::new storage (* 8 (len fields)))]
+    (for i (range 0 (len fields))
+      (let [bits (val/int! (get fields i))]
+        (for j (range 0 8)
+          (set! (mut bytes)
+                (+ (* i 8) j)
+                (primitive/cast u8 (>> bits (* 8 (- 7 j))))))))
+    (rt/own-bytes! (mut state) (val/borrowed-bytes bytes))))
+
+(defn crc32c [(value val/Value)] (-> val/Value)
+  (val/integer (codec/crc32c (val/byte-view value))))
+
+(defstruct Varuint [(next i64) (word i64)])
+
+;; Decode a canonical unsigned LEB128 word within an explicit input range.
+;; The caller interprets the encoded word (including signed/zigzag policy).
+(defn varuint [(value val/Value)
+               (offset val/Value)
+               (limit val/Value)
+               (bits i64)] (-> Varuint)
+  (block
+    :decode
+      (let [bytes (val/byte-view value)
+            start (val/int! offset)
+            stop (val/int! limit)
+            failure (Varuint :next -1 :word -1)]
+        (unless (and (>= start 0)
+                     (< start stop)
+                     (<= stop (len bytes))
+                     (> bits 0)
+                     (<= bits 64))
+          (return-from :decode failure))
+        (let [(mut word) 0
+              (mut shift) 0
+              (mut at) start]
+          (while (and (< at stop) (< shift bits))
+            (let [b (primitive/cast i64 (get bytes at))
+                  part (% b 128)
+                  room (- bits shift)]
+              (when (and (< room 7) (>= part (<< 1 room)))
+                (return-from :decode failure))
+              (set! word (| word (<< part shift)))
+              (when (< b 128)
+                (return-from
+                  :decode
+                    (if (and (> shift 0) (= part 0))
+                        failure
+                        (Varuint :next (+ at 1) :word word))))
+              (set! at (+ at 1))
+              (set! shift (+ shift 7)))))
+        failure)))
+
+(defn varuint32 [(value val/Value) (offset val/Value) (limit val/Value)]
+  (-> val/Value)
+  (val/integer (.word (varuint value offset limit 32))))
+
+(defn varuint-end [(value val/Value)
+                   (offset val/Value)
+                   (limit val/Value)
+                   (bits val/Value)] (-> val/Value)
+  (val/integer (.next (varuint value offset limit (val/int! bits)))))

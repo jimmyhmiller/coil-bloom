@@ -1,0 +1,18 @@
+# Local-channel portion of Bud's tc_channel.rb TickleCount.
+class TickleCount
+  include Bud
+
+  state do
+    loopback :loop_chan, [:cnt]
+    scratch :loopback_done, [:nums]
+  end
+
+  bootstrap do
+    loop_chan <~ [[0]]
+  end
+
+  bloom :count_to_5 do
+    loop_chan <~ loop_chan { |l| [l.cnt + 1] if l.cnt < 6 }
+    loopback_done <= loop_chan { |l| [l.cnt] if l.cnt == 5 }
+  end
+end

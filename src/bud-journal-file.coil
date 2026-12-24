@@ -1,0 +1,383 @@
+(module bloom.bud-journal-file)
+(import "bloom.bud-codec" :as codec)
+(import "bloom.bud-file" :as file)
+(import "coil.alloc" :use [malloc-allocator])
+(import "coil.str" :as str)
+(import "coil.cc" :as cc)
+(import "coil.fs" :as fs)
+(import "coil.io" :as io)
+(import "coil.os" :as os)
+(import "coil.primitive" :as primitive)
+(import "coil.slice" :use [subslice])
+
+(const FRAME_LIMIT 327680)
+
+(const FILE_LIMIT (* 512 1024))
+
+(const CACHE_PHASE 3)
+
+(const SYNC_PHASE 2)
+
+(extern lseek :cc (cc/C) [i32 i64 i32] (-> i64))
+
+(defn open-mode! [(handle file/Handle) (segment i64) (create bool) (access i64)]
+  (-> i32)
+  (let [flags
+          (primitive/cast i32
+                          (| access
+                             fs/O_NOFOLLOW
+                             fs/O_CLOEXEC
+                             (if create (| fs/O_CREAT fs/O_EXCL) 0)))]
+    (if (= segment 0)
+        (fs/openat (.dir handle) c"bloom.wal" flags 384)
+        (let [(mut name) (str/StrBuf::new (malloc-allocator))]
+          (defer (free! (mut name)))
+          (str/format! (mut name) "bloom.wal.{}" segment)
+          (push! (mut name) 0)
+          (fs/openat (.dir handle)
+                     (primitive/cast (ptr i8) (data (str name)))
+                     flags
+                     384)))))
+
+(defn open! [(handle file/Handle) (segment i64) (create bool)] (-> i32)
+  (open-mode! handle segment create fs/O_RDWR))
+
+(defn open-read! [(handle file/Handle) (segment i64)] (-> i32)
+  (open-mode! handle segment false fs/O_RDONLY))
+
+(extern fdopendir :cc (cc/C) [i32] (-> (ptr i8)))
+
+;; Canonical numeric filenames make max+count sufficient to check that
+;; there are no missing middle files. Enumerating names also keeps an
+;; incomplete final frame distinguishable from a missing middle segment.
+(defn last-segment [(handle file/Handle)] (-> i64)
+  (block
+    :list
+      (let [fd
+              (fs/openat (.dir handle)
+                         c"."
+                         (primitive/cast i32
+                                         (| fs/O_RDONLY
+                                            fs/O_DIRECTORY
+                                            fs/O_CLOEXEC))
+                         0)]
+        (when (< fd 0) (return-from :list -1))
+        (let [raw (fdopendir fd)]
+          (when (= (primitive/cast i64 raw) 0)
+            (os/close fd)
+            (return-from :list -1))
+          (let [(mut listing) (fs/Directory :handle raw)
+                (mut highest) -1
+                (mut count) 0]
+            (defer (fs/Directory::close! (mut listing)))
+            (loop (match (fs/Directory::next! (mut listing))
+                    (Err [_] (return-from :list -1))
+                    (Ok [(None [])] (break))
+                    (Ok [(Some [entry])]
+                        (let [name (.name entry)]
+                          (cond
+                            (= name "bloom.wal")
+                            (do
+                              (set! count (+ count 1))
+                              (when (< highest 0) (set! highest 0)))
+                            (and (>= (len name) 10)
+                                 (= (subslice name 0 10) "bloom.wal."))
+                            (let [suffix (subslice name 10 (len name))]
+                              (when (or (empty? suffix) (= (get suffix 0) 48))
+                                (return-from :list -1))
+                              (for c suffix
+                                (unless (and (>= c 48) (<= c 57))
+                                  (return-from :list -1)))
+                              (let [n
+                                      (match (str/parse-int suffix)
+                                        (Some [i] i)
+                                        (None [] -1))]
+                                (unless (and (> n 0) (< n 9223372036854775807))
+                                  (return-from :list -1))
+                                (when (> n highest) (set! highest n))
+                                (set! count (+ count 1))))
+                            :else 0)))))
+            (if (and (>= highest 0) (= count (+ highest 1))) highest -1))))))
+
+(defn initialize! [(handle file/Handle)] (-> bool)
+  (let [first (open! handle 0 true)
+        fd (if (and (< first 0) (= (os/errno) 17)) (open! handle 0 false) first)]
+    (if (< fd 0)
+        false
+        (do
+          (defer (os/close fd))
+          (and (= (lseek fd 0 2) 0)
+               (= (file/fsync fd) 0)
+               (= (file/fsync (.dir handle)) 0))))))
+
+(defn read! [(fd i32) (buffer (slice u8))] (-> i64)
+  (match (io/read-fill (io/Reader::from-fd (primitive/alloc-stack io/Reader)
+                                           (primitive/cast i64 fd))
+                       (primitive/cast (ptr i8) (data buffer))
+                       (len buffer))
+    (Ok [size] size)
+    (Err [_] -1)))
+
+(defn sync! [(fd i32)] (-> bool)
+  (= (file/fsync fd) 0))
+
+(defn trim! [(fd i32) (end i64)] (-> bool)
+  (and (= (fs/ftruncate fd end) 0) (sync! fd)))
+
+;; The input is one complete transaction. Write completion means the bytes
+;; were accepted by the filesystem, which can still hold them in page cache.
+(defn append-cached! [(fd i32) (end i64) (bytes (slice u8))] (-> i64)
+  (cond
+    (< end 0) file/UNCERTAIN
+    (> (len bytes) (- FILE_LIMIT end)) file/REJECTED
+    :else
+    (match (io/write-all (io/Writer::from-fd (primitive/alloc-stack io/Writer)
+                                             (primitive/cast i64 fd))
+                         (primitive/cast (ptr i8) (data bytes))
+                         (len bytes))
+      (Ok [n] (if (= n (len bytes)) 1 file/UNCERTAIN))
+      (Err [_] file/UNCERTAIN))))
+
+;; A failed publication never exports a readable frame position.
+(defstruct Publication [(status i64) (segment i64) (offset i64)])
+
+(defn publication [(status i64) (segment i64) (offset i64)] (-> Publication)
+  (Publication
+    :status status
+    :segment segment
+    :offset (if (= status file/COMMITTED) offset -1)))
+
+(defstruct AppendHandle [(fd i32) (segment i64) (end i64)])
+
+(defn close-append! [(writer (ptr AppendHandle))] (-> void)
+  (when (>= (.fd writer) 0)
+    (os/close (.fd writer))
+    (set! (.fd writer) -1)))
+
+(defn write-frame! [(fd i32)
+                    (end i64)
+                    (bytes (slice u8))
+                    (force bool)
+                    (observe (fnptr (cc/C) [i64] i64))] (-> i64)
+  (block
+    :write
+      (let [cached (append-cached! fd end bytes)]
+        (unless (= cached 1) (return-from :write cached))
+        (observe CACHE_PHASE)
+        (when force
+          (unless (sync! fd) (return-from :write file/UNCERTAIN))
+          (observe SYNC_PHASE))
+        file/COMMITTED)))
+
+(defn publish-at! [(handle file/Handle)
+                   (segment i64)
+                   (new bool)
+                   (bytes (slice u8))
+                   (force bool)
+                   (observe (fnptr (cc/C) [i64] i64))] (-> Publication)
+  (block
+    :write
+      (let [fd (open! handle segment new)]
+        (when (< fd 0)
+          (return-from :write (publication file/UNCERTAIN segment -1)))
+        (defer (os/close fd))
+        (when (and new (not (sync! (.dir handle))))
+          (return-from :write (publication file/UNCERTAIN segment -1)))
+        (let [offset (lseek fd 0 2)]
+          (publication (write-frame! fd offset bytes force observe)
+                       segment
+                       offset)))))
+
+(defn publish! [(handle file/Handle)
+                (segment i64)
+                (bytes (slice u8))
+                (force bool)
+                (observe (fnptr (cc/C) [i64] i64))] (-> Publication)
+  (let [first (publish-at! handle segment false bytes force observe)]
+    (if (and (= (.status first) file/REJECTED) (< segment 9223372036854775806))
+        (publish-at! handle (+ segment 1) true bytes force observe)
+        first)))
+
+;; The store owns a single writer. A rollover syncs the directory before
+;; writing the first frame in the new file, just as in the one-shot path.
+(defn select-append! [(writer (ptr AppendHandle))
+                      (handle file/Handle)
+                      (segment i64)
+                      (create bool)] (-> bool)
+  (if (and (>= (.fd writer) 0) (= (.segment writer) segment))
+      (and (not create) (>= (.end writer) 0))
+      (do
+        (close-append! writer)
+        (let [fd (open! handle segment create)]
+          (set! (.fd writer) fd)
+          (set! (.segment writer) segment)
+          (when (>= fd 0) (set! (.end writer) (if create 0 (lseek fd 0 2))))
+          (and (>= fd 0)
+               (>= (.end writer) 0)
+               (or (not create) (sync! (.dir handle))))))))
+
+(defn write-retained! [(writer (ptr AppendHandle))
+                       (bytes (slice u8))
+                       (force bool)
+                       (observe (fnptr (cc/C) [i64] i64))] (-> i64)
+  (let [result (write-frame! (.fd writer) (.end writer) bytes force observe)]
+    (when (= result file/COMMITTED)
+      (set! (.end writer) (+ (.end writer) (len bytes))))
+    (when (= result file/UNCERTAIN)
+      (set! (.end writer) -1))
+    result))
+
+(defn publish-retained-at! [(writer (ptr AppendHandle))
+                            (handle file/Handle)
+                            (segment i64)
+                            (create bool)
+                            (bytes (slice u8))
+                            (force bool)
+                            (observe (fnptr (cc/C) [i64] i64))] (-> Publication)
+  (if (select-append! writer handle segment create)
+      (let [offset (.end writer)]
+        (publication (write-retained! writer bytes force observe)
+                     segment
+                     offset))
+      (publication file/UNCERTAIN segment -1)))
+
+(defn publish-retained! [(writer (ptr AppendHandle))
+                         (handle file/Handle)
+                         (segment i64)
+                         (bytes (slice u8))
+                         (force bool)
+                         (observe (fnptr (cc/C) [i64] i64))] (-> Publication)
+  (let [first
+          (publish-retained-at! writer handle segment false bytes force observe)]
+    (if (and (= (.status first) file/REJECTED) (< segment 9223372036854775806))
+        (publish-retained-at! writer
+                              handle
+                              (+ segment 1)
+                              true
+                              bytes
+                              force
+                              observe)
+        first)))
+
+;; Darwin's boot-session ID survives a process kill and changes on a reboot.
+;; On platforms without this identifier, cached publications fail closed.
+(extern sysctlbyname
+        :cc
+        (cc/C)
+        [(ptr i8) (ptr u8) (ptr u64) (ptr u8) u64]
+        (-> i32))
+
+(const BOOT_BYTES 37)
+
+(const BOOT_BUFFER (+ BOOT_BYTES 1))
+
+(defn current-boot! [(out (slice u8))] (-> bool)
+  (if (os/os-pick false true true)
+      (let [length (primitive/alloc-stack u64)]
+        (store! length BOOT_BYTES)
+        (and (= (sysctlbyname c"kern.bootsessionuuid"
+                              (data out)
+                              length
+                              (primitive/cast (ptr u8) 0)
+                              0)
+                0)
+             (= (load length) BOOT_BYTES)))
+      false))
+
+;; Returns -1 for a foreign or unreadable boot epoch, 0 for an unmarked
+;; store and 1 for a store already fenced to the current boot.
+(defn cache-fence [(handle file/Handle)] (-> i64)
+  (let [fd
+          (fs/openat (.dir handle)
+                     c"bloom.cache-epoch"
+                     (primitive/cast i32
+                                     (| fs/O_RDONLY fs/O_NOFOLLOW fs/O_CLOEXEC))
+                     0)]
+    (if (< fd 0)
+        (if (= (os/errno) 2) 0 -1)
+        (let [existing
+                (slice::new (primitive/cast (ptr u8)
+                                            (primitive/alloc-stack (array u8
+                                                                          BOOT_BUFFER)))
+                            (+ BOOT_BYTES 1))
+              boot
+                (slice::new (primitive/cast (ptr u8)
+                                            (primitive/alloc-stack (array u8
+                                                                          BOOT_BYTES)))
+                            BOOT_BYTES)]
+          (defer (os/close fd))
+          (if (and (= (read! fd existing) BOOT_BYTES)
+                   (current-boot! boot)
+                   (= (subslice existing 0 BOOT_BYTES) boot))
+              1
+              -1)))))
+
+(defn fence-cache! [(handle file/Handle)] (-> bool)
+  (let [boot
+          (slice::new (primitive/cast (ptr u8)
+                                      (primitive/alloc-stack (array u8
+                                                                    BOOT_BYTES)))
+                      BOOT_BYTES)]
+    (if (not (current-boot! boot))
+        false
+        (let [fd
+                (fs/openat (.dir handle)
+                           c"bloom.cache-epoch"
+                           (primitive/cast i32
+                                           (| fs/O_WRONLY
+                                              fs/O_CREAT
+                                              fs/O_EXCL
+                                              fs/O_NOFOLLOW
+                                              fs/O_CLOEXEC))
+                           384)]
+          (if (< fd 0)
+              false
+              (do
+                (defer (os/close fd))
+                (let [written
+                        (match (io/write-all (io/Writer::from-fd (primitive/alloc-stack io/Writer)
+                                                                 (primitive/cast i64
+                                                                                 fd))
+                                             (primitive/cast (ptr i8)
+                                                             (data boot))
+                                             BOOT_BYTES)
+                          (Ok [n] (= n BOOT_BYTES))
+                          (Err [_] false))]
+                  (and written (sync! fd) (sync! (.dir handle))))))))))
+
+;; The caller owns the buffer. A cold read uses a separate descriptor and
+;; has no write, sync or repair effects on the segment.
+(defn read-frame! [(handle file/Handle)
+                   (segment i64)
+                   (offset i64)
+                   (buffer (slice u8))] (-> i64)
+  (block :read
+    (unless (and (>= segment 0)
+                 (>= offset 0)
+                 (<= offset (- FILE_LIMIT 24))
+                 (>= (len buffer) 24))
+      (return-from :read 0))
+    (let [fd (open-read! handle segment)]
+      (when (< fd 0) (return-from :read 0))
+      (defer (os/close fd))
+      (unless (and (= (lseek fd offset 0) offset)
+                   (= (read! fd (subslice buffer 0 16)) 16))
+        (return-from :read 0))
+      (let [(mut header) (codec/Reader :bytes (subslice buffer 0 16) :at 0)
+            size (match (codec/word! (mut header)) (Some [n] n) (None [] -1))
+            inverse (match (codec/word! (mut header)) (Some [n] n) (None [] 0))]
+        (unless (and (>= size 0)
+                     (<= size (- FRAME_LIMIT 24))
+                     (<= size (- (len buffer) 24))
+                     (<= size (- FILE_LIMIT offset 24))
+                     (= inverse (primitive/ixor size -1)))
+          (return-from :read 0))
+        (let [end (+ size 16)
+              frame-size (+ size 24)]
+          (unless (= (read! fd (subslice buffer 16 frame-size))
+                     (+ size 8))
+            (return-from :read 0))
+          (let [(mut footer)
+                  (codec/Reader :bytes (subslice buffer end frame-size) :at 0)
+                crc (match (codec/word! (mut footer)) (Some [n] n) (None [] -1))]
+            (if (= crc (codec/crc32c (subslice buffer 16 end))) frame-size 0)))))))

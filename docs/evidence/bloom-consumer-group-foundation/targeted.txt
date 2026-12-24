@@ -1,0 +1,41 @@
+Configured both elected Raft leaders on Kafka listener 0
+Live ApiVersions advertises Produce v4, Fetch v4, Metadata v4, ApiVersions v0, and FindCoordinator v1
+Replicated group offset member=0 operation=0 group=696e76656e746f72792d61 topic=626c6f6f6d partition=0 error=0 offset=9
+Replicated group offset member=0 operation=0 group=696e76656e746f72792d61 topic=626c6f6f6d partition=0 error=0 offset=5
+Replicated group offset member=0 operation=0 group=696e76656e746f72792d61 topic=626c6f6f6d partition=1 error=0 offset=17
+Replicated group offset member=0 operation=0 group=696e76656e746f72792d62 topic=626c6f6f6d partition=0 error=0 offset=23
+Replicated group offset member=0 operation=0 group=696e76656e746f72792d61 topic=626c6f6f6d partition=0 error=25 offset=-1
+Replicated group offset member=0 operation=1 group=696e76656e746f72792d61 topic=626c6f6f6d partition=0 error=0 offset=5
+Stock manual consumer resolved group inventory-a and rejected the unadvertised OffsetFetch API
+Stock manual consumer resolved group inventory-b and rejected the unadvertised OffsetFetch API
+The old coordinator gave no offset read result without a quorum
+FindCoordinator v1 reported COORDINATOR_NOT_AVAILABLE after discovery expired
+Stock manual consumer resolved group inventory-a and rejected the unadvertised OffsetFetch API
+Stock manual consumer resolved group inventory-b and rejected the unadvertised OffsetFetch API
+Replicated group offset member=2 operation=1 group=696e76656e746f72792d61 topic=626c6f6f6d partition=0 error=0 offset=5
+Replicated group offset member=2 operation=1 group=696e76656e746f72792d61 topic=626c6f6f6d partition=1 error=0 offset=17
+Replicated group offset member=2 operation=1 group=696e76656e746f72792d62 topic=626c6f6f6d partition=0 error=0 offset=23
+Replicated group offset member=2 operation=1 group=696e76656e746f72792d62 topic=626c6f6f6d partition=1 error=0 offset=-1
+Replicated group offset member=2 operation=1 group=696e76656e746f72792d61 topic=6f74686572 partition=0 error=0 offset=-1
+Stock manually assigned consumer read exact payloads and offsets [0,0)
+Stock manually assigned consumer read exact payloads and offsets [0,0)
+Stock manual consumer resolved group inventory-a and rejected the unadvertised OffsetFetch API
+Stock manual consumer resolved group inventory-b and rejected the unadvertised OffsetFetch API
+Replicated group offset member=0 operation=1 group=696e76656e746f72792d61 topic=626c6f6f6d partition=0 error=16 offset=-1
+Stock manual consumer resolved group inventory-a and rejected the unadvertised OffsetFetch API
+Stock manual consumer resolved group inventory-b and rejected the unadvertised OffsetFetch API
+Replicated group offset member=0 operation=1 group=696e76656e746f72792d61 topic=626c6f6f6d partition=0 error=0 offset=5
+Replicated group offset member=0 operation=1 group=696e76656e746f72792d61 topic=626c6f6f6d partition=1 error=0 offset=17
+Replicated group offset member=0 operation=1 group=696e76656e746f72792d62 topic=626c6f6f6d partition=0 error=0 offset=23
+Stock producer acknowledged offsets [0,1)
+Stock producer acknowledged offsets [0,1)
+Stock manually assigned consumer read exact payloads and offsets [0,1)
+Stock manually assigned consumer read exact payloads and offsets [0,1)
+FindCoordinatorResponseData(throttleTimeMs=0, errorCode=0, errorMessage=null, nodeId=0, host='127.0.0.1', port=51117, coordinators=[])
+FindCoordinatorResponseData(throttleTimeMs=0, errorCode=0, errorMessage=null, nodeId=0, host='127.0.0.1', port=51117, coordinators=[])
+FindCoordinatorResponseData(throttleTimeMs=0, errorCode=0, errorMessage=null, nodeId=2, host='127.0.0.1', port=51119, coordinators=[])
+FindCoordinatorResponseData(throttleTimeMs=0, errorCode=0, errorMessage=null, nodeId=2, host='127.0.0.1', port=51119, coordinators=[])
+FindCoordinatorResponseData(throttleTimeMs=0, errorCode=0, errorMessage=null, nodeId=2, host='127.0.0.1', port=51119, coordinators=[])
+FindCoordinatorResponseData(throttleTimeMs=0, errorCode=0, errorMessage=null, nodeId=2, host='127.0.0.1', port=51119, coordinators=[])
+FindCoordinatorResponseData(throttleTimeMs=0, errorCode=0, errorMessage=null, nodeId=0, host='127.0.0.1', port=51117, coordinators=[])
+FindCoordinatorResponseData(throttleTimeMs=0, errorCode=0, errorMessage=null, nodeId=0, host='127.0.0.1', port=51117, coordinators=[])

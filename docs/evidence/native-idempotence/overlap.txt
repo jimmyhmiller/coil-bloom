@@ -1,0 +1,1 @@
+replay: exact pending duplicate shared index 3 and base 0, next sequence used index 4 and base 12

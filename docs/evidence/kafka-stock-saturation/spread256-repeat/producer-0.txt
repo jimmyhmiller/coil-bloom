@@ -1,0 +1,151 @@
+264771 records sent, 52869.6 records/sec (51.63 MB/sec), 411.1 ms avg latency, 771.0 ms max latency.
+340647 records sent, 67939.2 records/sec (66.35 MB/sec), 373.4 ms avg latency, 737.0 ms max latency.
+342056 records sent, 68383.8 records/sec (66.78 MB/sec), 453.8 ms avg latency, 808.0 ms max latency.
+1000000 records sent, 62829.9 records/sec (61.36 MB/sec), 418.54 ms avg latency, 819.00 ms max latency, 444 ms 50th, 638 ms 95th, 704 ms 99th, 801 ms 99.9th.
+
+Metric Name                                                                                            Value
+app-info:commit-id:{client-id=spread256-repeat-0}                                                    : 985bc99521dd22bb
+app-info:start-time-ms:{client-id=spread256-repeat-0}                                                : 1796220453825
+app-info:version:{client-id=spread256-repeat-0}                                                      : 4.0.0
+kafka-metrics-count:count:{client-id=spread256-repeat-0}                                             : 145.000
+producer-metrics:batch-size-avg:{client-id=spread256-repeat-0}                                       : 261042.661
+producer-metrics:batch-size-max:{client-id=spread256-repeat-0}                                       : 261851.000
+producer-metrics:batch-split-rate:{client-id=spread256-repeat-0}                                     : 0.000
+producer-metrics:batch-split-total:{client-id=spread256-repeat-0}                                    : 0.000
+producer-metrics:buffer-available-bytes:{client-id=spread256-repeat-0}                               : 33554432.000
+producer-metrics:buffer-exhausted-rate:{client-id=spread256-repeat-0}                                : 0.000
+producer-metrics:buffer-exhausted-total:{client-id=spread256-repeat-0}                               : 0.000
+producer-metrics:buffer-total-bytes:{client-id=spread256-repeat-0}                                   : 33554432.000
+producer-metrics:bufferpool-wait-ratio:{client-id=spread256-repeat-0}                                : 0.118
+producer-metrics:bufferpool-wait-time-ns-total:{client-id=spread256-repeat-0}                        : 5133347587.000
+producer-metrics:compression-rate-avg:{client-id=spread256-repeat-0}                                 : 1.000
+producer-metrics:connection-close-rate:{client-id=spread256-repeat-0}                                : 0.000
+producer-metrics:connection-close-total:{client-id=spread256-repeat-0}                               : 0.000
+producer-metrics:connection-count:{client-id=spread256-repeat-0}                                     : 5.000
+producer-metrics:connection-creation-rate:{client-id=spread256-repeat-0}                             : 0.110
+producer-metrics:connection-creation-total:{client-id=spread256-repeat-0}                            : 5.000
+producer-metrics:failed-authentication-rate:{client-id=spread256-repeat-0}                           : 0.000
+producer-metrics:failed-authentication-total:{client-id=spread256-repeat-0}                          : 0.000
+producer-metrics:failed-reauthentication-rate:{client-id=spread256-repeat-0}                         : 0.000
+producer-metrics:failed-reauthentication-total:{client-id=spread256-repeat-0}                        : 0.000
+producer-metrics:flush-time-ns-total:{client-id=spread256-repeat-0}                                  : 386253333.000
+producer-metrics:incoming-byte-rate:{client-id=spread256-repeat-0}                                   : 4647.862
+producer-metrics:incoming-byte-total:{client-id=spread256-repeat-0}                                  : 211408.000
+producer-metrics:io-ratio:{client-id=spread256-repeat-0}                                             : 0.014
+producer-metrics:io-time-ns-avg:{client-id=spread256-repeat-0}                                       : 10334.920
+producer-metrics:io-time-ns-total:{client-id=spread256-repeat-0}                                     : 626213478.000
+producer-metrics:io-wait-ratio:{client-id=spread256-repeat-0}                                        : 0.277
+producer-metrics:io-wait-time-ns-avg:{client-id=spread256-repeat-0}                                  : 208156.699
+producer-metrics:io-wait-time-ns-total:{client-id=spread256-repeat-0}                                : 12612630699.000
+producer-metrics:metadata-age:{client-id=spread256-repeat-0}                                         : 15.387
+producer-metrics:metadata-wait-time-ns-total:{client-id=spread256-repeat-0}                          : 566974791.000
+producer-metrics:network-io-rate:{client-id=spread256-repeat-0}                                      : 274.759
+producer-metrics:network-io-total:{client-id=spread256-repeat-0}                                     : 12501.000
+producer-metrics:outgoing-byte-rate:{client-id=spread256-repeat-0}                                   : 22729654.798
+producer-metrics:outgoing-byte-total:{client-id=spread256-repeat-0}                                  : 1034153834.000
+producer-metrics:produce-throttle-time-avg:{client-id=spread256-repeat-0}                            : 0.000
+producer-metrics:produce-throttle-time-max:{client-id=spread256-repeat-0}                            : 0.000
+producer-metrics:reauthentication-latency-avg:{client-id=spread256-repeat-0}                         : NaN
+producer-metrics:reauthentication-latency-max:{client-id=spread256-repeat-0}                         : NaN
+producer-metrics:record-error-rate:{client-id=spread256-repeat-0}                                    : 0.000
+producer-metrics:record-error-total:{client-id=spread256-repeat-0}                                   : 0.000
+producer-metrics:record-queue-time-avg:{client-id=spread256-repeat-0}                                : 358.222
+producer-metrics:record-queue-time-max:{client-id=spread256-repeat-0}                                : 739.000
+producer-metrics:record-retry-rate:{client-id=spread256-repeat-0}                                    : 0.000
+producer-metrics:record-retry-total:{client-id=spread256-repeat-0}                                   : 0.000
+producer-metrics:record-send-rate:{client-id=spread256-repeat-0}                                     : 22059.472
+producer-metrics:record-send-total:{client-id=spread256-repeat-0}                                    : 1000000.000
+producer-metrics:record-size-avg:{client-id=spread256-repeat-0}                                      : 1110.000
+producer-metrics:record-size-max:{client-id=spread256-repeat-0}                                      : 1110.000
+producer-metrics:records-per-request-avg:{client-id=spread256-repeat-0}                              : 493.340
+producer-metrics:request-latency-avg:{client-id=spread256-repeat-0}                                  : 60.809
+producer-metrics:request-latency-max:{client-id=spread256-repeat-0}                                  : 228.000
+producer-metrics:request-rate:{client-id=spread256-repeat-0}                                         : 44.705
+producer-metrics:request-size-avg:{client-id=spread256-repeat-0}                                     : 508433.547
+producer-metrics:request-size-max:{client-id=spread256-repeat-0}                                     : 523531.000
+producer-metrics:request-total:{client-id=spread256-repeat-0}                                        : 2034.000
+producer-metrics:requests-in-flight:{client-id=spread256-repeat-0}                                   : 0.000
+producer-metrics:response-rate:{client-id=spread256-repeat-0}                                        : 44.718
+producer-metrics:response-total:{client-id=spread256-repeat-0}                                       : 2034.000
+producer-metrics:select-rate:{client-id=spread256-repeat-0}                                          : 1328.830
+producer-metrics:select-total:{client-id=spread256-repeat-0}                                         : 60592.000
+producer-metrics:successful-authentication-no-reauth-total:{client-id=spread256-repeat-0}            : 0.000
+producer-metrics:successful-authentication-rate:{client-id=spread256-repeat-0}                       : 0.000
+producer-metrics:successful-authentication-total:{client-id=spread256-repeat-0}                      : 0.000
+producer-metrics:successful-reauthentication-rate:{client-id=spread256-repeat-0}                     : 0.000
+producer-metrics:successful-reauthentication-total:{client-id=spread256-repeat-0}                    : 0.000
+producer-metrics:txn-abort-time-ns-total:{client-id=spread256-repeat-0}                              : 0.000
+producer-metrics:txn-begin-time-ns-total:{client-id=spread256-repeat-0}                              : 0.000
+producer-metrics:txn-commit-time-ns-total:{client-id=spread256-repeat-0}                             : 0.000
+producer-metrics:txn-init-time-ns-total:{client-id=spread256-repeat-0}                               : 0.000
+producer-metrics:txn-send-offsets-time-ns-total:{client-id=spread256-repeat-0}                       : 0.000
+producer-metrics:waiting-threads:{client-id=spread256-repeat-0}                                      : 0.000
+producer-node-metrics:incoming-byte-rate:{client-id=spread256-repeat-0, node-id=node--2}             : 23.107
+producer-node-metrics:incoming-byte-rate:{client-id=spread256-repeat-0, node-id=node--3}             : 14.844
+producer-node-metrics:incoming-byte-rate:{client-id=spread256-repeat-0, node-id=node-1}              : 1532.566
+producer-node-metrics:incoming-byte-rate:{client-id=spread256-repeat-0, node-id=node-2}              : 1557.983
+producer-node-metrics:incoming-byte-rate:{client-id=spread256-repeat-0, node-id=node-3}              : 1536.485
+producer-node-metrics:incoming-byte-total:{client-id=spread256-repeat-0, node-id=node--2}            : 1051.000
+producer-node-metrics:incoming-byte-total:{client-id=spread256-repeat-0, node-id=node--3}            : 674.000
+producer-node-metrics:incoming-byte-total:{client-id=spread256-repeat-0, node-id=node-1}             : 69485.000
+producer-node-metrics:incoming-byte-total:{client-id=spread256-repeat-0, node-id=node-2}             : 70586.000
+producer-node-metrics:incoming-byte-total:{client-id=spread256-repeat-0, node-id=node-3}             : 69612.000
+producer-node-metrics:outgoing-byte-rate:{client-id=spread256-repeat-0, node-id=node--2}             : 2.923
+producer-node-metrics:outgoing-byte-rate:{client-id=spread256-repeat-0, node-id=node--3}             : 2.352
+producer-node-metrics:outgoing-byte-rate:{client-id=spread256-repeat-0, node-id=node-1}              : 7540786.154
+producer-node-metrics:outgoing-byte-rate:{client-id=spread256-repeat-0, node-id=node-2}              : 7689838.835
+producer-node-metrics:outgoing-byte-rate:{client-id=spread256-repeat-0, node-id=node-3}              : 7582474.448
+producer-node-metrics:outgoing-byte-total:{client-id=spread256-repeat-0, node-id=node--2}            : 133.000
+producer-node-metrics:outgoing-byte-total:{client-id=spread256-repeat-0, node-id=node--3}            : 107.000
+producer-node-metrics:outgoing-byte-total:{client-id=spread256-repeat-0, node-id=node-1}             : 342012356.000
+producer-node-metrics:outgoing-byte-total:{client-id=spread256-repeat-0, node-id=node-2}             : 348503496.000
+producer-node-metrics:outgoing-byte-total:{client-id=spread256-repeat-0, node-id=node-3}             : 343637742.000
+producer-node-metrics:request-latency-avg:{client-id=spread256-repeat-0, node-id=node--2}            : NaN
+producer-node-metrics:request-latency-avg:{client-id=spread256-repeat-0, node-id=node--3}            : NaN
+producer-node-metrics:request-latency-avg:{client-id=spread256-repeat-0, node-id=node-1}             : 61.366
+producer-node-metrics:request-latency-avg:{client-id=spread256-repeat-0, node-id=node-2}             : 59.717
+producer-node-metrics:request-latency-avg:{client-id=spread256-repeat-0, node-id=node-3}             : 61.359
+producer-node-metrics:request-latency-max:{client-id=spread256-repeat-0, node-id=node--2}            : NaN
+producer-node-metrics:request-latency-max:{client-id=spread256-repeat-0, node-id=node--3}            : NaN
+producer-node-metrics:request-latency-max:{client-id=spread256-repeat-0, node-id=node-1}             : 193.000
+producer-node-metrics:request-latency-max:{client-id=spread256-repeat-0, node-id=node-2}             : 212.000
+producer-node-metrics:request-latency-max:{client-id=spread256-repeat-0, node-id=node-3}             : 228.000
+producer-node-metrics:request-rate:{client-id=spread256-repeat-0, node-id=node--2}                   : 0.044
+producer-node-metrics:request-rate:{client-id=spread256-repeat-0, node-id=node--3}                   : 0.044
+producer-node-metrics:request-rate:{client-id=spread256-repeat-0, node-id=node-1}                    : 14.861
+producer-node-metrics:request-rate:{client-id=spread256-repeat-0, node-id=node-2}                    : 15.071
+producer-node-metrics:request-rate:{client-id=spread256-repeat-0, node-id=node-3}                    : 14.850
+producer-node-metrics:request-size-avg:{client-id=spread256-repeat-0, node-id=node--2}               : 66.500
+producer-node-metrics:request-size-avg:{client-id=spread256-repeat-0, node-id=node--3}               : 53.500
+producer-node-metrics:request-size-avg:{client-id=spread256-repeat-0, node-id=node-1}                : 507436.730
+producer-node-metrics:request-size-avg:{client-id=spread256-repeat-0, node-id=node-2}                : 510254.020
+producer-node-metrics:request-size-avg:{client-id=spread256-repeat-0, node-id=node-3}                : 510605.857
+producer-node-metrics:request-size-max:{client-id=spread256-repeat-0, node-id=node--2}               : 75.000
+producer-node-metrics:request-size-max:{client-id=spread256-repeat-0, node-id=node--3}               : 58.000
+producer-node-metrics:request-size-max:{client-id=spread256-repeat-0, node-id=node-1}                : 523531.000
+producer-node-metrics:request-size-max:{client-id=spread256-repeat-0, node-id=node-2}                : 523531.000
+producer-node-metrics:request-size-max:{client-id=spread256-repeat-0, node-id=node-3}                : 523531.000
+producer-node-metrics:request-total:{client-id=spread256-repeat-0, node-id=node--2}                  : 2.000
+producer-node-metrics:request-total:{client-id=spread256-repeat-0, node-id=node--3}                  : 2.000
+producer-node-metrics:request-total:{client-id=spread256-repeat-0, node-id=node-1}                   : 674.000
+producer-node-metrics:request-total:{client-id=spread256-repeat-0, node-id=node-2}                   : 683.000
+producer-node-metrics:request-total:{client-id=spread256-repeat-0, node-id=node-3}                   : 673.000
+producer-node-metrics:response-rate:{client-id=spread256-repeat-0, node-id=node--2}                  : 0.044
+producer-node-metrics:response-rate:{client-id=spread256-repeat-0, node-id=node--3}                  : 0.044
+producer-node-metrics:response-rate:{client-id=spread256-repeat-0, node-id=node-1}                   : 14.866
+producer-node-metrics:response-rate:{client-id=spread256-repeat-0, node-id=node-2}                   : 15.075
+producer-node-metrics:response-rate:{client-id=spread256-repeat-0, node-id=node-3}                   : 14.855
+producer-node-metrics:response-total:{client-id=spread256-repeat-0, node-id=node--2}                 : 2.000
+producer-node-metrics:response-total:{client-id=spread256-repeat-0, node-id=node--3}                 : 2.000
+producer-node-metrics:response-total:{client-id=spread256-repeat-0, node-id=node-1}                  : 674.000
+producer-node-metrics:response-total:{client-id=spread256-repeat-0, node-id=node-2}                  : 683.000
+producer-node-metrics:response-total:{client-id=spread256-repeat-0, node-id=node-3}                  : 673.000
+producer-topic-metrics:byte-rate:{client-id=spread256-repeat-0, topic=sat-spread256-repeat}          : 22809273.339
+producer-topic-metrics:byte-total:{client-id=spread256-repeat-0, topic=sat-spread256-repeat}         : 1033989979.000
+producer-topic-metrics:compression-rate:{client-id=spread256-repeat-0, topic=sat-spread256-repeat}   : 1.000
+producer-topic-metrics:record-error-rate:{client-id=spread256-repeat-0, topic=sat-spread256-repeat}  : 0.000
+producer-topic-metrics:record-error-total:{client-id=spread256-repeat-0, topic=sat-spread256-repeat} : 0.000
+producer-topic-metrics:record-retry-rate:{client-id=spread256-repeat-0, topic=sat-spread256-repeat}  : 0.000
+producer-topic-metrics:record-retry-total:{client-id=spread256-repeat-0, topic=sat-spread256-repeat} : 0.000
+producer-topic-metrics:record-send-rate:{client-id=spread256-repeat-0, topic=sat-spread256-repeat}   : 22059.472
+producer-topic-metrics:record-send-total:{client-id=spread256-repeat-0, topic=sat-spread256-repeat}  : 1000000.000

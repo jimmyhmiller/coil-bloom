@@ -1,0 +1,4 @@
+batch reached page cache before fsync and before any receipt
+restart reloaded the complete local batch while the requested offset remained invisible
+batch reached fsync before any receipt
+restart reloaded the complete local batch while the requested offset remained invisible

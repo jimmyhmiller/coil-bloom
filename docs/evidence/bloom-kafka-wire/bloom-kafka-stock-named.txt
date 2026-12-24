@@ -1,0 +1,1 @@
+Stock Kafka Admin described bloom partition 0 with no leader, replicas, or ISR

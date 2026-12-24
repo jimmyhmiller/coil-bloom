@@ -1,0 +1,19 @@
+[
+  {"label":"elect A in term 1","node":0,"rpc":{"op":"campaign","peers":[1]},"reply":{"role":"leader","term":1}},
+  {"label":"accept a value on the isolated old leader","node":0,"rpc":{"op":"submit","value":111},"reply":{"status":"accepted","index":1,"term":1},"forbid":["committed","applied"]},
+  {"label":"B and C elect B in term 2 without A","node":1,"rpc":{"op":"campaign","peers":[2]},"reply":{"role":"leader","term":2}},
+  {"label":"B accepts a different value at index 1","node":1,"rpc":{"op":"submit","value":222},"reply":{"status":"accepted","index":1,"term":2}},
+  {"label":"B commits with C","node":1,"rpc":{"op":"replicate","peer":2},"reply":{"status":"matched","index":1},
+    "events":[{"event":"applied","node":1,"index":1,"term":2,"value":222}]},
+  {"label":"A has not applied its isolated value","node":0,"rpc":{"op":"fetch"},"reply":{"applied":[]}},
+  {"label":"B repairs A's conflicting suffix","node":1,"rpc":{"op":"replicate","peer":0},"reply":{"status":"matched","index":1},
+    "events":[{"event":"accepted","node":0,"index":1,"term":2,"value":222},
+              {"event":"applied","node":0,"index":1,"term":2,"value":222}]},
+  {"label":"old token is now replaced","node":0,"rpc":{"op":"status","index":1,"term":1},"reply":{"status":"replaced"}},
+  {"label":"A rejects a stale AppendEntries request","node":0,"rpc":{"op":"append","leader":2,"term":1,"prev":0,"prev_term":0,"entries":[[1,333]],"commit":1},"reply":{"term":2,"status":-1,"matched":0}},
+  {"label":"A refuses a same-term conflicting command at a committed index","node":0,"rpc":{"op":"append","leader":1,"term":2,"prev":0,"prev_term":0,"entries":[[2,333]],"commit":1},"reply":{"term":2,"status":-2,"matched":0}},
+  {"label":"demoted A rejects new submissions","node":0,"rpc":{"op":"submit","value":444},"reply":{"status":"not-leader","leader":1}},
+  {"label":"client observes only the winning command on A","node":0,"rpc":{"op":"fetch"},"reply":{"applied":[222]}},
+  {"label":"publish the commit to C","node":1,"rpc":{"op":"replicate","peer":2},"reply":{"status":"matched","index":1}},
+  {"label":"client observes only the winning command on C","node":2,"rpc":{"op":"fetch"},"reply":{"applied":[222]}}
+]

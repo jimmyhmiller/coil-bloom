@@ -1,0 +1,19 @@
+Check output: /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.E6PKQsw0
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.E6PKQsw0/native-raft
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.E6PKQsw0/native-raftctl
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.E6PKQsw0/native-bytes
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.E6PKQsw0/native-raft-cut
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.E6PKQsw0/native-raft-replay
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.E6PKQsw0/native-raft-trace
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.E6PKQsw0/native-raft-mutation
+./cluster-check.sh: line 87: 80647 Abort trap: 6           ( cd "$scratch/$id"; exec /usr/bin/env -i PATH=/nonexistent "$binary" "$id" "${ports[@]}" ) >> "$scratch/node-$id.log" 2>&1
+Native Raft byte commit/recovery, strict-sync cut, replay, provenance equivalence and mutation passed
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.E6PKQsw0/native-kafka
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.E6PKQsw0/native-kafka-trace
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.E6PKQsw0/native-kafka-cut
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.E6PKQsw0/native-kafka-channel-check
+./kafka-check.sh: line 29: 80775 Killed: 9               ( cd "$scratch/$id"; exec /usr/bin/env -i PATH=/nonexistent "$raft" "$id" "${raft_ports[@]}" ) >> "$scratch/raft-$id" 2>&1
+Raft leader 0 killed at term 1 and replaced by 2 at term 2
+Raft leader 0 killed at term 1 and replaced by 1 at term 2
+Raft leader 2 killed at term 1 and replaced by 0 at term 2
+Native Kafka 4.0.0 produce, fetch, late-reply reconnect, lost-reply idempotence, cold restart, captured ISR and fresh/reuse/trace equivalence passed

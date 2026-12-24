@@ -1,0 +1,25 @@
+Tue Dec  1 16:53:33 UTC 2026
+ProductName:		macOS
+ProductVersion:		27.2.1
+BuildVersion:		26B131
+Apple M2 Max
+Filesystem   512-blocks       Used Available Capacity  Mounted on
+/dev/disk3s5 1942638920 1705707192 168943104    91%    /System/Volumes/Data
+Python 3.15.0
+coil 0.1.0 (commit 05b7cb21e4fb, 2026-12-01)
+openjdk version "21.0.1" 2023-10-17
+OpenJDK Runtime Environment (build 21.0.1+12-29)
+OpenJDK 64-Bit Server VM (build 21.0.1+12-29, mixed mode, sharing)
+bfd841c356bb1edfb6598856b5639c2b8cef7382179dd69912317ad7e7b67fc5  kafka_gateway/benchmark.py
+e777aa2a26afe5bab2a4183b79f128dc223ace574aa5a87536d65735560644df  kafka_gateway/check.py
+178b71f7fd8dfd0288972e58e1d64ddac197b1cfe32acd657be31c73254b67e2  kafka_gateway/codec.py
+7c4389d75719f75589f153498e0d4e1a8e39a351cd58ec9bb56340214a2c2f10  kafka_gateway/server.py
+87a4f865301bbce353a8847ef60136536580d8d947336cec2c2c72bde8c5e574  kafka_gateway/wire_check.py
+c4b86c72d50a87fec816ea63db52d6d38c0158dabe4d00d33343c8706145727c  kafka_gateway/crc32c.c
+8cf10c63dd7442a4e0311baf8a213846dfe61819e918ca30e7632e8306cae4d9  kafka_gateway/StockClient.java
+940b288651d4134b64be8bec756c7303340b41d85283dea1e9793e5b79226886  raft/node.py
+dfb65802c8d7e2ee23fbf947f0f61e895b6e2d9f5327c78acee3ca00a4d3a02c  raft/runtime.py
+3b0fcb35d6e4bebd4ca16caeb8965d9e96a79039b59246f46732060f5e7953d2  raft/wire.py
+77963739186ab7bac58f5e83a1b365948a5ca3263597c4691072add8d365cf25  raft/partition.py
+baa01b66ae587bcc76421c4ff0d84c5e2143d92cd2bb15780d7c245a6e3bb7ae  bench/KafkaRaftBytes.java
+ef217316abc89b05e41114da077737d67c587ca3069f6b54580e1da47784ce77  bench/raft_kafka.sh

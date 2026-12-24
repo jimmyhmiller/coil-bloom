@@ -1,0 +1,61 @@
+(module bloom.bud-clock)
+(import "bloom.bud-runtime" :as rt)
+(import "bloom.bud-value" :as val)
+(import "coil.math" :use [min])
+(import "coil.alloc" :use [Allocator])
+(import "coil.arraylist" :use [ArrayList])
+(import "coil.str" :as str)
+
+(defstruct Timer [(relation i64) (interval i64) (due i64)])
+
+(defstruct Clock
+  [(timers (ArrayList Timer)) (ordinal i64) (allocator (dyn Allocator))])
+
+(defn create [(allocator (dyn Allocator)) (state rt/State) (now i64)] (-> Clock)
+  (let [(mut timers) (ArrayList::new [Timer] allocator)]
+    (for id (range 0 (len (.relations state)))
+      (let [period (.period (get (.relations state) id))]
+        (when (> period 0)
+          (push! (mut timers)
+                 (Timer
+                   :relation id
+                   :interval period
+                   :due (+ now period))))))
+    (Clock
+      :timers timers
+      :ordinal 0
+      :allocator allocator)))
+
+(defn release! [(clock (mut Clock))] (-> void)
+  (free! (mut (.timers clock))))
+
+(defn deadline [(clock Clock) (cap i64)] (-> i64)
+  (let [(mut due) cap]
+    (for timer (.timers clock) (set! due (min due (.due timer))))
+    due))
+
+;; Distant deadlines are coalesced to one event per timer per poll. A wall
+;; clock adjustment changes the timestamp, never the scheduling deadline.
+(defn advance! [(clock (mut Clock))
+                (state (mut rt/State))
+                (mono i64)
+                (wall i64)]
+  (-> bool)
+  (let [(mut woke) false]
+    (for i (range 0 (len (.timers clock)))
+      (let [(mut timer) (get (.timers clock) i)]
+        (when (>= mono (.due timer))
+          (let [(mut key) (str/StrBuf::new (.allocator clock))]
+            (str/format! (mut key) "{}" (.ordinal clock))
+            (rt/deliver! (mut state)
+                         (.relation timer)
+                         [(val/text (str key)) (val/timestamp wall)])
+            (free! (mut key)))
+          (set! (.ordinal clock) (+ (.ordinal clock) 1))
+          (set! (.due timer)
+                (+ mono
+                   (- (.interval timer)
+                      (% (- mono (.due timer)) (.interval timer)))))
+          (set! (mut (.timers clock)) i timer)
+          (set! woke true))))
+    woke))

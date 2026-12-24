@@ -1,0 +1,21 @@
+node 0 1 leader 127.0.0.1:47954
+node 1 1 follower 127.0.0.1:47954
+node 2 1 follower 127.0.0.1:47954
+node 0 read_reply i=100 i=1 i=1 i=1 i=1 i=1 i=-1
+node 1 read_reply i=100 i=1 i=1 i=1 i=1 i=1 i=-1
+node 2 read_reply i=100 i=1 i=1 i=1 i=1 i=1 i=-1
+node 0 read_reply i=100 i=2 i=1 i=1 i=2 i=0 i=0
+While sequence 0 was unapplied, both its retry and sequence 3 returned retryable timeout
+node 0 read_reply i=100 i=3 i=3 i=3 i=3 i=1 i=-2
+node 1 read_reply i=100 i=3 i=3 i=3 i=3 i=1 i=-2
+node 2 read_reply i=100 i=3 i=3 i=3 i=3 i=1 i=-2
+node 0 1 leader 127.0.0.1:41925
+node 1 1 follower 127.0.0.1:41925
+node 2 1 follower 127.0.0.1:41925
+Independent partition accepted producer 1 sequence 0 at [0,3) with different bytes
+node 1 2 leader 127.0.0.1:47955
+node 2 2 follower 127.0.0.1:47955
+node 0 read_reply i=100 i=5 i=5 i=5 i=5 i=2 i=-2
+node 1 read_reply i=100 i=5 i=5 i=5 i=5 i=2 i=-2
+node 2 read_reply i=100 i=5 i=5 i=5 i=5 i=2 i=-2
+After leader replacement, exact retries returned prior ranges without new entries and the successor used [6,9)

@@ -1,0 +1,5 @@
+(module bud_invalid.direct_write)
+(import "bud_invalid.bad_direct_write")
+
+(defn main [] (-> i64)
+  0)

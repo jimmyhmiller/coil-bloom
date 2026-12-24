@@ -1,0 +1,10 @@
+warmup records=374 seconds=3.368 records_per_s=111.04 MiB_per_s=0.108 p50_ms=266.378 p99_ms=434.112 sync=[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+measurement records=520 seconds=8.629 records_per_s=60.26 MiB_per_s=0.059 p50_ms=503.302 p99_ms=743.035 sync=[6, 0, 6, 0, 0, 0, 0, 0, 0, 0]
+batch-size-avg=1094.000
+records-per-request-avg=1.996
+request-size-max=2251.000
+record-queue-time-avg=276.067
+record-retry-total=0.000
+full_stock_fetch_exact_records=896 exact_payload_bytes=917504 p0=[0,448) p1=[0,448)
+requests=260 matched=260 outstanding_at_end=0 peak=5 overlapping_sends=259 wire_p50_ms=165 wire_p99_ms=284 errors={}
+partitions_per_request={2 => 260} responses_overtaking_earlier_request=0

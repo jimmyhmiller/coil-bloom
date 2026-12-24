@@ -1,0 +1,3 @@
+Observed 767 same-partition dispatch overlaps with reservation receipts, peak 3.
+Observed 0 single-partition completions ahead of an earlier request completing on the same connection.
+Trace verified 810 appends, 740 dispatches overlapping a different request on the other partition, and 406 ordered responses.

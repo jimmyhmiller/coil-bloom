@@ -1,0 +1,9 @@
+coil 0.1.0 (commit 05b7cb21e4fb, 2026-12-01)
+Python 3.15.0
+Darwin 27.2.0 arm64
+Apple M2 Max
+/usr/bin/java
+/Users/jimmyhmiller/Library/Java/JavaVirtualMachines/openjdk-21.0.1/Contents/Home
+
+KAFKA_VERIFY=1 LEAN=/no-lean-installed ./dev verify
+python3 native/check.py build/check.v4jZrFY7/native-node build/check.v4jZrFY7/native-seeded build/check.v4jZrFY7/native-crash --benchmark build/check.v4jZrFY7/native-vote-benchmark.json

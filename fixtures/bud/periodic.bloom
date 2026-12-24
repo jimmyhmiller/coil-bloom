@@ -1,0 +1,13 @@
+# TemporalBudTest from Bud test/tc_timer.rb.
+class TemporalBudTest
+  include Bud
+
+  state do
+    periodic :tik, 0.1
+    table :log, tik.schema
+  end
+
+  bloom do
+    log <= tik { |t| [t.key, t.val - 100] }
+  end
+end

@@ -1,0 +1,9 @@
+(module native.cli)
+(import "coil.os" :as os)
+(import "coil.primitive" :as primitive)
+(import "coil.str" :as str)
+
+(defn number [(argv (ptr (ptr i8))) (index i64)] (-> i64)
+  (match (str/parse-int (str/from-cstr (load (primitive/index argv index))))
+    (Some [value] value)
+    (None [] (os/exit 64) 0)))

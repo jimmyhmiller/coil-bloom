@@ -1,0 +1,9 @@
+Run options: --name "/test_hash_lit|test_pending_merge|test_map_at/" --seed 10634
+
+# Running:
+
+...
+
+Finished in 0.010872s, 275.9382 runs/s, 919.7940 assertions/s.
+
+3 runs, 10 assertions, 0 failures, 0 errors, 0 skips

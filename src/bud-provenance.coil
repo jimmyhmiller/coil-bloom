@@ -1,0 +1,191 @@
+(module bloom.bud-provenance)
+(import "bloom.bud-lattice" :as lat)
+(import "bloom.bud-runtime" :as rt)
+(import "coil.slice" :use [subslice])
+(import "bloom.bud-value" :as val)
+(import "coil.alloc" :use [Allocator])
+(import "coil.primitive" :as primitive)
+(import "coil.str" :as str)
+
+(defstruct Read [(relation i64) (row (slice val/Value))])
+
+(defn hex! [(out (mut str/StrBuf)) (bytes (slice u8))] (-> void)
+  (for byte bytes
+    (let [n (primitive/cast i64 byte)]
+      (push! (mut out) (get "0123456789abcdef" (/ n 16)))
+      (push! (mut out) (get "0123456789abcdef" (% n 16))))))
+
+(defn atom! [(out (mut str/StrBuf)) (value val/Value)] (-> void)
+  (cond
+    (= (.kind value) val/INTEGER) (str/format! (mut out) "i{}" (.number value))
+    (= (.kind value) val/TIMESTAMP)
+    (str/format! (mut out) "t{}" (.number value))
+    (= (.kind value) val/TEXT)
+    (let [item (primitive/alloc-stack val/Value)]
+      (store! item value)
+      (push! (mut out) 115)
+      (hex! (mut out) (val/text-view item)))
+    (val/bytes-kind? (.kind value))
+    (do (push! (mut out) 98) (hex! (mut out) (val/byte-view value)))
+    :else (assert false)))
+
+(defn row! [(out (mut str/StrBuf)) (row (slice val/Value))] (-> void)
+  (push! (mut out) 40)
+  (for i (range 0 (len row))
+    (when (> i 0) (push! (mut out) 44))
+    (atom! (mut out) (get row i)))
+  (push! (mut out) 41))
+
+(defn lattice! [(out (mut str/StrBuf)) (value lat/Value)] (-> void)
+  (cond
+    (= (.kind value) lat/NIL) (str/format! (mut out) "nil")
+    (= (.kind value) lat/WRAPPED)
+    (do
+      (str/format! (mut out) "L{}(" (lat/nominal value))
+      (lattice! (mut out) (lat/reveal value))
+      (push! (mut out) 41))
+    (= (.kind value) lat/MAP)
+    (let [entries (.cells (lat/node value))]
+      (push! (mut out) 123)
+      (for i (range 0 (/ (len entries) 2))
+        (when (> i 0) (push! (mut out) 44))
+        (lattice! (mut out) (get entries (* i 2)))
+        (push! (mut out) 61)
+        (lattice! (mut out) (get entries (+ (* i 2) 1))))
+      (push! (mut out) 125))
+    :else
+    (match (lat/atom value)
+      (Some [item] (atom! (mut out) item))
+      (None [] (assert false)))))
+
+(defn prefix! [(out (mut str/StrBuf))
+               (event (slice u8))
+               (node val/Value)
+               (tick i64)]
+  (-> void)
+  (let [item (primitive/alloc-stack val/Value)]
+    (store! item node)
+    (str/format! (mut out) "P {} {} {}" event (val/text-view item) tick)))
+
+(defn phase! [(a (dyn Allocator))
+              (event (slice u8))
+              (node val/Value)
+              (tick i64)] (-> void)
+  (let [(mut out) (str/StrBuf::new a)]
+    (defer (free! (mut out)))
+    (prefix! (mut out) event node tick)
+    (println "{}" (str out))))
+
+(defn observed! [(a (dyn Allocator))
+                 (event (slice u8))
+                 (node val/Value)
+                 (tick i64)
+                 (relation i64)
+                 (packet i64)
+                 (row (slice val/Value))] (-> void)
+  (let [(mut out) (str/StrBuf::new a)]
+    (defer (free! (mut out)))
+    (prefix! (mut out) event node tick)
+    (str/format! (mut out) " {} {} " relation packet)
+    (row! (mut out) row)
+    (println "{}" (str out))))
+
+(defn parents! [(out (mut str/StrBuf))
+                (reads (slice Read))
+                (lattices (slice i64))]
+  (-> void)
+  (for read reads
+    (str/format! (mut out) " {}:" (.relation read))
+    (row! (mut out) (.row read)))
+  (for relation lattices (str/format! (mut out) " {}:@lat" relation)))
+
+;; Called before the ordinary emit helper. A duplicate derivation still has
+;; a rule firing even if its head will add no visible row at the next merge.
+(defn fire-row! [(a (dyn Allocator))
+                 (node val/Value)
+                 (tick i64)
+                 (rule i64)
+                 (relation i64)
+                 (op i64)
+                 (row (slice val/Value))
+                 (reads (slice Read))
+                 (lattices (slice i64))] (-> void)
+  (let [(mut out) (str/StrBuf::new a)]
+    (defer (free! (mut out)))
+    (prefix! (mut out) "fire" node tick)
+    (str/format! (mut out) " {} {} {} " rule relation op)
+    (row! (mut out) row)
+    (str/format! (mut out) " -")
+    (parents! (mut out) reads lattices)
+    (println "{}" (str out))))
+
+(defn fire-value! [(a (dyn Allocator))
+                   (node val/Value)
+                   (tick i64)
+                   (rule i64)
+                   (relation i64)
+                   (op i64)
+                   (value lat/Value)
+                   (reads (slice Read))
+                   (lattices (slice i64))] (-> void)
+  (let [(mut out) (str/StrBuf::new a)]
+    (defer (free! (mut out)))
+    (prefix! (mut out) "fire" node tick)
+    (str/format! (mut out) " {} {} {} @lat " rule relation op)
+    (lattice! (mut out) value)
+    (parents! (mut out) reads lattices)
+    (println "{}" (str out))))
+
+(defn visible! [(state rt/State)] (-> void)
+  (for id (range 0 (len (.relations state)))
+    (let [relation (get (.relations state) id)]
+      (unless (rt/lattice? (.kind relation))
+        (for i (range 0 (rt/row-count state id))
+          (observed! (.allocator state)
+                     "visible"
+                     (.self state)
+                     (.time state)
+                     id
+                     -1
+                     (rt/row state id i)))))))
+
+;; Call immediately after the scheduler queues periodic tuples.
+(defn timers! [(state rt/State)] (-> void)
+  (for id (range 0 (len (.relations state)))
+    (let [r (get (.relations state) id)]
+      (when (= (.kind r) rt/PERIODIC)
+        (for i (range 0 (/ (len (.incoming r)) (.width r)))
+          (let [start (* i (.width r))]
+            (observed! (.allocator state)
+                       "timer"
+                       (.self state)
+                       (.time state)
+                       id
+                       -1
+                       (subslice (slice (.incoming r))
+                                 start
+                                 (+ start (.width r))))))))))
+
+;; Call after the ordinary durable executor queues real completion facts.
+(defn completions! [(state rt/State)] (-> void)
+  (for id (range 0 (len (.relations state)))
+    (let [effect (get (.relations state) id)]
+      (when (and (rt/persistent-effect? (.kind effect))
+                 (not (empty? (.outgoing effect))))
+        (let [r (get (.relations state) (.completion effect))
+              width (.width r)]
+          (for i (range 0 (/ (len (.incoming r)) width))
+            (let [start (* i width)
+                  (mut line) (str/StrBuf::new (.allocator state))]
+              (defer (free! (mut line)))
+              (prefix! (mut line) "complete" (.self state) (.time state))
+              (str/format! (mut line)
+                           " {} {} {} {} {} "
+                           (.completion effect)
+                           id
+                           (.destination effect)
+                           (if (rt/cached-effect? (.kind effect)) 1 0)
+                           (if (rt/delete-effect? (.kind effect)) 1 0))
+              (row! (mut line)
+                    (subslice (slice (.incoming r)) start (+ start width)))
+              (println "{}" (str line)))))))))

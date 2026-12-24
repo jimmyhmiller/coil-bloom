@@ -1,0 +1,122 @@
+(module bloom.bud-daemon)
+(import "bloom.bud-wal-refs" :as refs)
+(import "bloom.bud-durable" :as durable)
+(import "bloom.bud-live" :as live)
+(import "bloom.bud-runtime" :as rt)
+(import "bloom.bud-trace" :as trace)
+(import "coil.alloc" :use [malloc-allocator Allocator])
+(import "coil.cc" :as cc)
+(import "coil.os" :as os)
+
+(deftrait Program [Self]
+  (model [(implementation Self) (allocator (dyn Allocator))] (-> rt/State))
+  (step! [(implementation Self) (state (mut rt/State))] (-> bool)))
+
+(defn cycle! [(P Program)] [(implementation P)
+                            (state (mut rt/State))
+                            (driver (mut live/Driver))
+                            (store durable/Store)
+                            (observe (fnptr (cc/C) [i64] i64))] (-> void)
+  (let [before (trace/stamp (.trace driver))
+        cpu-before (trace/cpu-stamp (.trace driver))]
+    (unless (step! implementation (mut state))
+      (let [id (.error state)]
+        (if (and (>= id 0) (< id (len (.relations state))))
+            (println "tick rejected relation {} ({})"
+                     id
+                     (.name (get (.relations state) id)))
+            (println "tick rejected relation {}" id)))
+      (os/exit 65))
+    (let [stepped (trace/stamp (.trace driver))
+          cpu-step (trace/cpu-stamp (.trace driver))]
+      (when (< (durable/commit! store (mut state) observe) 0)
+        (println "uncertain filesystem publication")
+        (os/exit 74))
+      (let [published (trace/stamp (.trace driver))
+            cpu-commit (trace/cpu-stamp (.trace driver))]
+        (live/flush! (mut driver) (mut state))
+        (trace/report-cpu! (.trace driver)
+                           state
+                           cpu-before
+                           cpu-step
+                           cpu-commit
+                           (trace/cpu-stamp (.trace driver))
+                           (if (> cpu-before 0) (trace/stamp (.trace driver)) 0))
+        (trace/report! (.trace driver) state before stepped published)
+        (when (and (not (empty? (.refs store)))
+                   (= (% (.time state) 32) 0)
+                   (rt/switch? c"BLOOM_WAL_REF_STATS"))
+          (durable/report-refs! store state))
+        (when (and (.profile_work state) (= (% (.time state) 2048) 0))
+          (println "work-sample {}" (.time state))
+          (rt/report-work! state))
+        (refs/advance! (.refs store))))))
+
+(defn serve-until! [(P Program)] [(implementation P)
+                                  (state (mut rt/State))
+                                  (endpoint (slice u8))
+                                  (stop i64)
+                                  (ingress-policy i64)
+                                  (observe (fnptr (cc/C) [i64] i64))] (-> i64)
+  (let [a (malloc-allocator)
+        store (durable/open! a)]
+    (defer (durable/close! store))
+    (unless (durable/load! store (mut state))
+      (println "missing or invalid durable image")
+      (os/exit 74))
+    (durable/report-refs! store state)
+    (let [(mut driver)
+            (live/open-mode! (mut state)
+                             a
+                             endpoint
+                             (rt/switch? c"BLOOM_WIDE_CHANNELS"))
+          (mut local-ticks) 0]
+      (defer (live/close! (mut driver)))
+      (cycle! implementation (mut state) (mut driver) store observe)
+      (when (and (not (empty? (.refs store)))
+                 (rt/switch? c"BLOOM_WAL_REF_STATS"))
+        (durable/report-refs! store state))
+      (println "ready {}" endpoint)
+      (while (< (live/mono) stop)
+        ;; Preserve local completion ordering before admitting more datagrams.
+        ;; At eight local ticks give ready socket work one bounded turn.
+        (let [local (and (< local-ticks 8) (rt/runnable? state))
+              awake
+                (if local
+                    (live/prepare! (mut driver) (mut state))
+                    (live/poll-with-policy! (mut driver)
+                                            (mut state)
+                                            stop
+                                            1
+                                            ingress-policy))]
+          (set! local-ticks (if local (+ local-ticks 1) 0))
+          (when awake
+            (cycle! implementation (mut state) (mut driver) store observe)))))
+    0))
+
+(defn serve! [(P Program)] [(implementation P)
+                            (state (mut rt/State))
+                            (endpoint (slice u8))
+                            (ingress-policy i64)
+                            (observe (fnptr (cc/C) [i64] i64))] (-> i64)
+  (serve-until! implementation
+                (mut state)
+                endpoint
+                9223372036854775807
+                ingress-policy
+                observe))
+
+(defn run [(P Program)] [(implementation P)
+                         (endpoint (slice u8))
+                         (observe (fnptr (cc/C) [i64] i64))]
+  (-> i64)
+  (let [(mut state) (model implementation (malloc-allocator))]
+    (defer (rt/release! (mut state)))
+    (serve! implementation (mut state) endpoint -1 observe)))
+
+(defn initialize [(P Program)] [(implementation P)] (-> i64)
+  (let [a (malloc-allocator)
+        store (durable/open! a)
+        (mut state) (model implementation a)]
+    (defer (do (rt/release! (mut state)) (durable/close! store)))
+    (if (durable/initialize! store state) 0 74)))

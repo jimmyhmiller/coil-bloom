@@ -1,0 +1,31 @@
+[package]
+name = "bud_invalid"
+entry = "binding.coil"
+source-roots = ["."]
+
+[dependencies]
+bloom = { path = "../.." }
+lang-kit = { path = "../../../lang-kit" }
+
+[readers]
+".bloom" = "bloom.reader"
+
+[modules]
+"bud_invalid.bad_binding" = "binding.bloom"
+"bud_invalid.bad_operator" = "operator.bloom"
+"bud_invalid.bad_width" = "width.bloom"
+"bud_invalid.bad_schema" = "schema.bloom"
+"bud_invalid.bad_negation" = "negation.bloom"
+"bud_invalid.bad_aggregate" = "aggregate.bloom"
+"bud_invalid.bad_parse" = "parse.bloom"
+"bud_invalid.bad_location" = "location.bloom"
+"bud_invalid.bad_readonly" = "readonly.bloom"
+"bud_invalid.bad_duration" = "duration.bloom"
+"bud_invalid.bad_include" = "include.bloom"
+"bud_invalid.bad_growth" = "growth.bloom"
+"bud_invalid.bad_direct_write" = "direct-write.bloom"
+"bud_invalid.bad_fake_receipt" = "fake-receipt.bloom"
+"bud_invalid.bad_persist_target" = "persist-target.bloom"
+"bud_invalid.bad_persist_type" = "persist-type.bloom"
+"bud_invalid.bad_byte_arity" = "byte-arity.bloom"
+"bud_invalid.bad_ambiguous_join" = "ambiguous-join.bloom"

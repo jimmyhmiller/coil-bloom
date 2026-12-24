@@ -1,0 +1,1 @@
+Kafka 4.0.0 decoded a valid uncompressed magic-2 batch after restart, offsets 0,1,2 and exact 400-byte values

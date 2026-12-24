@@ -1,0 +1,7 @@
+mode=bloom producers=1 warmup_records=5688 warmup_seconds=5.005 measurement_records=14394 measurement_seconds=12.006
+records_per_s=1198.914 MiB_per_s=1.1708 p50_ms=3.931 p99_ms=19.490 server_cpu_s=12.820 client_cpu_s=2.055
+producer=0 batch_size_avg_bytes=6259.000 records_per_request_avg=6.000 request_size_max_bytes=6315 producer_queue_avg_ms=0.253 producer_queue_max_ms=21.000
+warmup_sync_counters=[39, 0, 36, 0, 0, 0, 0, 0, 0, 0]
+measurement_sync_counters=[90, 0, 90, 0, 0, 0, 0, 0, 0, 0]
+sync_counter_order=fsync,F_FULLFSYNC,dir_fsync,dir_F_FULLFSYNC,matched_fsync,matched_F_FULLFSYNC,wal_openat,wal_close,wal_write,wal_lseek
+full_stock_fetch_exact_records=20082 exact_payload_bytes=20563968 offsets=[0,20082)

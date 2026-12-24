@@ -1,0 +1,5 @@
+Configured both elected Raft leaders on Kafka listener 0
+Live ApiVersions advertises Produce v4, Fetch v4, Metadata v4, ApiVersions v0, and InitProducerId v0
+Stock manually assigned consumer read exact payloads and offsets [0,4)
+Stock manually assigned consumer read exact payloads and offsets [0,5)
+Stock disconnect retired an unsent queued ticket. Exactly the three reserved batches committed, and a new connection used offset 4.

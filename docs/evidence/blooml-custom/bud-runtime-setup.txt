@@ -1,0 +1,27 @@
+Pinned Bud source
+cbcc907061ddd5630847f1587c87dd82a9e45f00
+
+Ruby
+ruby 3.4.7 (2025-10-08 revision 7a5688e2a2) +PRISM [arm64-darwin25]
+
+Gem installation
+Building native extensions with: '--with-openssl-dir=/opt/homebrew/opt/openssl@3'
+This could take a while...
+Successfully installed eventmachine-1.2.7
+1 gem installed
+Building native extensions. This could take a while...
+Successfully installed msgpack-1.8.7
+Successfully installed sexp_processor-4.17.6
+Successfully installed ruby2ruby-2.6.2
+Successfully installed ruby_parser-3.22.0
+Successfully installed superators19-0.9.3
+Successfully installed backports-3.25.3
+Building native extensions. This could take a while...
+Successfully installed dbm-1.1.0
+1 gem installed
+Successfully installed minitest-6.1.0
+Successfully installed test-unit-3.7.9
+
+System Ruby SDK blocker
+build/blooml-references/gems/extensions/universal-darwin-26/2.6.0/msgpack-1.1.0/mkmf.log:/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk/System/Library/Frameworks/Ruby.framework/Versions/2.6/usr/include/ruby-2.6.0/ruby/ruby.h:24:10: fatal error: 'ruby/config.h' file not found
+build/blooml-references/gems/extensions/universal-darwin-26/2.6.0/eventmachine-1.2.5/mkmf.log:/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk/System/Library/Frameworks/Ruby.framework/Versions/2.6/usr/include/ruby-2.6.0/ruby/ruby.h:24:10: fatal error: 'ruby/config.h' file not found

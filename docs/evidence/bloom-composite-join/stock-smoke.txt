@@ -1,0 +1,6 @@
+Stock Metadata reported leader broker 1
+Stock producer acknowledged offsets [0,3)
+Stock manually assigned consumer read exact payloads and offsets [0,3)
+Raft node 0 has exactly 1 applied batch entries
+Raft node 1 has exactly 1 applied batch entries
+Raft node 2 has exactly 1 applied batch entries

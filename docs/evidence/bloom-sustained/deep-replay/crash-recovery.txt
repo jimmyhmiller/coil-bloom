@@ -1,0 +1,5 @@
+torn-tail exact_batch=1 reply_sha256=69ab5c8194fee78b8091da8cae555c694ca4f8f3c85b43265c53464b413e6dec
+torn-tail exact_batch=4125 reply_sha256=3784cc699151489538155df969fabc195dea52b7c5a61c507dd6fc9645c88475
+process-crash exact_batch=1 reply_sha256=69ab5c8194fee78b8091da8cae555c694ca4f8f3c85b43265c53464b413e6dec
+process-crash exact_batch=4125 reply_sha256=3784cc699151489538155df969fabc195dea52b7c5a61c507dd6fc9645c88475
+Recovered valid prefix before torn tail and exact old and recent bytes after SIGKILL beyond the old cap

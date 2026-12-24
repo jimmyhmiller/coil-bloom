@@ -1,0 +1,144 @@
+Check output: /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.8Cidyj4C
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.8Cidyj4C/bloom-debug
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.8Cidyj4C/bloom-release
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.8Cidyj4C/bloom-node
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.8Cidyj4C/bloom-replay-debug
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.8Cidyj4C/bloom-replay
+bound 127.0.0.1:41272
+ticks 81 timers 60 sent 20 received 20 rejected 0 dropped 0 echoes 0
+bound 127.0.0.1:41273
+ticks 40 timers 20 sent 20 received 19 rejected 0 dropped 0 echoes 19
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.8Cidyj4C/bloom-net
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.8Cidyj4C/bloom-durable-node
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.8Cidyj4C/bloom-vote-node
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.8Cidyj4C/bloom-receipts-debug
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.8Cidyj4C/bloom-receipts
+a wrong token, wrong value, or missing paired receipt withheld the positive reply
+missing or invalid durable image
+answer i=1 i=1 s=original i=10
+answer i=3 i=2 s=original i=10
+answer i=5 i=2 s=published i=40
+answer i=6 i=0 s=refused i=60
+answer i=7 i=2 s=published i=40
+answer i=15 i=0 s=left i=90
+answer i=17 i=2 s=published i=40
+answer i=8 i=1 s=retried i=80
+missing or invalid durable image
+missing or invalid durable image
+both SIGKILL cuts withheld replies; the two durable relations reloaded atomically
+vote_answer i=3 i=2 i=0
+vote_answer i=4 i=3 i=0
+vote_answer i=5 i=3 i=0
+vote_answer i=6 i=3 i=0
+vote_answer i=8 i=3 i=1
+vote_answer i=9 i=3 i=0
+vote_answer i=10 i=3 i=1
+vote_answer i=11 i=4 i=1
+vote_answer i=12 i=4 i=0
+vote_answer i=13 i=4 i=0
+vote_answer i=14 i=4 i=1
+compiled RequestVote preserved term and candidate across restarts and withheld a grant on storage failure
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.8Cidyj4C/bloom-election-node
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.8Cidyj4C/bloom-election-replay-debug
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.8Cidyj4C/bloom-election-replay
+node 0 1 follower 127.0.0.1:43704
+node 1 1 leader 127.0.0.1:43704
+node 2 1 follower 127.0.0.1:43704
+elected live leader 1 in term 1; all three nodes report it
+node 0 1 follower 127.0.0.1:43704
+node 1 1 leader 127.0.0.1:43704
+node 2 1 follower 127.0.0.1:43704
+heartbeats kept all three nodes in term 1 through a full election timeout
+client_reply i=11 i=1 i=1 i=101 i=1
+node 0 read_reply i=100 i=1 i=1 i=1 i=1 i=1 i=101
+node 1 read_reply i=100 i=1 i=1 i=1 i=1 i=1 i=101
+node 2 read_reply i=100 i=1 i=1 i=1 i=1 i=1 i=101
+node 1 read_reply i=100 i=3 i=1 i=1 i=2 i=0 i=0
+isolated leader stored a divergent two-entry suffix without acknowledging either request
+node 0 2 leader 127.0.0.1:43703
+node 2 2 follower 127.0.0.1:43703
+killed leader 1; elected 0 in term 2 with two survivors
+client_reply i=21 i=2 i=2 i=909 i=1
+node 0 2 leader 127.0.0.1:43703
+node 1 2 follower 127.0.0.1:43703
+node 2 2 follower 127.0.0.1:43703
+restarted node 1 rejoined as follower of 0 in term 2
+node 0 read_reply i=100 i=2 i=2 i=2 i=1 i=1 i=101
+node 0 read_reply i=100 i=2 i=2 i=2 i=2 i=2 i=909
+node 0 read_reply i=100 i=2 i=2 i=2 i=3 i=0 i=0
+node 1 read_reply i=100 i=2 i=2 i=2 i=1 i=1 i=101
+node 1 read_reply i=100 i=2 i=2 i=2 i=2 i=2 i=909
+node 1 read_reply i=100 i=2 i=2 i=2 i=3 i=0 i=0
+node 2 read_reply i=100 i=2 i=2 i=2 i=1 i=1 i=101
+node 2 read_reply i=100 i=2 i=2 i=2 i=2 i=2 i=909
+node 2 read_reply i=100 i=2 i=2 i=2 i=3 i=0 i=0
+all three applied the same prefix; the rejoining node removed both conflicting rows
+node 1 read_reply i=100 i=2 i=2 i=2 i=2 i=2 i=909
+the second restart recovered the repaired log, commit index and applied rows
+node 1 3 leader 127.0.0.1:43704
+node 2 3 follower 127.0.0.1:43704
+killed the replacement alone; 1 in term 3 acknowledged client_reply i=31 i=3 i=3 i=404 i=1
+node 1 read_reply i=100 i=3 i=3 i=3 i=3 i=3 i=404
+node 2 read_reply i=100 i=3 i=3 i=3 i=3 i=3 i=404
+160-171: two persisted self-votes, cross-requests denied, third member unreachable, no leader
+350-363: later request overtook term 1; duplicate self, duplicate refusals and stale grants made no quorum
+365-367: one distinct remote grant elected the leader; replayed copies added no votes
+374-375: reopened the third member's synced store and refused a different same-term candidate
+550-575: a higher-term candidate forced the old leader to persist term 3 and stop heartbeats
+560-575: a rejected heartbeat carrying term 4 also forced a leader to persist and step down
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.8Cidyj4C/bloom-election-duplicate
+distinct-voter check failed: one voter produced a quorum
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.8Cidyj4C/bloom-election-unsynced
+durability fence failed before self-vote completion
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.8Cidyj4C/bloom-replication-replay-debug
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.8Cidyj4C/bloom-replication-replay
+160-200: term 1 entry (1,1,101) synced on A and B; no delivered replica reply, commit or client success
+400-450: term 2 leader B confirmed index 1 on C; duplicate success, delayed rejection and stale term 1 append preserved match=1, next=2, commit=0, apply=0
+451-500: stale result could not certify index 2; real term 2 response let B durably commit the prefix through index 2
+525-625: B and C applied indices 1 and 2 in order; B emitted success only after application 2 synced
+640: B reopened the synced commit and applied prefix without reissuing client success
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.8Cidyj4C/bloom-replication-without-term-guard
+current-term guard failed: an older-term majority proposed a commit
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/binding.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/binding.bloom:6:29: unbound tuple variable
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/operator.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/operator.bloom:5:10: asynchronous merge requires a channel target, persistence effect, or stream output, and all require <~
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/width.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/width.bloom:5:12: tuple width does not match collection
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/schema.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/schema.bloom:2:28: duplicate column
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/negation.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/negation.bloom:7:23: same-tick dependency cycle through negation or aggregation or value generation
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/aggregate.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/aggregate.bloom:5:13: same-tick dependency cycle through negation or aggregation or value generation
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/parse.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/parse.bloom:5:7: expected one of character in class, '<+-', '<-+', '<=', '<+', '<-', '<~'
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/location.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/location.bloom:2:3: addressed channel requires one @ column
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/readonly.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/readonly.bloom:5:3: periodic collection is read-only
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/duration.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/duration.bloom:2:21: period requires whole milliseconds
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/include.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/include.bloom:3:11: include requires an earlier module in this file
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/growth.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/growth.bloom:5:14: same-tick dependency cycle through negation or aggregation or value generation
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/direct-write.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/direct-write.bloom:5:3: durable collection requires a persist effect
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/fake-receipt.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/fake-receipt.bloom:6:3: persistence completion is read-only
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/persist-target.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/persist-target.bloom:3:20: persist requires a durable target
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/persist-type.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/persist-type.bloom:2:29: expected i64, text, or time
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/byte-arity.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/byte-arity.bloom:6:29: wrong number of arguments to byte primitive
+Bud syntax: recursive closure, tick isolation, deferred updates, asynchronous boundary, stratified notin/argmin, upstream RescanNotInMix and TemporalBudTest, keyed conflicts and BloomL lmax passed
+A mono=25 wall=1000 timer=0 ping=sent
+B mono=75 ping=held malformed_and_wrong_destination=rejected
+B mono=125 timer_events=1 delayed_input_copies=2 visible_pings=1 outgoing_pongs=1
+B mono=150 cross_tick_duplicate=visible outgoing_pongs=1
+A mono=175 wall=900 delayed_echo=1 original_timestamp=1000
+A replayed_echo=1 persistent_seen=1
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.8Cidyj4C/bloom-kafka-debug
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.8Cidyj4C/bloom-kafka-release
+Split length and split request body stayed pending; ApiVersions v4 received v0-format UNSUPPORTED_VERSION
+Five coalesced frames kept order and correlation; broker-only, all-topic, known and unknown Metadata v4 decoded exactly
+Malformed lengths, header, boolean, version and out-of-scope batches closed only their own connections
+Split length and split request body stayed pending; ApiVersions v4 received v0-format UNSUPPORTED_VERSION
+Five coalesced frames kept order and correlation; broker-only, all-topic, known and unknown Metadata v4 decoded exactly
+Malformed lengths, header, boolean, version and out-of-scope batches closed only their own connections
+bloom
+	Metadata(3): 4 [usable: 4],
+	ApiVersions(18): 0 [usable: 0],
+DEBUG org.apache.kafka.clients.NetworkClient - [AdminClient clientId=adminclient-1] Sending API_VERSIONS request with header RequestHeader(apiKey=API_VERSIONS, apiVersion=4, clientId=adminclient-1, correlationId=0, headerVersion=2) and timeout 3600000 to node -1: ApiVersionsRequestData(clientSoftwareName='apache-kafka-java', clientSoftwareVersion='4.0.0')
+DEBUG org.apache.kafka.clients.NetworkClient - [AdminClient clientId=adminclient-1] Sending API_VERSIONS request with header RequestHeader(apiKey=API_VERSIONS, apiVersion=0, clientId=adminclient-1, correlationId=1, headerVersion=1) and timeout 3600000 to node -1: ApiVersionsRequestData(clientSoftwareName='apache-kafka-java', clientSoftwareVersion='4.0.0')
+DEBUG org.apache.kafka.clients.NetworkClient - [AdminClient clientId=adminclient-1] Sending METADATA request with header RequestHeader(apiKey=METADATA, apiVersion=4, clientId=adminclient-1, correlationId=2, headerVersion=1) and timeout 29596 to node -1: MetadataRequestData(topics=[], allowAutoTopicCreation=true, includeClusterAuthorizedOperations=false, includeTopicAuthorizedOperations=false)
+DEBUG org.apache.kafka.clients.NetworkClient - [AdminClient clientId=adminclient-1] Received API_VERSIONS response from node -1 for request with header RequestHeader(apiKey=API_VERSIONS, apiVersion=4, clientId=adminclient-1, correlationId=0, headerVersion=2): ApiVersionsResponseData(errorCode=35, apiKeys=[ApiVersion(apiKey=18, minVersion=0, maxVersion=0)], throttleTimeMs=0, supportedFeatures=[], finalizedFeaturesEpoch=-1, finalizedFeatures=[], zkMigrationReady=false)
+DEBUG org.apache.kafka.clients.NetworkClient - [AdminClient clientId=adminclient-1] Received API_VERSIONS response from node -1 for request with header RequestHeader(apiKey=API_VERSIONS, apiVersion=0, clientId=adminclient-1, correlationId=1, headerVersion=1): ApiVersionsResponseData(errorCode=0, apiKeys=[ApiVersion(apiKey=3, minVersion=4, maxVersion=4), ApiVersion(apiKey=18, minVersion=0, maxVersion=0)], throttleTimeMs=0, supportedFeatures=[], finalizedFeaturesEpoch=-1, finalizedFeatures=[], zkMigrationReady=false)
+DEBUG org.apache.kafka.clients.NetworkClient - [AdminClient clientId=adminclient-1] Received METADATA response from node 0 for request with header RequestHeader(apiKey=METADATA, apiVersion=4, clientId=adminclient-1, correlationId=5, headerVersion=1): MetadataResponseData(throttleTimeMs=0, brokers=[MetadataResponseBroker(nodeId=0, host='127.0.0.1', port=41689, rack=null)], clusterId='AHAs0diZRmWnp0KekztzBA', controllerId=-1, topics=[MetadataResponseTopic(errorCode=0, name='bloom', topicId=AAAAAAAAAAAAAAAAAAAAAA, isInternal=false, partitions=[MetadataResponsePartition(errorCode=5, partitionIndex=0, leaderId=-1, leaderEpoch=-1, replicaNodes=[], isrNodes=[], offlineReplicas=[])], topicAuthorizedOperations=-2147483648)], clusterAuthorizedOperations=-2147483648, errorCode=0)
+Stock Kafka Admin described bloom partition 0 with no leader, replicas, or ISR
+DEBUG org.apache.kafka.clients.NetworkClient - [AdminClient clientId=adminclient-1] Sending METADATA request with header RequestHeader(apiKey=METADATA, apiVersion=4, clientId=adminclient-1, correlationId=8, headerVersion=1) and timeout 2000 to node 0: MetadataRequestData(topics=[MetadataRequestTopic(topicId=AAAAAAAAAAAAAAAAAAAAAA, name='bloom')], allowAutoTopicCreation=false, includeClusterAuthorizedOperations=false, includeTopicAuthorizedOperations=false)

@@ -1,0 +1,983 @@
+module ReplicatedLog
+  state do
+    durable :journal, [:idx => :i64] => [:entry_term => :i64, :value => :i64, :payload => :bytes, :base => :i64, :end_offset => :i64]
+    durable :watermark, [:slot => :i64] => [:idx => :i64]
+    durable :applied, [:idx => :i64] => [:entry_term => :i64, :value => :i64]
+    persist :store_entry, :journal => :entry_stored
+    persist_delete :remove_entry, :journal => :entry_removed
+    persist :store_commit, :watermark => :commit_stored
+    persist :store_application, :applied => :application_stored
+    durable :last_entry, [:slot => :i64] => [:idx => :i64, :term => :i64]
+    durable :last_applied, [:slot => :i64] => [:idx => :i64]
+    persist :store_last_entry, :last_entry => :last_entry_stored
+    persist :store_last_applied, :last_applied => :last_applied_stored
+    persist_cached :cache_last_entry, :last_entry => :last_entry_cached
+    persist_cached :cache_last_applied, :last_applied => :last_applied_cached
+    scratch :wanted, [:idx]
+    scratch :routes_to_probe, [:peer, :term, :next_idx, :prev]
+    scratch :requested_offsets, [:offset]
+    persist_cached :cache_entry, :journal => :entry_cached
+    persist_delete_cached :cache_remove, :journal => :entry_uncached
+    persist_cached :cache_commit, :watermark => :commit_cached
+    persist_cached :cache_application, :applied => :application_cached
+
+    table :settings, [:slot] => [:profile]
+    table :pipeline, [:slot]
+    table :append_group, [:slot]
+    scratch :single_append, [:slot]
+    scratch :udp_batch, [:channel] => [:limit]
+    scratch :group_channels, udp_batch.schema
+    scratch :serial_mode, [:slot]
+    table :sent_prefix, [:peer] => [:term, :high]
+    scratch :pipe_route, [:peer, :term, :next_idx, :matched]
+    scratch :stable_route, pipe_route.schema
+    scratch :cold_route, pipe_route.schema
+    scratch :serial_entries, [:peer, :term, :prev, :prev_term, :next_idx, :commit]
+    scratch :band_cap, [:peer, :term, :next_idx, :high]
+    scratch :band_missing, band_cap.schema
+    scratch :send_band, [:peer, :term, :first, :last]
+    scratch :band_entry, [:peer, :term, :idx, :prev]
+    scratch :band_probe, [:peer, :term, :idx, :prev, :prev_term]
+    scratch :band_safe, [:peer, :term, :idx, :prev, :prev_term, :commit]
+    scratch :replication_output, [:addr, :peer, :term, :prev, :prev_term, :idx, :entry_term, :value, :commit, :payload, :base, :end_offset]
+    
+    table :wide_send_guard_enabled, [:slot]
+    scratch :wide_send_guard, [:slot]
+    table :wide_sent, [:addr] => [:term, :idx, :retry_at]
+    scratch :guarded_frame, replication_output.schema
+    scratch :held_frame, replication_output.schema
+    scratch :wire_frame, replication_output.schema
+    scratch :new_sent, [:peer, :term, :order, :high]
+    scratch :sent_candidate, new_sent.schema
+    scratch :sent_tip, new_sent.schema
+    scratch :qualified_reply, [:peer, :term, :prev, :matched, :ok]
+    scratch :serial_application, [:idx]
+    scratch :apply_band_start, [:first]
+    scratch :apply_band, [:first, :last]
+    scratch :apply_links, [:prev, :idx, :entry_term, :value]
+    scratch :apply_reachable, applied.schema
+    scratch :apply_order, [:order, :token, :idx, :term, :value]
+    scratch :apply_tip, apply_order.schema
+    scratch :cache_mode, [:slot]
+    scratch :synced_mode, [:slot]
+    table :wide_batches_enabled, [:slot]
+    table :extended_batches_enabled, [:slot]
+    scratch :wide_batches, [:slot]
+    scratch :ordinary_batches, [:slot]
+    scratch :batch_byte_limit, [:limit]
+    scratch :mode_seed, [:slot]
+    scratch :entry_intent, [:token, :idx, :term, :value, :payload, :base, :end_offset]
+    scratch :entry_order, [:order, :token, :idx, :term]
+    scratch :entry_tip, entry_order.schema
+    scratch :delete_intent, entry_intent.schema
+    scratch :commit_intent, [:token, :slot, :idx]
+    scratch :apply_intent, [:token, :idx, :term, :value]
+    scratch :entry_receipt, [:token, :idx, :entry_term, :value, :payload, :base, :end_offset, :ok]
+    scratch :apply_receipt, [:token, :idx, :entry_term, :value, :ok]
+
+    channel :append_entries, [:@addr => :text, :peer => :text, :term => :i64, :prev => :i64, :prev_term => :i64, :idx => :i64, :entry_term => :i64, :value => :i64, :commit => :i64, :payload => :bytes, :base => :i64, :end_offset => :i64]
+    channel :append_result, [:@addr => :text, :peer => :text, :term => :i64, :sent_term => :i64, :prev => :i64, :matched => :i64, :ok => :i64]
+    channel :client_append, [:@addr => :text, :reply_to => :text, :request => :i64, :value => :i64]
+    channel :client_reply, [:@addr => :text, :request => :i64, :idx => :i64, :entry_term => :i64, :value => :i64, :ok => :i64]
+    channel :group_offset_command, [:@addr => :text, :reply_to => :text, :request => :i64, :term => :i64, :operation => :i64, :generation => :i64, :member => :bytes, :payload => :bytes]
+    channel :group_offset_result, [:@addr => :text, :request => :i64, :term => :i64, :error => :i64, :offset => :i64]
+    table :group_membership_enabled, [:slot]
+    scratch :membership_mode, group_membership_enabled.schema
+    channel :group_member_command, [:@addr => :text, :reply_to => :text, :request => :i64, :term => :i64, :operation => :i64, :payload => :bytes]
+    channel :group_member_result, [:@addr => :text, :request => :i64, :term => :i64, :error => :i64, :generation => :i64, :phase => :i64]
+    scratch :membership_request, [:reply_to, :request, :term, :operation, :payload, :group_id, :member, :generation, :assignment]
+    scratch :membership_invalid, membership_request.schema
+    scratch :membership_ready, membership_request.schema
+    scratch :membership_wait, membership_request.schema
+    scratch :membership_valid, membership_request.schema
+    scratch :membership_journal, [:order, :group_id, :member, :generation, :phase, :assignment]
+    scratch :membership_latest, membership_journal.schema
+    scratch :membership_existing, [:reply_to, :request, :term, :operation, :payload, :member, :generation, :assignment, :owner, :last_generation, :phase, :last_assignment]
+    scratch :membership_unadmitted, membership_existing.schema
+    scratch :membership_new, membership_ready.schema
+    scratch :membership_append, [:reply_to, :request, :payload, :marker]
+    scratch :membership_denied, [:reply_to, :request, :term, :error]
+    table :group_offsets_enabled, [:slot]
+    scratch :group_offsets_synced, group_offsets_enabled.schema
+    scratch :manual_offset, [:reply_to, :request, :term, :operation, :payload]
+    scratch :offset_ack, [:reply_to, :request, :term, :idx, :value, :payload]
+    scratch :offset_query, [:reply_to, :request, :term, :idx, :group_id, :topic, :partition]
+    scratch :offset_record, [:idx, :group_id, :topic, :partition, :offset]
+    scratch :offset_candidate, [:reply_to, :request, :term, :order, :offset]
+    scratch :offset_latest, offset_candidate.schema
+    scratch :offset_missing, offset_query.schema
+    channel :client_read, [:@addr => :text, :reply_to => :text, :request => :i64, :idx => :i64]
+    channel :read_reply, [:@addr => :text, :request => :i64, :tail => :i64, :commit => :i64, :applied => :i64, :idx => :i64, :entry_term => :i64, :value => :i64]
+
+    channel :batch_append, [:@addr => :text, :reply_to => :text, :request => :i64, :records => :i64, :payload => :bytes]
+    channel :batch_append_cached, [:@addr => :text, :reply_to => :text, :request => :i64, :records => :i64, :payload => :bytes]
+    channel :batch_ack, [:@addr => :text, :request => :i64, :idx => :i64, :entry_term => :i64, :base => :i64, :end_offset => :i64, :ok => :i64]
+    channel :batch_read, [:@addr => :text, :reply_to => :text, :request => :i64, :offset => :i64]
+    channel :batch_data, [:@addr => :text, :request => :i64, :idx => :i64, :entry_term => :i64, :base => :i64, :end_offset => :i64, :payload => :bytes]
+
+    channel :read_partition, [:@addr => :text, :reply_to => :text, :request => :i64, :generation => :i64, :offset => :i64]
+    channel :partition_data, [:@addr => :text, :peer => :text, :request => :i64, :generation => :i64, :term => :i64, :error => :i64, :high => :i64, :offset => :i64, :base => :i64, :end_offset => :i64, :payload => :bytes]
+    scratch :partition_query, [:reply_to, :request, :generation, :offset, :term]
+    scratch :not_partition_leader, partition_query.schema
+    scratch :partition_watermark, [:reply_to, :request, :generation, :offset, :term, :high]
+    scratch :partition_found, [:reply_to, :request, :generation, :term, :high, :offset, :base, :end_offset, :payload]
+    scratch :partition_empty, partition_watermark.schema
+    scratch :watermark_row, [:high]
+
+    table :empty_payload, [:payload]
+    scratch :visible_batch, [:idx, :entry_term, :base, :end_offset, :payload]
+    scratch :batch_query, [:reply_to, :request, :offset]
+    scratch :batch_found, [:reply_to, :request, :offset, :idx, :term, :base, :end_offset, :payload]
+    scratch :batch_missing, batch_query.schema
+
+    table :zero, [:slot] => [:idx]
+    table :origin, [:idx] => [:entry_term, :value, :payload, :base, :end_offset]
+    scratch :log_rows, origin.schema
+    scratch :initial_tail, zero.schema
+    scratch :candidate_batch, origin.schema
+    scratch :tail, [:last_term, :last_index]
+    scratch :application_tail, [:idx]
+    scratch :initial_application, zero.schema
+    scratch :committed, zero.schema
+    scratch :positions, [:slot, :last_index, :commit, :applied]
+    scratch :client_position, [:reply_to, :request, :idx, :tail, :commit, :applied]
+    scratch :unapplied_query, client_position.schema
+
+    scratch :incoming_append, [:peer, :term, :prev, :prev_term, :idx, :entry_term, :value, :commit, :payload, :base, :end_offset]
+    scratch :incoming_result, [:peer, :term, :sent_term, :prev, :matched, :ok]
+    table :held_append, incoming_append.schema
+    scratch :ready_append, incoming_append.schema
+    scratch :prefix_ok, incoming_append.schema
+    scratch :wrong_prefix, incoming_append.schema
+    scratch :unmatched_entry, incoming_append.schema
+    scratch :matching_entry, incoming_append.schema
+    scratch :same_identity, incoming_append.schema
+    scratch :replacing_committed, incoming_append.schema
+    scratch :blocked_rewrite, incoming_append.schema
+    scratch :rewrite_candidate, incoming_append.schema
+    scratch :rewrite, incoming_append.schema
+    scratch :rewrite_with_suffix, incoming_append.schema
+    table :pending_append, [:token] => [:peer, :term, :prev, :idx, :entry_term, :value, :commit, :payload, :base, :end_offset]
+    scratch :finished_append, pending_append.schema
+    scratch :confirmed, [:peer, :term, :prev, :verified, :commit]
+
+    table :replica, [:peer] => [:term, :next_idx, :matched]
+    scratch :leader_route, replica.schema
+    scratch :initial_route, replica.schema
+    scratch :send_route, replica.schema
+    scratch :probe, [:peer, :term, :prev, :prev_term, :next_idx]
+    scratch :safe_send, [:peer, :term, :prev, :prev_term, :next_idx, :commit]
+    scratch :with_entry, safe_send.schema
+    scratch :empty_probe, safe_send.schema
+    scratch :response, [:peer, :term, :prev, :matched, :ok]
+    scratch :eligible_success, response.schema
+    scratch :cache_matches, [:idx]
+    scratch :forward, replica.schema
+    scratch :backtrack, replica.schema
+    scratch :leader_match, [:idx]
+    scratch :commit_max, [:order, :idx]
+    scratch :leader_candidate, [:order, :idx, :entry_term]
+    scratch :commit_candidate, commit_max.schema
+    scratch :next_application, [:idx]
+    scratch :apply_ready, [:slot]
+    scratch :commit_ready, [:term]
+    scratch :commit_receipt, [:token, :slot, :idx, :ok]
+    scratch :new_local_entry, [:term]
+    scratch :role_route_change, [:peer, :term]
+    scratch :reprobe, role_route_change.schema
+    scratch :commit_route, [:term]
+    scratch :apply_row, applied.schema
+    scratch :log_position, [:last_index, :commit]
+
+    scratch :client_body, [:reply_to, :request, :value, :payload, :records]
+    table :producer_cache_enabled, [:slot]
+    scratch :producer_cache_mode, [:slot]
+    scratch :producer_cache_disabled, [:slot]
+    scratch :producer_mode, [:slot]
+    table :producer_barrier_enabled, [:slot]
+    scratch :producer_barrier_mode, [:slot]
+    scratch :producer_barrier_slot, [:term, :prior]
+    scratch :leader_write, [:reply_to, :request, :value, :payload, :records, :term]
+    scratch :barrier_waiting_write, leader_write.schema
+    scratch :client_leader, [:reply_to, :request, :value, :payload, :records, :term]
+    scratch :client_single, client_leader.schema
+    scratch :group_rows, client_leader.schema
+    scratch :group_slots, [:reply_to, :request, :value, :payload, :records, :term, :ordinal]
+    scratch :group_requested, [:slot]
+    scratch :group_tail, [:last_index]
+    scratch :group_head, [:idx, :end_offset]
+    scratch :client_slot, [:prior, :term, :reply_to, :request, :value, :payload, :records]
+    scratch :client_intent, [:idx] => [:term, :reply_to, :request, :value, :payload, :base, :end_offset]
+    scratch :group_first, client_intent.schema
+    scratch :group_second, client_intent.schema
+    scratch :group_third, client_intent.schema
+    scratch :group_fourth, client_intent.schema
+    scratch :group_denied, group_rows.schema
+    table :pending_client, client_intent.schema
+    scratch :client_failed, client_intent.schema
+    scratch :client_denied, client_intent.schema
+    scratch :answered, client_intent.schema
+    channel :allocate_producer, [:@addr => :text, :reply_to => :text, :request => :i64]
+    channel :producer_allocated, [:@addr => :text, :request => :i64, :producer_id => :i64, :term => :i64, :ok => :i64]
+    table :producer_marker, [:payload]
+    channel :check_producer, [:@addr => :text, :reply_to => :text, :request => :i64, :pid => :i64]
+    channel :producer_checked, [:@addr => :text, :peer => :text, :request => :i64, :pid => :i64, :term => :i64, :error => :i64]
+    channel :authorized_append, [:@addr => :text, :reply_to => :text, :request => :i64, :payload => :bytes]
+    scratch :sequence_scoped, [:reply_to, :request, :marker]
+    scratch :producer_authority_request, [:reply_to, :request, :pid]
+    scratch :producer_lookup, [:reply_to, :request, :pid, :term]
+    scratch :producer_lookup_entry, [:reply_to, :request, :pid, :term, :entry_term]
+    scratch :producer_known, producer_lookup.schema
+    scratch :producer_missing, producer_lookup.schema
+    scratch :producer_unavailable, check_producer.schema
+    channel :sequenced_append, [:@addr => :text, :reply_to => :text, :request => :i64, :payload => :bytes]
+    scratch :sequence_input, sequenced_append.schema
+    channel :sequence_reserved, [:@addr => :text, :peer => :text, :request => :i64, :term => :i64, :idx => :i64]
+    channel :sequenced_ack, [:@addr => :text, :request => :i64, :idx => :i64, :term => :i64, :base => :i64, :end_offset => :i64, :error => :i64]
+    scratch :wide_sequence_mode, [:slot]
+    scratch :narrow_sequence_mode, [:slot]
+    scratch :standard_wide_sequence, [:slot]
+    scratch :sequence_byte_limit, [:limit, :records]
+    scratch :sequence_header, [:reply_to, :request, :payload, :pid, :epoch, :sequence, :records]
+    scratch :sequence_offer, sequence_header.schema
+    scratch :sequence_invalid, sequenced_append.schema
+    scratch :sequence_epoch_zero, sequence_header.schema
+    scratch :sequence_leader, [:reply_to, :request, :payload, :pid, :epoch, :sequence, :records, :term]
+    scratch :sequence_unavailable, sequence_epoch_zero.schema
+    scratch :sequence_term, [:term]
+    scratch :sequence_fenced, sequence_leader.schema
+    table :sequence_window_enabled, [:slot]
+    scratch :sequence_window_mode, [:slot]
+    scratch :sequence_window, sequence_leader.schema
+    scratch :sequence_admissible, sequence_leader.schema
+    scratch :sequence_settled, sequence_leader.schema
+    scratch :sequence_slots, [:term]
+    scratch :sequence_in_progress, [:reply_to, :request]
+    scratch :sequence_unmatched_pending, sequence_leader.schema
+    scratch :sequence_candidate, sequence_leader.schema
+    scratch :sequence_saturated, sequence_leader.schema
+    scratch :sequence_retry, sequence_leader.schema
+    scratch :sequence_allocation, [:reply_to, :request, :idx, :entry_term]
+    scratch :sequence_authorized, [:reply_to, :request]
+    scratch :sequence_unknown, sequence_leader.schema
+    scratch :sequence_open, sequence_leader.schema
+    table :sequence_index_enabled, [:slot]
+    table :sequence_index_started, [:slot]
+    scratch :sequence_index_build, [:slot]
+    scratch :sequence_index_recovered, applied.schema
+    scratch :sequence_index_applied, applied.schema
+    scratch :sequence_index_delta, [:idx, :entry_term, :pid, :epoch, :marker, :sequence, :order]
+    keyed_table :sequence_retry_index, [:key => :bytes] => [:idx => :i64, :entry_term => :i64]
+    keyed_table :sequence_tip_index, [:key => :bytes] => [:order => :i64]
+    scratch :sequence_delta_keys, [:key, :idx, :entry_term]
+    scratch :sequence_delta_tip, [:key, :order]
+    scratch :sequence_tip_proposal, sequence_delta_tip.schema
+    scratch :sequence_tip_update, sequence_delta_tip.schema
+    scratch :indexed_scope, [:reply_to, :request, :pid, :epoch, :marker, :retry_key, :tip_key]
+    scratch :indexed_sequence_range, [:applied, :tail]
+    scratch :indexed_request, indexed_scope.schema
+    scratch :legacy_sequence_request, sequence_leader.schema
+    scratch :sequence_retry_rows, [:reply_to, :request, :idx, :entry_term]
+    scratch :sequence_pending_keys, [:reply_to, :request, :pid, :epoch, :marker, :idx]
+    scratch :sequence_entries, [:reply_to, :request, :idx, :entry_term, :base, :end_offset, :payload, :sequence]
+    scratch :sequence_history, sequence_entries.schema
+    scratch :sequence_match, [:reply_to, :request, :idx, :term, :base, :end_offset, :error]
+    scratch :sequence_unmatched, sequence_leader.schema
+    scratch :sequence_order, [:reply_to, :request, :order]
+    scratch :sequence_frontier, sequence_order.schema
+    scratch :sequence_missing, sequence_leader.schema
+    scratch :sequence_next, sequence_order.schema
+    scratch :sequence_new, sequence_leader.schema
+    scratch :sequence_gap, sequence_leader.schema
+    scratch :sequence_scoped_gap, sequence_leader.schema
+    scratch :sequence_rejected, sequence_leader.schema
+    scratch :sequence_conflict, sequence_leader.schema
+  end
+
+  bootstrap do
+    zero <= [[0, 0]]
+    empty_payload <= [[retain_bytes(concat_bytes())]]
+    producer_marker <= [[retain_bytes(bytes_literal('producer-id'))]]
+    origin <= [[0, 0, 0, retain_bytes(concat_bytes()), 0, 0]]
+  end
+
+  bloom :persistence_profile do
+    cache_mode <= settings { |c| [c.slot] if c.profile == 'page-cache' }
+    mode_seed <= zero { |z| [z.slot] }
+    synced_mode <= mode_seed.notin(cache_mode, :slot => :slot)
+    serial_mode <= mode_seed.notin(pipeline, :slot => :slot)
+    single_append <= mode_seed.notin(append_group, :slot => :slot)
+    group_channels <= [['batch_append', 4], ['batch_append_cached', 4]]
+    udp_batch <= (group_channels * append_group).pairs() { |c, m| [c.channel, c.limit] }
+    store_entry <~ (entry_intent * synced_mode).pairs() { |e, m| [e.token, e.idx, e.term, e.value, e.payload, e.base, e.end_offset] }
+    cache_entry <~ (entry_intent * cache_mode).pairs() { |e, m| [e.token, e.idx, e.term, e.value, e.payload, e.base, e.end_offset] }
+    remove_entry <~ (delete_intent * synced_mode).pairs() { |e, m| [e.token, e.idx, e.term, e.value, e.payload, e.base, e.end_offset] }
+    cache_remove <~ (delete_intent * cache_mode).pairs() { |e, m| [e.token, e.idx, e.term, e.value, e.payload, e.base, e.end_offset] }
+    store_commit <~ (commit_intent * synced_mode).pairs() { |e, m| [e.token, e.slot, e.idx] }
+    cache_commit <~ (commit_intent * cache_mode).pairs() { |e, m| [e.token, e.slot, e.idx] }
+    store_application <~ (apply_intent * synced_mode).pairs() { |e, m| [e.token, e.idx, e.term, e.value] }
+    cache_application <~ (apply_intent * cache_mode).pairs() { |e, m| [e.token, e.idx, e.term, e.value] }
+    entry_order <= entry_intent { |e| [0 - e.idx, e.token, e.idx, e.term] }
+    entry_tip <= entry_order.argmin([], :order)
+    store_last_entry <~ (entry_tip * synced_mode).pairs() { |e, m| [e.token, 0, e.idx, e.term] }
+    cache_last_entry <~ (entry_tip * cache_mode).pairs() { |e, m| [e.token, 0, e.idx, e.term] }
+    store_last_applied <~ (apply_tip * synced_mode).pairs() { |e, m| [e.token, 0, e.idx] }
+    cache_last_applied <~ (apply_tip * cache_mode).pairs() { |e, m| [e.token, 0, e.idx] }
+    entry_receipt <= entry_stored
+    entry_receipt <= entry_cached
+    commit_receipt <= commit_stored
+    commit_receipt <= commit_cached
+    apply_receipt <= application_stored
+    apply_receipt <= application_cached
+  end
+
+  bloom :log_positions do
+    # Materialize only the predecessor rows that this tick needs. The
+    # durable frontiers are updated atomically with their respective edits.
+    wanted <= ready_append { |r| [r.prev] }
+    wanted <= routes_to_probe { |r| [r.prev] }
+    wanted <= band_entry { |r| [r.prev] }
+    wanted <= application_tail { |a| [a.idx] }
+    wanted <= producer_barrier_slot { |q| [q.prior] }
+    wanted <= client_slot { |q| [q.prior] }
+    wanted <= group_tail { |t| [t.last_index] }
+    log_rows <= (wanted * origin).pairs(:idx => :idx) { |w, e| [e.idx, e.entry_term, e.value, e.payload, e.base, e.end_offset] }
+    log_rows <= (wanted * journal).pairs(:idx => :idx) { |w, e| [e.idx, e.entry_term, e.value, e.payload, e.base, e.end_offset] }
+    initial_tail <= zero.notin(last_entry, :slot => :slot)
+    tail <= initial_tail { |z| [0, 0] }
+    tail <= last_entry { |e| [e.term, e.idx] }
+
+    committed <= zero.notin(watermark, :slot => :slot)
+    committed <= watermark
+    initial_application <= zero.notin(last_applied, :slot => :slot)
+    application_tail <= initial_application { |a| [a.idx] }
+    application_tail <= last_applied { |a| [a.idx] }
+    log_position <= (tail * committed).pairs() { |l, c| [l.last_index, c.idx] }
+    positions <= (log_position * application_tail).pairs() { |p, a| [0, p.last_index, p.commit, a.idx] }
+    client_position <= (client_read * positions).pairs() { |q, p| [q.reply_to, q.request, q.idx, p.last_index, p.commit, p.applied] }
+    unapplied_query <= client_position.notin(applied, :idx => :idx)
+    # A positive index appears in this diagnostic only after durable application.
+    read_reply <~ (client_position * applied).pairs(:idx => :idx) { |q, e| [q.reply_to, q.request, q.tail, q.commit, q.applied, q.idx, e.entry_term, e.value] }
+    read_reply <~ unapplied_query { |q| [q.reply_to, q.request, q.tail, q.commit, q.applied, q.idx, 0, 0] }
+
+    requested_offsets <= batch_query { |q| [q.offset] }
+    requested_offsets <= partition_query { |q| [q.offset] }
+    candidate_batch <= (requested_offsets * journal).pairs() { |r, e| [e.idx, e.entry_term, e.value, e.payload, e.base, e.end_offset] if r.offset >= e.base && r.offset < e.end_offset }
+    visible_batch <= (candidate_batch * applied).pairs(:idx => :idx, :entry_term => :entry_term) { |e, a| [e.idx, e.entry_term, e.base, e.end_offset, e.payload] }
+    batch_query <= batch_read { |q| [q.reply_to, q.request, q.offset] }
+    batch_found <= (batch_query * visible_batch).pairs() do |q, e|
+      [q.reply_to, q.request, q.offset, e.idx, e.entry_term, e.base, e.end_offset, e.payload] if q.offset >= e.base && q.offset < e.end_offset
+    end
+    batch_missing <= batch_query.notin(batch_found, :offset => :offset)
+    batch_data <~ batch_found { |r| [r.reply_to, r.request, r.idx, r.term, r.base, r.end_offset, r.payload] }
+    batch_data <~ (batch_missing * empty_payload).pairs() { |q, z| [q.reply_to, q.request, 0, 0, 0, 0, z.payload] }
+
+    # Fetch observes only the local applied prefix while the server is leader.
+    watermark_row <= (application_tail * log_rows).pairs(:idx => :idx) { |a, e| [e.end_offset] }
+    partition_query <= (read_partition * view).pairs() { |q, v| [q.reply_to, q.request, q.generation, q.offset, v.term] if v.role == 'leader' }
+    partition_watermark <= (partition_query * watermark_row).pairs() { |q, w| [q.reply_to, q.request, q.generation, q.offset, q.term, w.high] }
+    partition_found <= (partition_watermark * visible_batch).pairs() do |q, e|
+      [q.reply_to, q.request, q.generation, q.term, q.high, q.offset, e.base, e.end_offset, e.payload] if q.offset >= e.base && q.offset < e.end_offset
+    end
+    partition_empty <= partition_watermark.notin(partition_found, :request => :request, :generation => :generation, :reply_to => :reply_to, :offset => :offset)
+    partition_data <~ partition_found { |r| [r.reply_to, ip_port, r.request, r.generation, r.term, 0, r.high, r.offset, r.base, r.end_offset, r.payload] }
+    partition_data <~ (partition_empty * empty_payload).pairs() { |r, z| [r.reply_to, ip_port, r.request, r.generation, r.term, 0, r.high, r.offset, r.high, r.high, z.payload] if r.offset == r.high }
+    partition_data <~ (partition_empty * empty_payload).pairs() { |r, z| [r.reply_to, ip_port, r.request, r.generation, r.term, 1, r.high, r.offset, r.high, r.high, z.payload] if r.offset < 0 || r.offset > r.high }
+    not_partition_leader <= (read_partition * view).pairs() { |q, v| [q.reply_to, q.request, q.generation, q.offset, v.term] if v.role != 'leader' }
+    partition_data <~ (not_partition_leader * empty_payload).pairs() { |q, z| [q.reply_to, ip_port, q.request, q.generation, q.term, 6, -1, q.offset, 0, 0, z.payload] }
+  end
+
+  bloom :receive_append do
+    incoming_append <= (append_entries * members).pairs(:peer => :peer) do |r, m|
+      [r.peer, r.term, r.prev, r.prev_term, r.idx, r.entry_term, r.value, r.commit, r.payload, r.base, r.end_offset] if r.peer != ip_port && r.term > 0 && r.prev >= 0 && r.prev <= 9223372036854775806 && r.prev_term >= 0 && r.prev_term <= r.term && r.commit >= 0 && r.commit <= 9223372036854775806 && (r.idx == 0 || (r.idx == r.prev + 1 && r.idx <= 9223372036854775806 && r.base >= 0 && r.end_offset >= r.base && r.entry_term >= r.prev_term && r.entry_term > 0 && r.entry_term <= r.term))
+    end
+    incoming_result <= (append_result * members).pairs(:peer => :peer) do |r, m|
+      [r.peer, r.term, r.sent_term, r.prev, r.matched, r.ok] if r.peer != ip_port && r.term >= 0 && r.sent_term > 0 && r.prev >= 0 && r.prev <= 9223372036854775806 && ((r.ok == 0 && r.matched == 0) || ((r.ok == 1 || r.ok == 2) && r.term == r.sent_term && r.matched <= 9223372036854775806 && (r.matched == r.prev || r.matched == r.prev + 1)))
+    end
+
+    held_append <+ (incoming_append * current).pairs() { |r, h| [r.peer, r.term, r.prev, r.prev_term, r.idx, r.entry_term, r.value, r.commit, r.payload, r.base, r.end_offset] if r.term > h.term }
+    held_append <- (held_append * finished).pairs(:peer => :peer, :term => :term) { |r, f| [r.peer, r.term, r.prev, r.prev_term, r.idx, r.entry_term, r.value, r.commit, r.payload, r.base, r.end_offset] if f.action == 'append' }
+    ready_append <= (held_append * done).pairs(:peer => :peer, :term => :term) { |r, d| [r.peer, r.term, r.prev, r.prev_term, r.idx, r.entry_term, r.value, r.commit, r.payload, r.base, r.end_offset] if d.action == 'append' }
+    ready_append <= (incoming_append * current).pairs(:term => :term) { |r, h| [r.peer, r.term, r.prev, r.prev_term, r.idx, r.entry_term, r.value, r.commit, r.payload, r.base, r.end_offset] }
+    append_result <~ (incoming_append * current).pairs() { |r, h| [r.peer, ip_port, h.term, r.term, r.prev, 0, 0] if r.term < h.term }
+
+    prefix_ok <= (ready_append * log_rows * sequence_byte_limit).pairs(ready_append.prev => log_rows.idx, ready_append.prev_term => log_rows.entry_term) do |r, e, b|
+      [r.peer, r.term, r.prev, r.prev_term, r.idx, r.entry_term, r.value, r.commit, r.payload, r.base, r.end_offset] if r.idx == 0 || (r.base == e.end_offset && r.end_offset - r.base <= b.records && ((r.base == r.end_offset && (bytes_size(r.payload) == 0 || (r.value == -1 && r.payload == bytes_literal('producer-id')) || (r.value <= -7 && r.value >= -10 && bytes_size(r.payload) >= 10 && bytes_size(r.payload) <= 547) || ((r.value == -5 || r.value == -6) && bytes_size(r.payload) >= 18 && bytes_size(r.payload) <= 520 && u16be_at(r.payload, 0) >= 1 && u16be_at(r.payload, 0) <= 255 && u16be_at(r.payload, 2) >= 1 && u16be_at(r.payload, 2) <= 249 && 16 + u16be_at(r.payload, 0) + u16be_at(r.payload, 2) == bytes_size(r.payload)))) || (r.base < r.end_offset && bytes_size(r.payload) > 0)))
+    end
+    wrong_prefix <= ready_append.notin(prefix_ok, :peer => :peer)
+    append_result <~ wrong_prefix { |r| [r.peer, ip_port, r.term, r.term, r.prev, 0, 0] }
+
+    matching_entry <= (prefix_ok * journal).pairs(:idx => :idx, :entry_term => :entry_term, :value => :value, :payload => :payload, :base => :base, :end_offset => :end_offset) { |r, e| [r.peer, r.term, r.prev, r.prev_term, r.idx, r.entry_term, r.value, r.commit, r.payload, r.base, r.end_offset] }
+    same_identity <= (prefix_ok * journal).pairs(:idx => :idx, :entry_term => :entry_term) { |r, e| [r.peer, r.term, r.prev, r.prev_term, r.idx, r.entry_term, r.value, r.commit, r.payload, r.base, r.end_offset] if r.value != e.value || r.payload != e.payload || r.base != e.base || r.end_offset != e.end_offset }
+    replacing_committed <= (prefix_ok * committed).pairs() { |r, c| [r.peer, r.term, r.prev, r.prev_term, r.idx, r.entry_term, r.value, r.commit, r.payload, r.base, r.end_offset] if r.idx > 0 && r.idx <= c.idx }
+    unmatched_entry <= prefix_ok.notin(matching_entry, :peer => :peer)
+    rewrite_candidate <= unmatched_entry { |r| [r.peer, r.term, r.prev, r.prev_term, r.idx, r.entry_term, r.value, r.commit, r.payload, r.base, r.end_offset] if r.idx > 0 }
+    blocked_rewrite <= replacing_committed
+    blocked_rewrite <= same_identity
+    rewrite <= rewrite_candidate.notin(blocked_rewrite, :peer => :peer)
+    append_result <~ (rewrite_candidate * blocked_rewrite).pairs(:peer => :peer) { |r, c| [r.peer, ip_port, r.term, r.term, r.prev, 0, 0] }
+
+    # A same index and term always identifies the same payload in valid Raft.
+    # Refuse a different payload at that identity even on an uncommitted index.
+    entry_intent <= rewrite { |r| [budtime, r.idx, r.entry_term, r.value, r.payload, r.base, r.end_offset] }
+    rewrite_with_suffix <= (rewrite * tail).pairs() { |r, t| [r.peer, r.term, r.prev, r.prev_term, r.idx, r.entry_term, r.value, r.commit, r.payload, r.base, r.end_offset] if r.idx <= t.last_index }
+    delete_intent <= (rewrite_with_suffix * journal).pairs() { |r, e| [budtime, e.idx, e.entry_term, e.value, e.payload, e.base, e.end_offset] if e.idx >= r.idx }
+    pending_append <+ rewrite { |r| [budtime, r.peer, r.term, r.prev, r.idx, r.entry_term, r.value, r.commit, r.payload, r.base, r.end_offset] }
+    finished_append <= (pending_append * entry_receipt).pairs(:token => :token) { |r, d| [r.token, r.peer, r.term, r.prev, r.idx, r.entry_term, r.value, r.commit, r.payload, r.base, r.end_offset] if r.idx == d.idx && r.entry_term == d.entry_term && r.value == d.value && r.payload == d.payload && r.base == d.base && r.end_offset == d.end_offset }
+    pending_append <- finished_append
+
+    confirmed <= prefix_ok { |r| [r.peer, r.term, r.prev, r.prev, r.commit] if r.idx == 0 }
+    confirmed <= matching_entry { |r| [r.peer, r.term, r.prev, r.idx, r.commit] }
+    confirmed <= (finished_append * entry_receipt).pairs(:token => :token) { |r, d| [r.peer, r.term, r.prev, r.idx, r.commit] if d.ok == 1 }
+    append_result <~ (confirmed * synced_mode).pairs() { |r, m| [r.peer, ip_port, r.term, r.term, r.prev, r.verified, 1] }
+    append_result <~ (confirmed * cache_mode).pairs() { |r, m| [r.peer, ip_port, r.term, r.term, r.prev, r.verified, 2] }
+  end
+
+  bloom :replicate do
+    initial_route <= (winner * tail).pairs() { |w, t| ['', w.term, t.last_index + 1, 0] }
+    replica <+- (initial_route * members).pairs() { |r, m| [m.peer, r.term, r.next_idx, 0] if m.peer != ip_port }
+    leader_route <= (replica * view).pairs(:term => :term) { |r, v| [r.peer, r.term, r.next_idx, r.matched] if v.role == 'leader' }
+    send_route <= (initial_route * members).pairs() { |r, m| [m.peer, r.term, r.next_idx, 0] if m.peer != ip_port }
+    send_route <= (leader_route * send_beat).pairs(:term => :term) { |r, b| [r.peer, r.term, r.next_idx, r.matched] }
+    new_local_entry <= (entry_receipt * pending_client).pairs(:idx => :idx, :entry_term => :term) { |a, c| [c.term] if a.ok == 1 }
+    send_route <= (leader_route * new_local_entry).pairs(:term => :term) { |r, e| [r.peer, r.term, r.next_idx, r.matched] }
+    role_route_change <= (leader_route * forward).pairs(:peer => :peer) { |r, a| [r.peer, r.term] if a.matched > r.matched }
+    role_route_change <= backtrack { |r| [r.peer, r.term] }
+    reprobe <+ role_route_change
+    send_route <= (leader_route * reprobe).pairs(:peer => :peer, :term => :term) { |r, e| [r.peer, r.term, r.next_idx, r.matched] }
+    commit_route <= (commit_receipt * view).pairs() { |c, v| [v.term] if c.ok == 1 && v.role == 'leader' }
+    send_route <= (leader_route * commit_route).pairs(:term => :term) { |r, c| [r.peer, r.term, r.next_idx, r.matched] }
+    routes_to_probe <= send_route { |r| [r.peer, r.term, r.next_idx, r.next_idx - 1] }
+    probe <= (routes_to_probe * log_rows).pairs(:prev => :idx) { |r, e| [r.peer, r.term, e.idx, e.entry_term, r.next_idx] }
+    safe_send <= (probe * committed).pairs() { |p, c| [p.peer, p.term, p.prev, p.prev_term, p.next_idx, c.idx] }
+    with_entry <= (safe_send * journal).pairs(:next_idx => :idx) { |p, e| [p.peer, p.term, p.prev, p.prev_term, p.next_idx, p.commit] }
+    serial_entries <= (with_entry * serial_mode).pairs() { |p, m| [p.peer, p.term, p.prev, p.prev_term, p.next_idx, p.commit] }
+    serial_entries <= (with_entry * cold_route).pairs(:peer => :peer, :term => :term, :next_idx => :next_idx) { |p, m| [p.peer, p.term, p.prev, p.prev_term, p.next_idx, p.commit] }
+    replication_output <= (serial_entries * journal).pairs(:next_idx => :idx) { |p, e| [p.peer, ip_port, p.term, p.prev, p.prev_term, e.idx, e.entry_term, e.value, p.commit, e.payload, e.base, e.end_offset] }
+    empty_probe <= safe_send.notin(with_entry, :peer => :peer)
+    replication_output <= (empty_probe * empty_payload).pairs() { |p, z| [p.peer, ip_port, p.term, p.prev, p.prev_term, 0, 0, 0, p.commit, z.payload, 0, 0] }
+
+    # A cold follower first proves a common predecessor. On a known
+    # prefix permit four distinct outstanding indices, with per-peer
+    # cumulative success and heartbeat retry of the bounded band.
+    pipe_route <= (send_route * pipeline).pairs() { |r, m| [r.peer, r.term, r.next_idx, r.matched] }
+    stable_route <= pipe_route { |r| [r.peer, r.term, r.next_idx, r.matched] if r.next_idx - r.matched == 1 }
+    cold_route <= pipe_route { |r| [r.peer, r.term, r.next_idx, r.matched] if r.next_idx - r.matched > 1 }
+    band_cap <= stable_route { |r| [r.peer, r.term, r.next_idx, r.next_idx + 3] if r.next_idx <= 9223372036854775803 }
+    band_cap <= stable_route { |r| [r.peer, r.term, r.next_idx, 9223372036854775806] if r.next_idx > 9223372036854775803 }
+    band_missing <= band_cap.notin(sent_prefix, :peer => :peer, :term => :term)
+    send_band <= band_missing { |r| [r.peer, r.term, r.next_idx, r.high] }
+    send_band <= (band_cap * sent_prefix).pairs(:peer => :peer, :term => :term) { |r, s| [r.peer, r.term, r.next_idx, r.high] if s.high < r.next_idx }
+    send_band <= (band_cap * sent_prefix).pairs(:peer => :peer, :term => :term) { |r, s| [r.peer, r.term, s.high + 1, r.high] if s.high >= r.next_idx && s.high < r.high }
+    send_band <= (band_cap * send_beat).pairs(:term => :term) { |r, b| [r.peer, r.term, r.next_idx, r.high] }
+    band_entry <= (send_band * journal).pairs() { |r, e| [r.peer, r.term, e.idx, e.idx - 1] if e.idx >= r.first && e.idx <= r.last }
+    band_probe <= (band_entry * log_rows).pairs(:prev => :idx) { |r, e| [r.peer, r.term, r.idx, r.prev, e.entry_term] }
+    band_safe <= (band_probe * committed).pairs() { |p, c| [p.peer, p.term, p.idx, p.prev, p.prev_term, c.idx] }
+    replication_output <= (band_safe * journal).pairs(:idx => :idx) { |p, e| [p.peer, ip_port, p.term, p.prev, p.prev_term, e.idx, e.entry_term, e.value, p.commit, e.payload, e.base, e.end_offset] }
+    # Serial extended transport has at most one candidate index per follower.
+    # A heartbeat at its predecessor carries liveness and the commit watermark
+    # without replaying the payload. The next index or term bypasses the old lease.
+    wide_send_guard <= (wide_send_guard_enabled * extended_batches_enabled * serial_mode).pairs(wide_send_guard_enabled.slot => extended_batches_enabled.slot, wide_send_guard_enabled.slot => serial_mode.slot) { |g, e, s| [g.slot] }
+    guarded_frame <= (replication_output * wide_send_guard).pairs() { |r, g| [r.addr, r.peer, r.term, r.prev, r.prev_term, r.idx, r.entry_term, r.value, r.commit, r.payload, r.base, r.end_offset] if r.idx > 0 && bytes_size(r.payload) > 7168 }
+    held_frame <= (guarded_frame * wide_sent).pairs(:addr => :addr, :term => :term, :idx => :idx) { |r, s| [r.addr, r.peer, r.term, r.prev, r.prev_term, r.idx, r.entry_term, r.value, r.commit, r.payload, r.base, r.end_offset] if monotonic_ms < s.retry_at }
+    wire_frame <= replication_output.notin(held_frame, :addr => :addr, :term => :term, :idx => :idx)
+    wide_sent <+- (guarded_frame * wire_frame).pairs(:addr => :addr, :term => :term, :idx => :idx) { |r, w| [r.addr, r.term, r.idx, monotonic_ms + 50] }
+    wire_frame <= (held_frame * send_beat * empty_payload).pairs(held_frame.term => send_beat.term) { |r, b, z| [r.addr, r.peer, r.term, r.prev, r.prev_term, 0, 0, 0, r.commit, z.payload, 0, 0] }
+    wire_frame <= (held_frame * commit_route * empty_payload).pairs(held_frame.term => commit_route.term) { |r, b, z| [r.addr, r.peer, r.term, r.prev, r.prev_term, 0, 0, 0, r.commit, z.payload, 0, 0] }
+    append_entries <~ wire_frame
+
+    new_sent <= (replication_output * pipeline).pairs() { |r, m| [r.addr, r.term, 0 - r.idx, r.idx] if r.idx > 0 }
+    new_sent <= (replication_output * pipeline).pairs() { |r, m| [r.addr, r.term, 0 - r.prev, r.prev] if r.idx == 0 }
+    sent_candidate <= new_sent
+    sent_candidate <= (new_sent * sent_prefix).pairs(:peer => :peer, :term => :term) { |r, s| [s.peer, s.term, 0 - s.high, s.high] }
+    sent_tip <= sent_candidate.argmin([:peer, :term], :order)
+    sent_prefix <+- sent_tip { |s| [s.peer, s.term, s.high] }
+
+    response <= (incoming_result * view).pairs(:term => :term) { |a, v| [a.peer, a.term, a.prev, a.matched, a.ok] if v.role == 'leader' && a.sent_term == v.term }
+    qualified_reply <= (response * serial_mode).pairs() { |a, m| [a.peer, a.term, a.prev, a.matched, a.ok] }
+    qualified_reply <= (response * sent_prefix).pairs(:peer => :peer, :term => :term) { |a, s| [a.peer, a.term, a.prev, a.matched, a.ok] if a.matched <= s.high }
+    eligible_success <= qualified_reply { |a| [a.peer, a.term, a.prev, a.matched, a.ok] if a.ok == 1 }
+    eligible_success <= (qualified_reply * cache_mode).pairs() { |a, m| [a.peer, a.term, a.prev, a.matched, a.ok] if a.ok == 2 }
+    forward <= (eligible_success * tail).pairs() { |a, t| [a.peer, a.term, a.matched + 1, a.matched] if a.matched <= t.last_index }
+    replica <+- (leader_route * forward).pairs(:peer => :peer) { |r, a| [r.peer, r.term, a.next_idx, a.matched] if a.matched > r.matched && a.next_idx >= r.next_idx }
+    replica <+- (leader_route * forward).pairs(:peer => :peer) { |r, a| [r.peer, r.term, r.next_idx, a.matched] if a.matched > r.matched && a.next_idx < r.next_idx }
+    backtrack <= (leader_route * response).pairs(:peer => :peer) { |r, a| [r.peer, r.term, r.next_idx - 1, r.matched] if a.ok == 0 && a.prev == r.next_idx - 1 && a.prev > r.matched }
+    replica <+- backtrack
+
+    # The local journal joined below supplies the leader's vote. With
+    # three fixed members, the synced profile needs one follower and the
+    # cache profile needs both followers at or above the same index.
+    leader_match <= (leader_route * synced_mode).pairs() { |r, m| [r.matched] if r.matched > 0 }
+    cache_matches <= (leader_route * leader_route).pairs(:term => :term) { |a, b| [a.matched] if a.peer != b.peer && a.matched > 0 && a.matched <= b.matched }
+    leader_match <= (cache_matches * cache_mode).pairs() { |r, m| [r.idx] }
+    leader_candidate <= (leader_match * journal).pairs(:idx => :idx) { |q, e| [0 - e.idx, e.idx, e.entry_term] }
+  end
+
+  bloom :commit_and_apply do
+    # Count a majority directly only for an entry from the active leader term.
+    commit_ready <= send_beat
+    commit_ready <= (view * reprobe).pairs(:term => :term) { |v, r| [v.term] if v.role == 'leader' }
+    commit_candidate <= (leader_candidate * commit_ready).pairs() { |g, b| [g.order, g.idx] if g.entry_term == b.term }
+    commit_candidate <= confirmed { |r| [0 - r.commit, r.commit] if r.commit <= r.verified }
+    commit_candidate <= confirmed { |r| [0 - r.verified, r.verified] if r.commit > r.verified }
+    commit_max <= commit_candidate.argmin([], :order)
+    commit_intent <= (commit_max * committed).pairs() { |g, c| [budtime, c.slot, g.idx] if g.idx > c.idx }
+
+    apply_ready <= idle_pulse
+    apply_ready <= commit_receipt { |a| [a.slot] if a.ok == 1 }
+    apply_ready <= apply_receipt { |a| [0] if a.ok == 1 }
+    next_application <= (application_tail * apply_ready).pairs() { |a, t| [a.idx + 1] }
+    serial_application <= (next_application * serial_mode).pairs() { |a, m| [a.idx] }
+    apply_row <= (serial_application * journal).pairs(:idx => :idx) { |a, e| [e.idx, e.entry_term, e.value] }
+
+    # Apply only the reachable contiguous prefix. One effect transaction
+    # publishes those rows together with its single applied frontier.
+    apply_band_start <= (next_application * pipeline).pairs() { |a, m| [a.idx] }
+    apply_band <= (apply_band_start * committed).pairs() { |a, c| [a.first, a.first + 3] if c.idx - a.first >= 3 }
+    apply_band <= (apply_band_start * committed).pairs() { |a, c| [a.first, c.idx] if c.idx >= a.first && c.idx - a.first < 3 }
+    apply_links <= (apply_band * journal).pairs() { |a, e| [e.idx - 1, e.idx, e.entry_term, e.value] if e.idx >= a.first && e.idx <= a.last }
+    apply_reachable <= (apply_band_start * apply_links).pairs(:first => :idx) { |a, e| [e.idx, e.entry_term, e.value] }
+    apply_reachable <= (apply_reachable * apply_links).pairs(:idx => :prev) { |a, e| [e.idx, e.entry_term, e.value] }
+    apply_row <= apply_reachable
+    # Each application index identifies a single immutable applied row.
+    # Distinct tokens let several writes share one effect transaction.
+    apply_intent <= (apply_row * committed).pairs() { |e, c| [e.idx, e.idx, e.entry_term, e.value] if e.idx <= c.idx }
+    apply_order <= apply_intent { |a| [0 - a.idx, a.token, a.idx, a.term, a.value] }
+    apply_tip <= apply_order.argmin([], :order)
+  end
+
+  bloom :producer_barrier do
+    producer_cache_mode <= (producer_cache_enabled * cache_mode).pairs(:slot => :slot) { |f, s| [f.slot] }
+    producer_mode <= synced_mode
+    producer_mode <= producer_cache_mode
+    producer_barrier_mode <= producer_cache_mode
+    producer_barrier_mode <= membership_mode
+    producer_barrier_mode <= (producer_barrier_enabled * synced_mode).pairs(:slot => :slot) { |f, s| [f.slot] }
+    # The durable tail term suppresses another proposal after the local write.
+    # A later leader can append its own barrier over an inherited suffix.
+    producer_barrier_slot <= (view * producer_barrier_mode * tail).pairs() { |v, m, t| [v.term, t.last_index] if v.role == 'leader' && v.term > t.last_term && t.last_index < 9223372036854775806 }
+    entry_intent <= (producer_barrier_slot * log_rows * empty_payload).pairs(producer_barrier_slot.prior => log_rows.idx) { |s, e, z| [e.idx + 1, e.idx + 1, s.term, -4, z.payload, e.end_offset, e.end_offset] }
+    new_local_entry <= (entry_receipt * producer_barrier_mode).pairs() { |e, m| [e.entry_term] if e.ok == 1 && e.value == -4 && bytes_size(e.payload) == 0 }
+  end
+
+  bloom :producer_scope do
+    # The gateway queries only the designated allocator group. Trust follows
+    # the same provisioned UDP network as other internal broker effects.
+    producer_authority_request <= (check_producer * producer_mode).pairs() { |q, s| [q.reply_to, q.request, q.pid] }
+    producer_lookup <= (producer_authority_request * sequence_term * view).pairs(sequence_term.term => view.term) { |q, t, v| [q.reply_to, q.request, q.pid, v.term] if v.role == 'leader' }
+    producer_lookup_entry <= (producer_lookup * journal).pairs(:pid => :idx) { |q, e| [q.reply_to, q.request, q.pid, q.term, e.entry_term] if e.value == -1 && e.base == e.end_offset && e.payload == bytes_literal('producer-id') }
+    producer_known <= (producer_lookup_entry * applied).pairs(:pid => :idx, :entry_term => :entry_term) { |q, a| [q.reply_to, q.request, q.pid, q.term] }
+    producer_missing <= producer_lookup.notin(producer_known, :reply_to => :reply_to, :request => :request, :pid => :pid)
+    producer_unavailable <= check_producer.notin(producer_lookup, :reply_to => :reply_to, :request => :request, :pid => :pid)
+    producer_checked <~ producer_known { |q| [q.reply_to, ip_port, q.request, q.pid, q.term, 0] }
+    producer_checked <~ producer_missing { |q| [q.reply_to, ip_port, q.request, q.pid, q.term, 59] }
+    producer_checked <~ producer_unavailable { |q| [q.reply_to, ip_port, q.request, q.pid, 0, 6] }
+  end
+
+  bloom :producer_sequences do
+    # Trusted callers validate every record in a nontransactional magic-2 batch. Keep the
+    # original bytes in the journal and parse the sequence identity from them.
+    sequence_input <= sequenced_append
+    sequence_input <= authorized_append
+    sequence_scoped <= sequenced_append { |q| [q.reply_to, q.request, -2] }
+    sequence_scoped <= authorized_append { |q| [q.reply_to, q.request, -3] }
+    wide_sequence_mode <= (wide_batches_enabled * producer_cache_mode).pairs(:slot => :slot) { |w, c| [w.slot] }
+    narrow_sequence_mode <= mode_seed.notin(wide_sequence_mode, :slot => :slot)
+    standard_wide_sequence <= wide_sequence_mode.notin(extended_batches_enabled, :slot => :slot)
+    sequence_byte_limit <= narrow_sequence_mode { |s| [7168, 64] }
+    sequence_byte_limit <= standard_wide_sequence { |s| [65536, 64] }
+    sequence_byte_limit <= (wide_sequence_mode * extended_batches_enabled).pairs(:slot => :slot) { |s, e| [262144, 250] }
+    sequence_header <= (sequence_input * sequence_byte_limit).pairs() do |q, b|
+      [q.reply_to, q.request, q.payload, u64be_at(q.payload, 43), u16be_at(q.payload, 51), u32be_at(q.payload, 53), u32be_at(q.payload, 57)] if bytes_size(q.payload) >= 62 && bytes_size(q.payload) <= b.limit && u64be_at(q.payload, 0) == 0 && u32be_at(q.payload, 8) == bytes_size(q.payload) - 12 && u8_at(q.payload, 16) == 2 && u16be_at(q.payload, 21) == 0 && u32be_at(q.payload, 17) == crc32c(bytes_slice(q.payload, 21, bytes_size(q.payload) - 21))
+    end
+    sequence_offer <= (sequence_header * sequence_byte_limit).pairs() { |q, b| [q.reply_to, q.request, q.payload, q.pid, q.epoch, q.sequence, q.records] if q.pid > 0 && q.records >= 1 && q.records <= b.records && q.sequence <= 2147483648 - q.records && u32be_at(q.payload, 23) == q.records - 1 }
+    sequence_invalid <= sequence_input.notin(sequence_offer, :reply_to => :reply_to, :request => :request)
+    sequenced_ack <~ sequence_invalid { |q| [q.reply_to, q.request, 0, 0, -1, -1, 2] }
+    sequenced_ack <~ sequence_offer { |q| [q.reply_to, q.request, 0, 0, -1, -1, 47] if q.epoch != 0 }
+    sequence_epoch_zero <= sequence_offer { |q| [q.reply_to, q.request, q.payload, q.pid, q.epoch, q.sequence, q.records] if q.epoch == 0 }
+
+    sequence_leader <= (sequence_epoch_zero * producer_mode * view).pairs() { |q, s, v| [q.reply_to, q.request, q.payload, q.pid, q.epoch, q.sequence, q.records, v.term] if v.role == 'leader' }
+    sequence_unavailable <= sequence_epoch_zero.notin(sequence_leader, :reply_to => :reply_to, :request => :request)
+    sequenced_ack <~ sequence_unavailable { |q| [q.reply_to, q.request, 0, 0, -1, -1, 6] }
+    # Do not classify against a newly elected prefix before its barrier applies.
+    sequence_term <= (application_tail * applied).pairs(:idx => :idx) { |a, e| [e.entry_term] }
+    sequence_fenced <= (sequence_leader * sequence_term).pairs(:term => :term) { |q, t| [q.reply_to, q.request, q.payload, q.pid, q.epoch, q.sequence, q.records, q.term] }
+    sequence_settled <= (sequence_fenced * positions).pairs() { |q, p| [q.reply_to, q.request, q.payload, q.pid, q.epoch, q.sequence, q.records, q.term] if p.last_index == p.applied }
+    # Only a current-term applied prefix can anchor new reservations.
+    # The journal, including its uncommitted tail, is the reservation ledger.
+    sequence_window_mode <= (sequence_window_enabled * producer_cache_mode).pairs(:slot => :slot) { |w, m| [w.slot] }
+    sequence_window <= (sequence_fenced * sequence_window_mode * tail).pairs(sequence_fenced.term => tail.last_term) { |q, w, t| [q.reply_to, q.request, q.payload, q.pid, q.epoch, q.sequence, q.records, q.term] }
+    sequence_admissible <= sequence_settled
+    sequence_admissible <= sequence_window
+    sequence_slots <= sequence_settled { |q| [q.term] }
+    sequence_slots <= (sequence_window * positions).pairs() { |q, p| [q.term] if p.last_index - p.applied < 3 }
+    sequence_retry <= sequence_leader.notin(sequence_admissible, :reply_to => :reply_to, :request => :request)
+    sequenced_ack <~ sequence_retry { |q| [q.reply_to, q.request, 0, q.term, -1, -1, 7] }
+
+    sequence_allocation <= (sequence_admissible * journal).pairs(:pid => :idx) { |q, e| [q.reply_to, q.request, e.idx, e.entry_term] if e.value == -1 && e.base == e.end_offset && e.payload == bytes_literal('producer-id') }
+    sequence_authorized <= (sequence_allocation * applied).pairs(:idx => :idx, :entry_term => :entry_term) { |q, a| [q.reply_to, q.request] }
+    sequence_authorized <= authorized_append { |q| [q.reply_to, q.request] }
+    sequence_unknown <= sequence_admissible.notin(sequence_authorized, :reply_to => :reply_to, :request => :request)
+    sequenced_ack <~ sequence_unknown { |q| [q.reply_to, q.request, 0, q.term, -1, -1, 59] }
+    sequence_open <= (sequence_admissible * sequence_authorized).pairs(:reply_to => :reply_to, :request => :request) { |q, a| [q.reply_to, q.request, q.payload, q.pid, q.epoch, q.sequence, q.records, q.term] }
+
+    # Applied history is immutable. Build this volatile projection from the
+    # durable journal at startup, then advance it only on apply receipts.
+    sequence_index_build <= sequence_index_enabled.notin(sequence_index_started, :slot => :slot)
+    sequence_index_started <+ sequence_index_build
+    sequence_index_recovered <= (sequence_index_build * applied).pairs() { |b, a| [a.idx, a.entry_term, a.value] if a.value == -2 || a.value == -3 }
+    sequence_index_applied <= sequence_index_recovered
+    sequence_index_applied <= (sequence_index_enabled * apply_receipt).pairs() { |b, a| [a.idx, a.entry_term, a.value] if a.ok == 1 && (a.value == -2 || a.value == -3) }
+    sequence_index_delta <= (sequence_index_applied * journal).pairs(:idx => :idx, :entry_term => :entry_term) do |a, e|
+      [e.idx, e.entry_term, u64be_at(e.payload, 43), u16be_at(e.payload, 51), e.value, u32be_at(e.payload, 53), 0 - u32be_at(e.payload, 53) - (e.end_offset - e.base)] if e.base < e.end_offset
+    end
+    sequence_delta_keys <= sequence_index_delta { |e| [integer_key(e.pid, e.epoch, e.marker, e.sequence), e.idx, e.entry_term] }
+    sequence_retry_index <+ sequence_delta_keys { |e| [e.key, e.idx, e.entry_term] }
+    sequence_delta_tip <= sequence_index_delta { |e| [integer_key(e.pid, e.epoch, e.marker), e.order] }
+    sequence_tip_proposal <= sequence_delta_tip
+    sequence_tip_proposal <= (sequence_delta_tip * sequence_tip_index).pairs(:key => :key) { |a, e| [e.key, e.order] }
+    sequence_tip_update <= sequence_tip_proposal.argmin([:key], :order)
+    sequence_tip_index <+- sequence_tip_update { |e| [e.key, e.order] }
+
+    # Probe only the bounded uncommitted suffix by journal index. A larger
+    # suffix from other writes uses the existing reference admission path.
+    indexed_sequence_range <= (positions * sequence_index_started).pairs() { |p, i| [p.applied, p.last_index] if p.last_index - p.applied <= 3 }
+    indexed_scope <= (sequence_open * sequence_scoped * sequence_index_started).pairs(sequence_open.reply_to => sequence_scoped.reply_to, sequence_open.request => sequence_scoped.request) do |q, s, i|
+      [q.reply_to, q.request, q.pid, q.epoch, s.marker, integer_key(q.pid, q.epoch, s.marker, q.sequence), integer_key(q.pid, q.epoch, s.marker)]
+    end
+    indexed_request <= (indexed_scope * indexed_sequence_range).pairs() { |q, p| [q.reply_to, q.request, q.pid, q.epoch, q.marker, q.retry_key, q.tip_key] }
+    legacy_sequence_request <= sequence_open.notin(indexed_request, :reply_to => :reply_to, :request => :request)
+    sequence_retry_rows <= (indexed_request * sequence_retry_index).pairs(:retry_key => :key) { |q, e| [q.reply_to, q.request, e.idx, e.entry_term] }
+    sequence_retry_rows <= (indexed_request * sequence_delta_keys).pairs(:retry_key => :key) { |q, e| [q.reply_to, q.request, e.idx, e.entry_term] }
+    sequence_entries <= (sequence_retry_rows * journal).pairs(:idx => :idx, :entry_term => :entry_term) { |q, e| [q.reply_to, q.request, e.idx, e.entry_term, e.base, e.end_offset, e.payload, u32be_at(e.payload, 53)] }
+    sequence_pending_keys <= (indexed_request * indexed_sequence_range).pairs() { |q, p| [q.reply_to, q.request, q.pid, q.epoch, q.marker, p.applied + 1] if p.tail - p.applied >= 1 }
+    sequence_pending_keys <= (indexed_request * indexed_sequence_range).pairs() { |q, p| [q.reply_to, q.request, q.pid, q.epoch, q.marker, p.applied + 2] if p.tail - p.applied >= 2 }
+    sequence_pending_keys <= (indexed_request * indexed_sequence_range).pairs() { |q, p| [q.reply_to, q.request, q.pid, q.epoch, q.marker, p.applied + 3] if p.tail - p.applied >= 3 }
+    sequence_entries <= (sequence_pending_keys * journal).pairs(:idx => :idx) do |q, e|
+      [q.reply_to, q.request, e.idx, e.entry_term, e.base, e.end_offset, e.payload, u32be_at(e.payload, 53)] if e.value == q.marker && e.base < e.end_offset && u64be_at(e.payload, 43) == q.pid && u16be_at(e.payload, 51) == q.epoch
+    end
+    sequence_order <= (indexed_request * sequence_tip_index).pairs(:tip_key => :key) { |q, e| [q.reply_to, q.request, e.order] }
+    sequence_order <= (indexed_request * sequence_tip_update).pairs(:tip_key => :key) { |q, e| [q.reply_to, q.request, e.order] }
+
+    # The durable application row names the same immutable journal entry.
+    # No separately written sequence table can get ahead of the batch.
+    sequence_entries <= (legacy_sequence_request * journal * sequence_scoped).pairs(legacy_sequence_request.reply_to => sequence_scoped.reply_to, legacy_sequence_request.request => sequence_scoped.request) do |q, e, s|
+      [q.reply_to, q.request, e.idx, e.entry_term, e.base, e.end_offset, e.payload, u32be_at(e.payload, 53)] if e.value == s.marker && e.base < e.end_offset && u64be_at(e.payload, 43) == q.pid && u16be_at(e.payload, 51) == q.epoch
+    end
+    sequence_history <= (sequence_entries * applied).pairs(:idx => :idx, :entry_term => :entry_term) { |e, a| [e.reply_to, e.request, e.idx, e.entry_term, e.base, e.end_offset, e.payload, e.sequence] }
+    sequence_match <= (sequence_open * sequence_history).pairs(:reply_to => :reply_to, :request => :request, :sequence => :sequence) { |q, e| [e.reply_to, e.request, e.idx, q.term, e.base, e.end_offset, 0] if q.payload == e.payload }
+    sequenced_ack <~ sequence_match
+    sequence_unmatched <= sequence_open.notin(sequence_match, :reply_to => :reply_to, :request => :request)
+    sequence_in_progress <= (sequence_unmatched * sequence_entries).pairs(:reply_to => :reply_to, :request => :request, :sequence => :sequence) { |q, e| [q.reply_to, q.request] if q.payload == e.payload }
+    sequenced_ack <~ (sequence_unmatched * sequence_in_progress).pairs(:reply_to => :reply_to, :request => :request) { |q, p| [q.reply_to, q.request, 0, q.term, -1, -1, 7] }
+    sequence_unmatched_pending <= sequence_unmatched.notin(sequence_in_progress, :reply_to => :reply_to, :request => :request)
+    sequence_order <= sequence_entries { |e| [e.reply_to, e.request, 0 - e.sequence - (e.end_offset - e.base)] }
+    sequence_frontier <= sequence_order.argmin([:reply_to, :request], :order)
+    sequence_missing <= sequence_open.notin(sequence_frontier, :reply_to => :reply_to, :request => :request)
+    sequence_next <= sequence_missing { |q| [q.reply_to, q.request, 0] }
+    sequence_next <= sequence_frontier
+    sequence_candidate <= (sequence_unmatched_pending * sequence_next).pairs(:reply_to => :reply_to, :request => :request) { |q, n| [q.reply_to, q.request, q.payload, q.pid, q.epoch, q.sequence, q.records, q.term] if q.sequence + n.order == 0 }
+    sequence_new <= (sequence_candidate * sequence_slots).pairs(:term => :term) { |q, s| [q.reply_to, q.request, q.payload, q.pid, q.epoch, q.sequence, q.records, q.term] }
+    sequence_saturated <= sequence_candidate.notin(sequence_new, :reply_to => :reply_to, :request => :request)
+    sequenced_ack <~ sequence_saturated { |q| [q.reply_to, q.request, 0, q.term, -1, -1, 7] }
+    sequence_rejected <= sequence_unmatched_pending.notin(sequence_candidate, :reply_to => :reply_to, :request => :request)
+    # A lost or overwritten predecessor leaves a retryable forward gap.
+    # Earlier sequences with different bytes still fail as conflicts.
+    sequence_gap <= (sequence_rejected * sequence_next * sequence_window_mode).pairs(sequence_rejected.reply_to => sequence_next.reply_to, sequence_rejected.request => sequence_next.request) { |q, n, w| [q.reply_to, q.request, q.payload, q.pid, q.epoch, q.sequence, q.records, q.term] if q.sequence + n.order > 0 }
+    sequence_scoped_gap <= (sequence_gap * sequence_scoped).pairs(:reply_to => :reply_to, :request => :request) { |q, s| [q.reply_to, q.request, q.payload, q.pid, q.epoch, q.sequence, q.records, q.term] if s.marker == -3 }
+    sequenced_ack <~ sequence_scoped_gap { |q| [q.reply_to, q.request, 0, q.term, -1, -1, 7] }
+    sequence_conflict <= sequence_rejected.notin(sequence_scoped_gap, :reply_to => :reply_to, :request => :request)
+    sequenced_ack <~ sequence_conflict { |q| [q.reply_to, q.request, 0, q.term, -1, -1, 45] }
+  end
+
+  bloom :group_membership do
+    membership_mode <= (group_membership_enabled * group_offsets_synced).pairs(:slot => :slot) { |f, s| [f.slot] }
+    group_member_result <~ (group_member_command * view * membership_mode).pairs() do |q, v, m|
+      [q.reply_to, q.request, v.term, 16, -1, 0] if q.term != v.term || v.role != 'leader'
+    end
+    membership_request <= (group_member_command * view * membership_mode).pairs(group_member_command.term => view.term) do |q, v, m|
+      [q.reply_to, q.request, q.term, q.operation, q.payload, bytes_slice(q.payload, 8, u16be_at(q.payload, 0)), bytes_slice(q.payload, 8 + u16be_at(q.payload, 0), u16be_at(q.payload, 2)), u32be_at(q.payload, 4), bytes_slice(q.payload, 8 + u16be_at(q.payload, 0) + u16be_at(q.payload, 2), bytes_size(q.payload) - 8 - u16be_at(q.payload, 0) - u16be_at(q.payload, 2))] if v.role == 'leader'
+    end
+    # The assignment is the client leader's bounded ConsumerProtocol assignment.
+    # The supported fixture has one topic, both partitions, and empty user data.
+    membership_valid <= membership_request do |q|
+      [q.reply_to, q.request, q.term, q.operation, q.payload, q.group_id, q.member, q.generation, q.assignment] if bytes_size(q.group_id) >= 1 && bytes_size(q.group_id) <= 255 && bytes_size(q.member) >= 1 && bytes_size(q.member) <= 255 && q.generation >= 1 && q.generation <= 2147483647 && ((q.operation == 1 && bytes_size(q.assignment) == 29 && u16be_at(q.assignment, 0) <= 3 && u32be_at(q.assignment, 2) == 1 && u16be_at(q.assignment, 6) == 5 && bytes_slice(q.assignment, 8, 5) == bytes_literal('bloom') && u32be_at(q.assignment, 13) == 2 && u32be_at(q.assignment, 17) == 0 && u32be_at(q.assignment, 21) == 1 && (u32be_at(q.assignment, 25) == 0 || u32be_at(q.assignment, 25) == 4294967295)) || ((q.operation == 0 || q.operation == 2 || q.operation == 3) && bytes_size(q.assignment) == 0 && bytes_size(q.payload) == 8 + bytes_size(q.group_id) + bytes_size(q.member)))
+    end
+    membership_invalid <= membership_request.notin(membership_valid, :reply_to => :reply_to, :request => :request)
+    membership_denied <= membership_invalid { |q| [q.reply_to, q.request, q.term, 42] }
+    # A newly elected leader first applies its current-term barrier. Do not
+    # decide a transition while any earlier command remains unapplied.
+    membership_ready <= (membership_valid * positions * tail).pairs() do |q, p, t|
+      [q.reply_to, q.request, q.term, q.operation, q.payload, q.group_id, q.member, q.generation, q.assignment] if p.applied == t.last_index && t.last_term == q.term
+    end
+    membership_wait <= membership_valid.notin(membership_ready, :reply_to => :reply_to, :request => :request)
+    membership_denied <= membership_wait { |q| [q.reply_to, q.request, q.term, 14] }
+
+    # Heartbeat fences never replace the membership snapshot. Join, Sync, and
+    # Leave are the applied state changes for each group.
+    membership_journal <= (membership_ready * journal * applied).pairs(journal.idx => applied.idx, journal.entry_term => applied.entry_term) do |q, e, a|
+      [0 - e.idx, q.group_id, bytes_slice(e.payload, 8 + u16be_at(e.payload, 0), u16be_at(e.payload, 2)), u32be_at(e.payload, 4), e.value, bytes_slice(e.payload, 8 + u16be_at(e.payload, 0) + u16be_at(e.payload, 2), bytes_size(e.payload) - 8 - u16be_at(e.payload, 0) - u16be_at(e.payload, 2))] if (e.value == -7 || e.value == -8 || e.value == -10) && bytes_size(e.payload) >= 10 && bytes_slice(e.payload, 8, u16be_at(e.payload, 0)) == q.group_id
+    end
+    membership_latest <= membership_journal.argmin([:group_id], :order)
+    membership_existing <= (membership_ready * membership_latest).pairs(:group_id => :group_id) do |q, m|
+      [q.reply_to, q.request, q.term, q.operation, q.payload, q.member, q.generation, q.assignment, m.member, m.generation, m.phase, m.assignment]
+    end
+    membership_new <= membership_ready.notin(membership_existing, :reply_to => :reply_to, :request => :request)
+    membership_append <= membership_new { |q| [q.reply_to, q.request, q.payload, -7] if q.operation == 0 && q.generation == 1 }
+    membership_denied <= membership_new { |q| [q.reply_to, q.request, q.term, 25] if q.operation != 0 || q.generation != 1 }
+
+    membership_append <= membership_existing do |q|
+      [q.reply_to, q.request, q.payload, -7] if q.operation == 0 && ((q.phase == -10 && q.generation == q.last_generation + 1) || (q.phase != -10 && q.member == q.owner && (q.generation == q.last_generation + 1 || (q.phase == -7 && q.generation == q.last_generation))))
+    end
+    membership_append <= membership_existing do |q|
+      [q.reply_to, q.request, q.payload, -7 - q.operation] if q.operation != 0 && q.phase != -10 && q.member == q.owner && q.generation == q.last_generation && ((q.operation == 1 && (q.phase == -7 || q.assignment == q.last_assignment)) || ((q.operation == 2 || q.operation == 3) && q.phase == -8))
+    end
+    membership_unadmitted <= membership_existing.notin(membership_append, :reply_to => :reply_to, :request => :request)
+    membership_denied <= membership_unadmitted { |q| [q.reply_to, q.request, q.term, 25] if q.phase == -10 || q.member != q.owner }
+    membership_denied <= membership_unadmitted { |q| [q.reply_to, q.request, q.term, 22] if q.phase != -10 && q.member == q.owner && q.generation != q.last_generation }
+    membership_denied <= membership_unadmitted { |q| [q.reply_to, q.request, q.term, 27] if q.phase != -10 && q.member == q.owner && q.generation == q.last_generation }
+    group_member_result <~ membership_denied { |q| [q.reply_to, q.request, q.term, q.error, -1, 0] }
+
+    client_body <= membership_append { |q| [q.reply_to, q.request, q.marker, q.payload, 0] }
+    group_member_result <~ client_denied { |q| [q.reply_to, q.request, q.term, 14, -1, 0] if q.value <= -7 && q.value >= -10 && bytes_size(q.payload) >= 10 }
+    group_member_result <~ (answered * view).pairs(:term => :term) do |q, v|
+      [q.reply_to, q.request, q.term, 0, u32be_at(q.payload, 4), 0 - q.value] if v.role == 'leader' && q.value <= -7 && q.value >= -10 && bytes_size(q.payload) >= 10
+    end
+  end
+
+  bloom :client_writes do
+    # An allocation occupies a journal index and consumes no partition offsets.
+    # The nonempty payload and value -1 distinguish it from scalar and batch writes.
+    client_body <= (allocate_producer * producer_marker * producer_mode).pairs() { |q, m, s| [q.reply_to, q.request, -1, m.payload, 0] }
+    producer_cache_disabled <= cache_mode.notin(producer_cache_mode, :slot => :slot)
+    producer_allocated <~ (allocate_producer * producer_cache_disabled).pairs() { |q, m| [q.reply_to, q.request, -1, 0, 0] }
+    client_body <= (sequence_new * sequence_scoped).pairs(:reply_to => :reply_to, :request => :request) { |q, s| [q.reply_to, q.request, s.marker, q.payload, q.records] }
+    group_offsets_synced <= (group_offsets_enabled * synced_mode).pairs(:slot => :slot) { |f, m| [f.slot] }
+    # Classic generation -1 and an empty member identify manual commits.
+    manual_offset <= group_offset_command do |q|
+      [q.reply_to, q.request, q.term, q.operation, q.payload] if q.operation == 1 || (q.operation == 0 && q.generation == -1 && bytes_size(q.member) == 0)
+    end
+    group_offset_result <~ (group_offset_command * view * group_offsets_synced).pairs(group_offset_command.term => view.term) do |q, v, m|
+      [q.reply_to, q.request, v.term, 25, -1] if v.role == 'leader' && q.operation == 0 && (q.generation != -1 || bytes_size(q.member) != 0)
+    end
+    group_offset_result <~ (group_offset_command * view * group_offsets_synced).pairs() do |q, v, m|
+      [q.reply_to, q.request, v.term, 16, -1] if q.term != v.term || v.role != 'leader'
+    end
+    client_body <= (manual_offset * group_offsets_synced * view).pairs(manual_offset.term => view.term) do |q, m, v|
+      [q.reply_to, q.request, -5 - q.operation, q.payload, 0] if v.role == 'leader' && bytes_size(q.payload) >= 18 && bytes_size(q.payload) <= 520 && u16be_at(q.payload, 0) >= 1 && u16be_at(q.payload, 0) <= 255 && u16be_at(q.payload, 2) >= 1 && u16be_at(q.payload, 2) <= 249 && 16 + u16be_at(q.payload, 0) + u16be_at(q.payload, 2) == bytes_size(q.payload) && u32be_at(q.payload, 4) <= 2147483647 && u64be_at(q.payload, 8) >= 0
+    end
+    client_body <= (client_append * empty_payload).pairs() { |q, z| [q.reply_to, q.request, q.value, z.payload, 0] }
+    wide_batches <= (wide_batches_enabled * synced_mode).pairs(:slot => :slot) { |f, s| [f.slot] }
+    ordinary_batches <= mode_seed.notin(wide_batches, :slot => :slot)
+    batch_byte_limit <= ordinary_batches { |s| [7168] }
+    batch_byte_limit <= wide_batches { |s| [65536] }
+    client_body <= (batch_append * synced_mode * batch_byte_limit).pairs() { |q, m, b| [q.reply_to, q.request, 0, q.payload, q.records] if bytes_size(q.payload) > 0 && bytes_size(q.payload) <= b.limit && q.records > 0 && q.records <= 64 }
+    client_body <= (batch_append_cached * cache_mode).pairs() { |q, m| [q.reply_to, q.request, 0, q.payload, q.records] if bytes_size(q.payload) > 0 && bytes_size(q.payload) <= 7168 && q.records > 0 && q.records <= 64 }
+    batch_ack <~ (batch_append * cache_mode).pairs() { |q, m| [q.reply_to, q.request, 0, 0, 0, 0, 0] if bytes_size(q.payload) > 0 && bytes_size(q.payload) <= 7168 && q.records > 0 && q.records <= 64 }
+    batch_ack <~ (batch_append_cached * synced_mode).pairs() { |q, m| [q.reply_to, q.request, 0, 0, 0, 0, 0] }
+    batch_ack <~ batch_append_cached { |q| [q.reply_to, q.request, 0, 0, 0, 0, 0] if bytes_size(q.payload) == 0 || bytes_size(q.payload) > 7168 || q.records <= 0 || q.records > 64 }
+    batch_ack <~ (batch_append * batch_byte_limit).pairs() { |q, b| [q.reply_to, q.request, 0, 0, 0, 0, 0] if bytes_size(q.payload) == 0 || bytes_size(q.payload) > b.limit || q.records <= 0 || q.records > 64 }
+    leader_write <= (client_body * view).pairs() { |q, v| [q.reply_to, q.request, q.value, q.payload, q.records, v.term] if v.role == 'leader' }
+    client_leader <= leader_write.notin(producer_barrier_slot, :term => :term)
+    barrier_waiting_write <= (leader_write * producer_barrier_slot).pairs(:term => :term) { |q, b| [q.reply_to, q.request, q.value, q.payload, q.records, q.term] }
+    client_denied <= barrier_waiting_write { |q| [0, q.term, q.reply_to, q.request, q.value, q.payload, 0, 0] }
+    client_denied <= (client_body * view).pairs() { |q, v| [0, v.term, q.reply_to, q.request, q.value, q.payload, 0, 0] if v.role != 'leader' }
+    client_single <= (client_leader * single_append).pairs() { |q, m| [q.reply_to, q.request, q.value, q.payload, q.records, q.term] }
+    # Control and sequenced writes always bypass ordinary append grouping.
+    client_single <= (client_leader * append_group).pairs() { |q, m| [q.reply_to, q.request, q.value, q.payload, q.records, q.term] if q.records == 0 || q.value == -2 || q.value == -3 || bytes_size(q.payload) > 7168 }
+    client_slot <= (client_single * tail).pairs() { |q, t| [t.last_index, q.term, q.reply_to, q.request, q.value, q.payload, q.records] if t.last_index < 9223372036854775806 }
+    client_intent <= (client_slot * log_rows).pairs(:prior => :idx) { |q, e| [e.idx + 1, q.term, q.reply_to, q.request, q.value, q.payload, e.end_offset, e.end_offset + q.records] if e.end_offset <= 9223372036854775807 - q.records }
+    client_denied <= (client_single * tail).pairs() { |q, t| [0, q.term, q.reply_to, q.request, q.value, q.payload, 0, 0] if t.last_index >= 9223372036854775806 }
+    client_denied <= (client_slot * log_rows).pairs(:prior => :idx) { |q, e| [0, q.term, q.reply_to, q.request, q.value, q.payload, 0, 0] if e.end_offset > 9223372036854775807 - q.records }
+    # The input tick holds at most four datagrams of one configured
+    # append channel. Assign only a consecutive prefix of valid rows.
+    group_rows <= (client_leader * append_group).pairs() { |q, m| [q.reply_to, q.request, q.value, q.payload, q.records, q.term] if q.records > 0 && q.value == 0 && bytes_size(q.payload) <= 7168 }
+    group_slots <= group_rows.each_with_index
+    group_requested <= group_rows { |q| [0] }
+    group_tail <= (group_requested * tail).pairs() { |q, t| [t.last_index] }
+    group_head <= (group_tail * log_rows).pairs(:last_index => :idx) { |t, e| [e.idx, e.end_offset] }
+    group_first <= (group_slots * group_head).pairs() { |q, e| [e.idx + 1, q.term, q.reply_to, q.request, q.value, q.payload, e.end_offset, e.end_offset + q.records] if q.ordinal == 0 && e.idx < 9223372036854775806 && e.end_offset <= 9223372036854775807 - q.records }
+    group_second <= (group_slots * group_first).pairs() { |q, e| [e.idx + 1, q.term, q.reply_to, q.request, q.value, q.payload, e.end_offset, e.end_offset + q.records] if q.ordinal == 1 && e.idx < 9223372036854775806 && e.end_offset <= 9223372036854775807 - q.records }
+    group_third <= (group_slots * group_second).pairs() { |q, e| [e.idx + 1, q.term, q.reply_to, q.request, q.value, q.payload, e.end_offset, e.end_offset + q.records] if q.ordinal == 2 && e.idx < 9223372036854775806 && e.end_offset <= 9223372036854775807 - q.records }
+    group_fourth <= (group_slots * group_third).pairs() { |q, e| [e.idx + 1, q.term, q.reply_to, q.request, q.value, q.payload, e.end_offset, e.end_offset + q.records] if q.ordinal == 3 && e.idx < 9223372036854775806 && e.end_offset <= 9223372036854775807 - q.records }
+    client_intent <= group_first
+    client_intent <= group_second
+    client_intent <= group_third
+    client_intent <= group_fourth
+    group_denied <= group_rows.notin(client_intent, :reply_to => :reply_to, :request => :request)
+    client_denied <= group_denied { |q| [0, q.term, q.reply_to, q.request, q.value, q.payload, 0, 0] }
+
+    entry_intent <= client_intent { |c| [c.idx, c.idx, c.term, c.value, c.payload, c.base, c.end_offset] }
+    pending_client <+- client_intent
+    client_failed <= (pending_client * entry_receipt).pairs(:idx => :idx, :term => :entry_term) { |c, d| [c.idx, c.term, c.reply_to, c.request, c.value, c.payload, c.base, c.end_offset] if c.value == d.value && c.payload == d.payload && c.base == d.base && c.end_offset == d.end_offset && d.ok == 0 }
+    # This is a local reservation receipt. The Kafka ACK still requires
+    # the existing all-three commit and application receipt.
+    sequence_reserved <~ (pending_client * entry_receipt * sequence_window_mode).pairs(pending_client.idx => entry_receipt.idx, pending_client.term => entry_receipt.entry_term) { |c, d, w| [c.reply_to, ip_port, c.request, c.term, c.idx] if d.ok == 1 && c.value == -3 && d.value == c.value && d.payload == c.payload && d.base == c.base && d.end_offset == c.end_offset }
+    client_denied <= client_failed
+    pending_client <- client_failed
+    pending_client <- (pending_client * current).pairs() { |c, h| [c.idx, c.term, c.reply_to, c.request, c.value, c.payload, c.base, c.end_offset] if c.term < h.term }
+    client_reply <~ client_denied { |c| [c.reply_to, c.request, 0, c.term, c.value, 0] if bytes_size(c.payload) == 0 }
+    producer_allocated <~ client_denied { |c| [c.reply_to, c.request, -1, c.term, 0] if c.value == -1 && bytes_size(c.payload) > 0 }
+    sequenced_ack <~ client_denied { |c| [c.reply_to, c.request, 0, c.term, -1, -1, 7] if (c.value == -2 || c.value == -3) && bytes_size(c.payload) > 0 }
+    batch_ack <~ client_denied { |c| [c.reply_to, c.request, 0, c.term, 0, 0, 0] if c.value == 0 && bytes_size(c.payload) > 0 }
+    answered <= (pending_client * apply_receipt).pairs(:idx => :idx, :term => :entry_term, :value => :value) { |c, a| [c.idx, c.term, c.reply_to, c.request, c.value, c.payload, c.base, c.end_offset] if a.ok == 1 }
+    client_reply <~ (answered * view).pairs(:term => :term) { |c, r| [c.reply_to, c.request, c.idx, c.term, c.value, 1] if r.role == 'leader' && bytes_size(c.payload) == 0 }
+    producer_allocated <~ (answered * view).pairs(:term => :term) { |c, r| [c.reply_to, c.request, c.idx, c.term, 1] if r.role == 'leader' && c.value == -1 && bytes_size(c.payload) > 0 }
+    sequenced_ack <~ (answered * view).pairs(:term => :term) { |c, r| [c.reply_to, c.request, c.idx, c.term, c.base, c.end_offset, 0] if r.role == 'leader' && (c.value == -2 || c.value == -3) && bytes_size(c.payload) > 0 }
+    batch_ack <~ (answered * view).pairs(:term => :term) { |c, r| [c.reply_to, c.request, c.idx, c.term, c.base, c.end_offset, 1] if r.role == 'leader' && c.value == 0 && bytes_size(c.payload) > 0 }
+    group_offset_result <~ client_denied { |c| [c.reply_to, c.request, c.term, 16, -1] if (c.value == -5 || c.value == -6) && bytes_size(c.payload) > 0 }
+    offset_ack <= (answered * view).pairs(:term => :term) { |c, v| [c.reply_to, c.request, c.term, c.idx, c.value, c.payload] if v.role == 'leader' && (c.value == -5 || c.value == -6) && bytes_size(c.payload) > 0 }
+    group_offset_result <~ offset_ack { |q| [q.reply_to, q.request, q.term, 0, u64be_at(q.payload, 8)] if q.value == -5 }
+    offset_query <= offset_ack do |q|
+      [q.reply_to, q.request, q.term, q.idx, bytes_slice(q.payload, 16, u16be_at(q.payload, 0)), bytes_slice(q.payload, 16 + u16be_at(q.payload, 0), u16be_at(q.payload, 2)), u32be_at(q.payload, 4)] if q.value == -6
+    end
+    # Read against the applied prefix below this request's quorum fence.
+    offset_record <= (offset_query * journal * applied).pairs(journal.idx => applied.idx, journal.entry_term => applied.entry_term) do |q, e, a|
+      [e.idx, bytes_slice(e.payload, 16, u16be_at(e.payload, 0)), bytes_slice(e.payload, 16 + u16be_at(e.payload, 0), u16be_at(e.payload, 2)), u32be_at(e.payload, 4), u64be_at(e.payload, 8)] if e.value == -5 && bytes_size(e.payload) >= 18 && e.idx < q.idx
+    end
+    offset_candidate <= (offset_query * offset_record).pairs(:group_id => :group_id, :topic => :topic, :partition => :partition) { |q, e| [q.reply_to, q.request, q.term, 0 - e.idx, e.offset] if e.idx < q.idx }
+    offset_latest <= offset_candidate.argmin([:reply_to, :request], :order)
+    offset_missing <= offset_query.notin(offset_latest, :reply_to => :reply_to, :request => :request)
+    group_offset_result <~ offset_latest { |q| [q.reply_to, q.request, q.term, 0, q.offset] }
+    group_offset_result <~ offset_missing { |q| [q.reply_to, q.request, q.term, 0, -1] }
+    pending_client <- answered
+  end
+end
+
+class Election
+  include Bud
+  include ReplicatedLog
+
+  state do
+    table :members, [:peer]
+    table :initial_hard, [:slot] => [:term, :voted]
+    durable :hard, [:slot => :i64] => [:term => :i64, :voted => :text]
+    persist :save, :hard => :saved
+
+    periodic :pulse, 0.025
+    table :running, [:slot] => [:term, :role, :leader, :deadline]
+    table :votes, [:term, :voter]
+    table :waiting, [:slot] => [:token, :term, :voted, :action, :peer, :ok]
+
+    channel :request_vote, [:@addr => :text, :peer => :text, :term => :i64, :last_term => :i64, :last_index => :i64]
+    channel :vote_reply, [:@addr => :text, :peer => :text, :term => :i64, :ok => :i64]
+    channel :inspect_leader, [:@addr => :text, :reply_to => :text]
+    channel :leader_state, [:@addr => :text, :peer => :text, :term => :i64, :role => :text, :leader => :text]
+    channel :inspect_state, [:@addr => :text, :reply_to => :text, :token => :i64]
+    channel :state_reply, [:@addr => :text, :token => :i64, :term => :i64, :role => :text, :leader => :text]
+
+    scratch :current, initial_hard.schema
+    scratch :startup, initial_hard.schema
+    scratch :view, running.schema
+    scratch :event, [:action, :peer, :term, :last_term, :last_index, :ok]
+    scratch :examined, [:action, :peer, :term, :last_term, :last_index, :ok, :current, :voted]
+    scratch :eligible, [:peer]
+    scratch :granted_request, examined.schema
+    scratch :refused_request, examined.schema
+    scratch :plan, waiting.schema
+    scratch :finished, waiting.schema
+    scratch :done, waiting.schema
+    scratch :busy, [:slot]
+    scratch :timer, [:slot]
+    scratch :idle_pulse, [:slot]
+    scratch :expired, running.schema
+    scratch :requests, [:term, :last_term, :last_index]
+    scratch :new_vote, votes.schema
+    scratch :ballot, votes.schema
+    scratch :quorum, [:term]
+    scratch :winner, [:term]
+    scratch :send_beat, [:term]
+  end
+
+  bootstrap do
+    initial_hard <= [[0, 0, '']]
+  end
+
+  bloom :clock_and_view do
+    current <= initial_hard.notin(hard, :slot => :slot)
+    current <= hard
+    startup <= current.notin(running, :slot => :slot)
+    running <+- startup { |h| [h.slot, h.term, 'follower', '', monotonic_ms + 160 + tick_entropy % 160] }
+    view <= (running * current).pairs(:term => :term) { |r, h| [r.slot, r.term, r.role, r.leader, r.deadline] }
+
+    busy <= event { |e| [0] }
+    busy <= saved { |s| [0] }
+    busy <= inspect_state { |q| [0] }
+    busy <= authorized_append { |q| [0] }
+    busy <= check_producer { |q| [0] }
+    busy <= sequenced_append { |q| [0] }
+    busy <= allocate_producer { |q| [0] }
+    busy <= client_append { |q| [0] }
+    busy <= (group_member_command * membership_mode).pairs() { |q, m| [0] }
+    busy <= (group_offset_command * group_offsets_synced).pairs() { |q, m| [0] }
+    busy <= client_read { |q| [0] }
+    busy <= batch_append { |q| [0] }
+    busy <= batch_append_cached { |q| [0] }
+    busy <= batch_read { |q| [0] }
+    busy <= read_partition { |q| [0] }
+    timer <= pulse { |p| [0] }
+    idle_pulse <= timer.notin(busy, :slot => :slot)
+    expired <= (view * idle_pulse).pairs(:slot => :slot) { |r, t| [r.slot, r.term, r.role, r.leader, r.deadline] if r.role != 'leader' && monotonic_ms >= r.deadline }
+
+    leader_state <~ (inspect_leader * view).pairs() { |q, r| [q.reply_to, ip_port, r.term, r.role, r.leader] }
+    state_reply <~ (inspect_state * view).pairs() { |q, r| [q.reply_to, q.token, r.term, r.role, r.leader] }
+  end
+
+  bloom :admit do
+    # Member addresses are provisioned input. UDP is trusted for this slice.
+    event <= (request_vote * members).pairs(:peer => :peer) { |r, m| ['vote', r.peer, r.term, r.last_term, r.last_index, 0] if r.peer != ip_port && r.term > 0 && r.last_term >= 0 && r.last_term <= r.term && r.last_index >= 0 }
+    event <= (vote_reply * members).pairs(:peer => :peer) { |r, m| ['grant', r.peer, r.term, 0, 0, r.ok] if r.peer != ip_port && r.term >= 0 && (r.ok == 0 || r.ok == 1) }
+    event <= incoming_append { |r| ['append', r.peer, r.term, 0, 0, 0] }
+    event <= incoming_result { |r| ['append_result', r.peer, r.term, 0, 0, r.ok] }
+    examined <= (event * current).pairs() { |e, h| [e.action, e.peer, e.term, e.last_term, e.last_index, e.ok, h.term, h.voted] }
+
+    eligible <= (examined * tail).pairs() do |e, t|
+      [e.peer] if e.action == 'vote' && e.term >= e.current && (e.term > e.current || e.voted == '' || e.voted == e.peer) && (e.last_term > t.last_term || (e.last_term == t.last_term && e.last_index >= t.last_index))
+    end
+    granted_request <= (examined * eligible).pairs(:peer => :peer) { |e, y| [e.action, e.peer, e.term, e.last_term, e.last_index, e.ok, e.current, e.voted] if e.action == 'vote' }
+    refused_request <= examined.notin(granted_request, :action => :action, :peer => :peer)
+  end
+
+  bloom :persistent_transitions do
+    # One external datagram per tick. A timer cannot race that datagram's
+    # transition. Completions are processed before the next external event.
+    plan <= expired { |r| [r.slot, budtime, r.term + 1, ip_port, 'campaign', '', 1] }
+    plan <= granted_request { |e| [0, budtime, e.term, e.peer, 'vote', e.peer, 1] }
+    plan <= refused_request { |e| [0, budtime, e.term, '', 'vote', e.peer, 0] if e.action == 'vote' && e.term > e.current }
+    plan <= examined { |e| [0, budtime, e.term, '', 'append', e.peer, 1] if e.action == 'append' && e.term > e.current }
+    plan <= examined { |e| [0, budtime, e.term, '', 'observe', e.peer, 0] if (e.action == 'grant' || e.action == 'append_result') && e.term > e.current }
+
+    waiting <+ plan
+    save <~ plan { |p| [p.token, p.slot, p.term, p.voted] }
+    finished <= (waiting * saved).pairs(:token => :token) { |p, s| [p.slot, p.token, p.term, p.voted, p.action, p.peer, p.ok] if p.slot == s.slot && p.term == s.term && p.voted == s.voted }
+    done <= (finished * saved).pairs(:token => :token) { |p, s| [p.slot, p.token, p.term, p.voted, p.action, p.peer, p.ok] if s.ok == 1 }
+    waiting <- finished
+
+    running <+- done { |p| [p.slot, p.term, 'candidate', '', monotonic_ms + 160 + tick_entropy % 160] if p.action == 'campaign' }
+    running <+- done { |p| [p.slot, p.term, 'follower', '', monotonic_ms + 160 + tick_entropy % 160] if p.action == 'vote' || p.action == 'observe' }
+    running <+- done { |p| [p.slot, p.term, 'follower', p.peer, monotonic_ms + 160 + tick_entropy % 160] if p.action == 'append' }
+    vote_reply <~ done { |p| [p.peer, ip_port, p.term, p.ok] if p.action == 'vote' }
+
+    vote_reply <~ refused_request { |e| [e.peer, ip_port, e.current, 0] if e.action == 'vote' && e.term <= e.current }
+    running <+- examined { |e| [0, e.current, 'follower', e.peer, monotonic_ms + 160 + tick_entropy % 160] if e.action == 'append' && e.term == e.current }
+  end
+
+  bloom :quorum_and_heartbeats do
+    requests <= (done * tail).pairs() { |p, t| [p.term, t.last_term, t.last_index] if p.action == 'campaign' }
+    request_vote <~ (requests * members).pairs() { |r, m| [m.peer, ip_port, r.term, r.last_term, r.last_index] if m.peer != ip_port }
+
+    new_vote <= (examined * view).pairs(:term => :term) { |e, r| [e.term, e.peer] if e.action == 'grant' && e.ok == 1 && r.role == 'candidate' }
+    votes <+ new_vote
+    votes <+ done { |p| [p.term, ip_port] if p.action == 'campaign' }
+    votes <- (votes * current).pairs() { |v, h| [v.term, v.voter] if v.term < h.term }
+
+    ballot <= votes
+    ballot <= new_vote
+    # This fixed three-node group needs two DISTINCT members, including self.
+    quorum <= (ballot * ballot).pairs(:term => :term) { |a, b| [a.term] if a.voter != b.voter }
+    winner <= (view * quorum).pairs(:term => :term) { |r, q| [r.term] if r.role == 'candidate' }
+    running <+- winner { |w| [0, w.term, 'leader', ip_port, 0] }
+
+    send_beat <= (view * idle_pulse).pairs(:slot => :slot) { |r, t| [r.term] if r.role == 'leader' }
+  end
+end

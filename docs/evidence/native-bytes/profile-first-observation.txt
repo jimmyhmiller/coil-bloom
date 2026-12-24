@@ -1,0 +1,5 @@
+The sampled 64-MiB produce loop reached the final load summary on this run.
+The first post-load metrics probe printed "after 0 " and exited with status 71,
+the native CLI's TCP connect failure. The CLI did not capture errno.
+The subsequent netstat count was 25,489 TIME_WAIT sockets. Later it was 14.
+The separate profile-64.txt and profile.stderr record the successful retry.

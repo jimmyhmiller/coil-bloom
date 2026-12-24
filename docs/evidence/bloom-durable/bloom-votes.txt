@@ -1,0 +1,12 @@
+vote_answer i=3 i=2 i=0
+vote_answer i=4 i=3 i=0
+vote_answer i=5 i=3 i=0
+vote_answer i=6 i=3 i=0
+vote_answer i=8 i=3 i=1
+vote_answer i=9 i=3 i=0
+vote_answer i=10 i=3 i=1
+vote_answer i=11 i=4 i=1
+vote_answer i=12 i=4 i=0
+vote_answer i=13 i=4 i=0
+vote_answer i=14 i=4 i=1
+compiled RequestVote preserved term and candidate across restarts and withheld a grant on storage failure

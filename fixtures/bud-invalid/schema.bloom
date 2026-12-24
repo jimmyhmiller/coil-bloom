@@ -1,0 +1,6 @@
+state do
+  table :edge, [:key] => [:key]
+end
+bloom do
+  edge <= [[1, 2]]
+end

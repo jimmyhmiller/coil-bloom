@@ -1,0 +1,114 @@
+(module bloom.reader)
+(import "bloom.grammar" :as grammar)
+(import "bloom.bud-compiler" :as bud)
+(import "langkit.cursor" :as cursor)
+(import "langkit.reader" :as reader)
+(import "langkit.peg" :as peg)
+(import "langkit.source" :use [Span])
+(import "coil.meta" :as meta)
+(import "coil.arraylist" :use [ArrayList])
+(import "coil.primitive" :as primitive)
+
+(reader-provider "bloom.reader" read-bloom)
+
+(defn read-number [(input reader/Input) (tree peg/Tree) (node i64)] (-> i64)
+  (reader/decimal input (.span (get (.nodes tree) node))))
+
+(defn join-at [(table (slice i64)) (size i64) (a i64) (b i64)] (-> i64)
+  (get table (+ (* a size) b)))
+
+(defn check-laws [(input reader/Input)
+                  (span Span)
+                  (table (slice i64))
+                  (size i64)
+                  (bottom i64)] (-> void)
+  (for a (range 0 size)
+    (unless (and (= (join-at table size bottom a) a)
+                 (= (join-at table size a bottom) a))
+      (reader/fail input
+                   span
+                   "join must have the declared bottom as its identity"))
+    (unless (= (join-at table size a a) a)
+      (reader/fail input span "join must be idempotent"))
+    (for b (range 0 size)
+      (unless (= (join-at table size a b) (join-at table size b a))
+        (reader/fail input span "join must be commutative"))
+      (for c (range 0 size)
+        (unless (= (join-at table size (join-at table size a b) c)
+                   (join-at table size a (join-at table size b c)))
+          (reader/fail input span "join must be associative"))))))
+
+(defn emit-lattice [(input reader/Input)
+                    (table (slice i64))
+                    (size i64)
+                    (bottom i64)] (-> Code)
+  (let [(mut clauses) (primitive/code-list-new)]
+    (for index (range 0 (len table))
+      (push! (mut clauses) `(= index ~index))
+      (push! (mut clauses) `~(get table index)))
+    (reader/finish input
+                   `(do
+                      (defn size [] (-> i64)
+                        ~size)
+                      (defn bottom [] (-> i64)
+                        ~bottom)
+                      (defn join [(a i64) (b i64)] (-> i64)
+                        (if (and (>= a 0) (< a ~size) (>= b 0) (< b ~size))
+                            (let [index (+ (* a ~size) b)]
+                              (cond ~@clauses :else -1))
+                            -1))
+                      (defn merge-all [(inputs (slice i64))] (-> i64)
+                        (let [(mut value) (bottom)]
+                          (for next inputs
+                            (set! value (join value next)))
+                          value))))))
+
+(defn read-finite [(context Code)] (-> Code)
+  (let [input (reader/context context)
+        alloc (meta/expansion-allocator)
+        tree (reader/parse input (grammar/grammar alloc))
+        name (reader/child input tree 0 0)
+        count-node (reader/child input tree 0 1)
+        bottom-node (reader/child input tree 0 2)
+        size (read-number input tree count-node)
+        bottom (read-number input tree bottom-node)
+        (mut row) (.end (get (.nodes tree) bottom-node))
+        (mut row-number) 0
+        (mut table) (ArrayList::new [i64] alloc)]
+    (unless (and (>= size 1) (<= size 16))
+      (reader/fail input
+                   (.span (get (.nodes tree) count-node))
+                   "expected 1 to 16 values"))
+    (unless (< bottom size)
+      (reader/fail input
+                   (.span (get (.nodes tree) bottom-node))
+                   "bottom is outside the carrier"))
+    (while (< row (.end (get (.nodes tree) 0)))
+      (let [row-node (get (.nodes tree) row)]
+        (when (>= row-number size)
+          (reader/fail input (.span row-node) "too many join rows"))
+        (unless (= (- (.end row-node) row) (+ size 1))
+          (reader/fail input
+                       (.span row-node)
+                       "join row must contain one entry per value"))
+        (for cell (range (+ row 1) (.end row-node))
+          (let [value (read-number input tree cell)]
+            (unless (< value size)
+              (reader/fail input
+                           (.span (get (.nodes tree) cell))
+                           "join entry is outside the carrier"))
+            (push! (mut table) value)))
+        (set! row (.end row-node))
+        (set! row-number (+ row-number 1))))
+    (let [location (.span (get (.nodes tree) name))]
+      (unless (= row-number size)
+        (reader/fail input location "join requires one row per value"))
+      (check-laws input location (slice table) size bottom))
+    (emit-lattice input (slice table) size bottom)))
+
+(defn read-bloom [(context Code)] (-> Code)
+  (let [input (reader/context context)
+        (mut first) (cursor/create input)]
+    (if (= (.text (cursor/name! (mut first))) "lattice")
+        (read-finite context)
+        (bud/compile-program input false))))

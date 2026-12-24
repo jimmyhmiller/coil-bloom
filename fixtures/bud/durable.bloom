@@ -1,0 +1,41 @@
+class DurablePairs
+  include Bud
+
+  state do
+    durable :items, [:name => :text] => [:value => :text]
+    durable :revisions, [:name => :text] => [:revision => :i64]
+    persist :write_item, :items => :item_written
+    persist :write_revision, :revisions => :revision_written
+    channel :put, [:@addr, :token, :reply_to, :name, :value, :revision]
+    channel :conflict, [:@addr, :token, :other_token, :reply_to, :name, :first_value, :other_value, :revision]
+    channel :get, [:@addr, :token, :reply_to, :name]
+    channel :answer, [:@addr, :token, :status, :value, :revision]
+    table :waiting, [:token] => [:reply_to, :name, :value, :revision]
+    scratch :first, waiting.schema
+    scratch :confirmed, waiting.schema
+    scratch :failed, waiting.schema
+    scratch :current, [:name, :value, :revision]
+  end
+
+  bloom do
+    waiting <+ put.payloads
+    write_item <~ put { |p| [p.token, p.name, p.value] }
+    write_revision <~ put { |p| [p.token, p.name, p.revision] }
+
+    waiting <+ conflict { |p| [p.token, p.reply_to, p.name, p.first_value, p.revision] }
+    write_item <~ conflict { |p| [p.token, p.name, p.first_value] }
+    write_item <~ conflict { |p| [p.other_token, p.name, p.other_value] }
+    write_revision <~ conflict { |p| [p.token, p.name, p.revision] }
+
+    first <= (waiting * item_written).pairs(:token => :token) { |w, c| [w.token, w.reply_to, w.name, w.value, w.revision] if c.ok == 1 && w.name == c.name && w.value == c.value }
+    confirmed <= (first * revision_written).pairs(:token => :token) { |w, c| [w.token, w.reply_to, w.name, w.value, w.revision] if c.ok == 1 && w.name == c.name && w.revision == c.revision }
+    failed <= (waiting * item_written).pairs(:token => :token) { |w, c| [w.token, w.reply_to, w.name, w.value, w.revision] if c.ok == 0 && w.name == c.name && w.value == c.value }
+    answer <~ confirmed { |w| [w.reply_to, w.token, 1, w.value, w.revision] }
+    answer <~ failed { |w| [w.reply_to, w.token, 0, w.value, w.revision] }
+    waiting <- confirmed
+    waiting <- failed
+
+    current <= (items * revisions).pairs(:name => :name) { |i, r| [i.name, i.value, r.revision] }
+    answer <~ (get * current).pairs(:name => :name) { |g, c| [g.reply_to, g.token, 2, c.value, c.revision] }
+  end
+end

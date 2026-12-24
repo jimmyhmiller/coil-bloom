@@ -1,0 +1,110 @@
+(module bloom.bud-file)
+(import "coil.cc" :as cc)
+(import "coil.fs" :as fs)
+(import "coil.io" :as io)
+(import "coil.os" :as os)
+(import "coil.primitive" :as primitive)
+
+(extern fsync :cc (cc/C) [i32] (-> i32))
+
+(extern flock :cc (cc/C) [i32 i32] (-> i32))
+
+(extern renameat :cc (cc/C) [i32 (ptr i8) i32 (ptr i8)] (-> i32))
+
+(extern unlinkat :cc (cc/C) [i32 (ptr i8) i32] (-> i32))
+
+(defstruct Handle [(dir i32) (lock i32)])
+
+(const REJECTED 0)
+
+(const COMMITTED 1)
+
+(const UNCERTAIN -1)
+
+(defn open-in! [(path (ptr i8))] (-> Handle)
+  (let [dir
+          (os/open path
+                   (primitive/cast i32
+                                   (| fs/O_RDONLY fs/O_DIRECTORY fs/O_CLOEXEC))
+                   0)]
+    (unless (>= dir 0) (os/exit 74))
+    (let [lock
+            (fs/openat dir
+                       c".bloom-lock"
+                       (primitive/cast i32
+                                       (| fs/O_CREAT
+                                          fs/O_WRONLY
+                                          fs/O_CLOEXEC
+                                          fs/O_NOFOLLOW))
+                       384)]
+      (unless (and (>= lock 0) (= (flock lock 6) 0)) (os/exit 74))
+      (Handle :dir dir :lock lock))))
+
+(defn close! [(handle Handle)] (-> void)
+  (os/close (.lock handle))
+  (os/close (.dir handle)))
+
+(defn image! [(handle Handle)] (-> i32)
+  (fs/openat (.dir handle)
+             c"bloom.snapshot"
+             (primitive/cast i32 (| fs/O_RDONLY fs/O_NOFOLLOW fs/O_CLOEXEC))
+             0))
+
+(defn missing? [(handle Handle)] (-> bool)
+  (let [fd (image! handle)]
+    (if (< fd 0) (= (os/errno) 2) (do (os/close fd) false))))
+
+(defn read! [(handle Handle) (buffer (slice u8))] (-> i64)
+  (let [fd (image! handle)]
+    (if (< fd 0)
+        -1
+        (do
+          (defer (os/close fd))
+          (match (io/read-fill (io/Reader::from-fd (primitive/alloc-stack io/Reader)
+                                                   (primitive/cast i64 fd))
+                               (primitive/cast (ptr i8) (data buffer))
+                               (len buffer))
+            (Ok [count] count)
+            (Err [_] -1))))))
+
+(defn ignore [(phase i64)] (-> i64)
+  0)
+
+;; Both hooks run in the calling thread. A fault fixture may stop before
+;; rename (1), or after both barriers and before returning success (2).
+(defn publish! [(handle Handle)
+                (bytes (slice u8))
+                (observe (fnptr (cc/C) [i64] i64))] (-> i64)
+  (block
+    :publish
+      (let [dir (.dir handle)]
+        (unless (or (= (unlinkat dir c".bloom-stage" 0) 0) (= (os/errno) 2))
+          (return-from :publish REJECTED))
+        (let [fd
+                (fs/openat dir
+                           c".bloom-stage"
+                           (primitive/cast i32
+                                           (| fs/O_CREAT
+                                              fs/O_EXCL
+                                              fs/O_WRONLY
+                                              fs/O_CLOEXEC
+                                              fs/O_NOFOLLOW))
+                           384)]
+          (when (< fd 0) (return-from :publish REJECTED))
+          (let [written
+                  (match (io/write-all (io/Writer::from-fd (primitive/alloc-stack io/Writer)
+                                                           (primitive/cast i64
+                                                                           fd))
+                                       (primitive/cast (ptr i8) (data bytes))
+                                       (len bytes))
+                    (Ok [n] (= n (len bytes)))
+                    (Err [_] false))
+                synced (and written (= (fsync fd) 0))
+                closed (os/close fd)]
+            (unless (and synced (= closed 0)) (return-from :publish REJECTED))
+            (observe 1)
+            (unless (= (renameat dir c".bloom-stage" dir c"bloom.snapshot") 0)
+              (return-from :publish UNCERTAIN))
+            (unless (= (fsync dir) 0) (return-from :publish UNCERTAIN))
+            (observe 2)
+            COMMITTED)))))

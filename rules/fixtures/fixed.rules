@@ -1,0 +1,20 @@
+# Receipt and persistence acknowledgements are fixed scheduled input opportunities.
+fact request(job);
+input received(a) at 1;
+input flushed(a) at 2;
+input received(b) at 1;
+input flushed(b) at 2;
+input received(c) at 1;
+input flushed(c) at 2;
+input late_notice(job) at 4;
+
+# Two independently acknowledged replicas are sufficient.
+commit(job) :- request(job), quorum(job).
+quorum(job) :- ack(a), ack(b).
+quorum(job) :- ack(a), ack(c).
+quorum(job) :- ack(b), ack(c).
+ack(a) :- received(a), flushed(a).
+ack(b) :- received(b), flushed(b).
+ack(c) :- received(c), flushed(c).
+
+require commit(job) when request(job) at 3;

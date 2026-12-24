@@ -1,0 +1,456 @@
+(module native.cluster-runtime)
+(import "native.cluster" :as rules)
+(import "native.cluster-net" :as net)
+(import "native.cluster-store" :as store)
+(import "native.disk" :as disk)
+(import "native.framed" :as framed)
+(import "native.buffers" :as buf)
+(import "native.clock" :as clock)
+(import "native.wire" :as wire)
+(import "coil.arraylist" :use [ArrayList])
+(import "native.cli" :use [number])
+(import "coil.cc" :as cc)
+(import "coil.alloc" :use [Allocator malloc-allocator])
+(import "coil.os" :as os)
+(import "coil.primitive" :as primitive)
+(import "coil.socket" :use [TcpConnection TcpListener])
+
+(extern arc4random :cc (cc/C) [] (-> u32))
+
+(deftrait Evaluator [Self]
+  (derive-effects [(engine Self)
+                   (allocator (dyn Allocator))
+                   (nodes (slice rules/node))
+                   (log (slice rules/entry))
+                   (routes (slice rules/route))
+                   (waiting (slice rules/waiting))
+                   (members (slice rules/member))
+                   (bounds (slice rules/limit))
+                   (events (slice rules/tick))
+                   (messages (slice rules/message))
+                   (receipts (slice rules/synced))] (-> rules/Effects)))
+
+(defstruct Plain [])
+
+(defstruct Traced [])
+
+(impl Evaluator Plain
+  (derive-effects [(engine Plain)
+                   (allocator (dyn Allocator))
+                   (nodes (slice rules/node))
+                   (log (slice rules/entry))
+                   (routes (slice rules/route))
+                   (waiting (slice rules/waiting))
+                   (members (slice rules/member))
+                   (bounds (slice rules/limit))
+                   (events (slice rules/tick))
+                   (messages (slice rules/message))
+                   (receipts (slice rules/synced))] (-> rules/Effects)
+    (rules/evaluate allocator
+                    nodes
+                    log
+                    routes
+                    members
+                    waiting
+                    bounds
+                    events
+                    messages
+                    receipts
+                    [])))
+
+(impl Evaluator Traced
+  (derive-effects [(engine Traced)
+                   (allocator (dyn Allocator))
+                   (nodes (slice rules/node))
+                   (log (slice rules/entry))
+                   (routes (slice rules/route))
+                   (waiting (slice rules/waiting))
+                   (members (slice rules/member))
+                   (bounds (slice rules/limit))
+                   (events (slice rules/tick))
+                   (messages (slice rules/message))
+                   (receipts (slice rules/synced))] (-> rules/Effects)
+    (rules/evaluate-trace allocator
+                          nodes
+                          log
+                          routes
+                          members
+                          waiting
+                          bounds
+                          events
+                          messages
+                          receipts
+                          [])))
+
+(const MAX_WAIT 64)
+
+(defstruct Sessions
+  [(rows (ArrayList rules/waiting))
+   (sockets (ArrayList TcpConnection))
+   (reuses (ArrayList bool))
+   (idle (ArrayList TcpConnection))])
+
+(defn park! [(sessions (mut Sessions))
+             (connection (ptr TcpConnection))
+             (row rules/park)
+             (reusable bool)] (-> void)
+  (push! (mut (.rows sessions))
+         (rules/waiting
+           :ticket (.ticket row)
+           :term (.term row)
+           :index (.index row)
+           :first (.first row)
+           :records (.records row)
+           :expires (.expires row)
+           :replica_a (.replica_a row)
+           :replica_b (.replica_b row)
+           :entry_term (.entry_term row)))
+  (push! (mut (.sockets sessions)) (load connection))
+  (push! (mut (.reuses sessions)) reusable))
+
+(defn finish! [(sessions (mut Sessions)) (row rules/batch_reply)] (-> void)
+  (block :closed
+    (for i (range 0 (len (.rows sessions)))
+      (when (= (.ticket (get (.rows sessions) i)) (.ticket row))
+        (let [connection (primitive/alloc-stack TcpConnection)
+              last (- (len (.rows sessions)) 1)]
+          (store! connection (get (.sockets sessions) i))
+          (net/batch! connection row (buf/empty-body))
+          (framed/release! (mut (.idle sessions))
+                           connection
+                           (get (.reuses sessions) i))
+          (when (< i last)
+            (set! (mut (.rows sessions)) i (get (.rows sessions) last))
+            (set! (mut (.sockets sessions)) i (get (.sockets sessions) last))
+            (set! (mut (.reuses sessions)) i (get (.reuses sessions) last)))
+          (pop! (mut (.rows sessions)))
+          (pop! (mut (.sockets sessions)))
+          (pop! (mut (.reuses sessions))))
+        (return-from :closed 0)))
+    (assert false)
+    0))
+
+(defn evaluation [(E Evaluator)] [(engine E)
+                                  (snapshot (mut store/Replica))
+                                  (sessions Sessions)
+                                  (event rules/tick)
+                                  (messages (slice rules/message))
+                                  (receipts (slice rules/synced))]
+  (-> rules/Effects)
+  (let [members [(rules/member :id 0) (rules/member :id 1) (rules/member :id 2)]
+        before (clock/nanos)
+        result
+          (derive-effects engine
+                          (malloc-allocator)
+                          [(.node snapshot)]
+                          (slice (.entries snapshot))
+                          (slice (.routes snapshot))
+                          (slice (.rows sessions))
+                          members
+                          [(rules/limit
+                             :entries store/CAPACITY
+                             :wait_slot
+                               (if (< (len (.rows sessions)) MAX_WAIT) 1 0))]
+                          [event]
+                          messages
+                          receipts)]
+    (set! (.eval_ns snapshot) (+ (.eval_ns snapshot) (- (clock/nanos) before)))
+    result))
+
+(defn execute! [(E Evaluator) (const Cut bool)] [(engine E)
+                                                 (journal disk/Journal)
+                                                 (snapshot (mut store/Replica))
+                                                 (peers (slice i64))
+                                                 (sessions (mut Sessions))
+                                                 (incoming buf/Body)
+                                                 (event rules/tick)
+                                                 (messages (slice rules/message))
+                                                 (connection (ptr TcpConnection))
+                                                 (reusable bool)]
+  (-> bool)
+  (let [(mut effects)
+          (evaluation engine (mut snapshot) sessions event messages [])]
+    (assert (= (len (.violation effects)) 0))
+    (assert (and (= (len (.restored effects)) 0)
+                 (<= (len (.persist effects)) 1)))
+    (when (= (len (.persist effects)) 1)
+      (let [intent (get (.persist effects) 0)
+            scratch
+              (primitive/cast (ptr u8)
+                              (primitive/alloc-stack (array u8 buf/META_SIZE)))
+            envelope (slice::new scratch buf/META_SIZE)
+            stable
+              (if (and (= (.records intent) 0) (!= (.producer intent) 0))
+                  (do
+                    (buf/prefix! envelope
+                                 (.producer intent)
+                                 (.epoch intent)
+                                 (.sequence intent))
+                    (buf/body envelope))
+                  incoming)]
+        (assert (= (.ticket intent) (.ticket event)))
+        (store/write! journal (mut snapshot) intent stable)
+        (when (and Cut (> (.index intent) 0)) (os/_exit 86))
+        (rules/release! (mut effects))
+        (set! effects
+              (evaluation engine
+                          (mut snapshot)
+                          sessions
+                          event
+                          messages
+                          [(rules/synced :ticket (.ticket event))]))
+        (assert (and (= (len (.violation effects)) 0)
+                     (= (len (.persist effects)) 0)))
+        (store/publish! (mut snapshot) intent stable)))
+    (assert (and (<= (len (.install effects)) 1)
+                 (<= (len (.schedule effects)) 1)
+                 (<= (len (.apply effects)) 1)
+                 (<= (len (.observe effects)) 1)))
+    (for row (.install effects)
+      (set! (.term (.node snapshot)) (.term row))
+      (set! (.vote (.node snapshot)) (.vote row))
+      (set! (.role (.node snapshot)) (.role row))
+      (set! (.leader (.node snapshot)) (.leader row)))
+    (for row (.schedule effects)
+      (set! (.deadline (.node snapshot)) (.deadline row)))
+    (for row (.progress effects) (store/track! (mut snapshot) row))
+    (for row (.apply effects)
+      (assert (and (> (.index row) (.committed (.node snapshot)))
+                   (<= (.index row) (.last (.node snapshot)))))
+      (set! (.committed (.node snapshot)) (.index row)))
+    (for row (.send effects)
+      (let [before (clock/nanos)]
+        (when (net/push! (get peers (.peer row))
+                         row
+                         (store/blob snapshot (.blob row)))
+          (set! (.peer_opens snapshot) (+ (.peer_opens snapshot) 1)))
+        (set! (.send_ns snapshot)
+              (+ (.send_ns snapshot) (- (clock/nanos) before)))
+        (set! (.sends snapshot) (+ (.sends snapshot) 1))))
+    (for row (.observe effects) (net/reply! connection row))
+    (for row (.batch_reply effects)
+      (if (= (.ticket row) (.ticket event))
+          (net/batch! connection row (store/blob snapshot (.blob row)))
+          (finish! (mut sessions) row)))
+    (let [parked (= (len (.park effects)) 1)]
+      (when parked
+        (park! (mut sessions) connection (get (.park effects) 0) reusable))
+      (rules/release! (mut effects))
+      parked)))
+
+(defn metrics! [(snapshot store/Replica)
+                (connection (ptr TcpConnection))
+                (extended bool)]
+  (-> void)
+  (let [p (primitive/cast (ptr i64) (primitive/alloc-stack (array i64 8)))]
+    (wire/store-word! p 0 (.writes snapshot))
+    (wire/store-word! p 1 (.syncs snapshot))
+    (wire/store-word! p 2 (.copied snapshot))
+    (wire/store-word! p 3 (.disk_ns snapshot))
+    (wire/store-word! p 4 (.eval_ns snapshot))
+    (wire/store-word! p 5 (.send_ns snapshot))
+    (wire/store-word! p 6 (.sends snapshot))
+    (wire/store-word! p 7 (.peer_opens snapshot))
+    (let [words (if extended 8 7)]
+      (wire/network-words! p words)
+      (unless (wire/transfer! connection true p words)
+        (TcpConnection::close! connection)))))
+
+(defn offer! [(E Evaluator) (const Cut bool)] [(engine E)
+                                               (journal disk/Journal)
+                                               (snapshot (mut store/Replica))
+                                               (peers (slice i64))
+                                               (sessions (mut Sessions))
+                                               (event rules/tick)
+                                               (message rules/message)
+                                               (connection (ptr TcpConnection))
+                                               (scratch (ptr u8))
+                                               (reusable bool)] (-> bool)
+  (cond
+    (= (.kind message) 12)
+    (do (metrics! snapshot connection (= (.a message) 1)) false)
+    (or (= (.kind message) 9) (= (.kind message) 11))
+    (let [size (.e message)]
+      (if (and (> size 0)
+               (<= size buf/MAX_BODY)
+               (net/read-bytes! connection
+                                (primitive/cast (ptr i8) scratch)
+                                size
+                                100))
+          (let [contents (slice::new scratch size)
+                description (buf/describe contents)
+                count (.records description)]
+            (if (and (.ok description)
+                     (or (> count 0)
+                         (and (= (.kind message) 11)
+                              (!= (.producer description) 0))))
+                (let [payload (buf/body contents)
+                      token (if (> count 0) (store/identify snapshot payload) 0)
+                      fields
+                        (if (= (.kind message) 11)
+                            (rules/message
+                              :kind 3
+                              :from (.from message)
+                              :term (.term message)
+                              :a (.a message)
+                              :b (.b message)
+                              :c (.c message)
+                              :d (.d message)
+                              :e token
+                              :records count
+                              :producer (.producer description)
+                              :epoch (.epoch description)
+                              :sequence (.sequence description))
+                            (rules/message
+                              :kind 9
+                              :from (.from message)
+                              :term (.term message)
+                              :a token
+                              :b (.b message)
+                              :c (.c message)
+                              :d (.d message)
+                              :e 0
+                              :records count
+                              :producer (.producer description)
+                              :epoch (.epoch description)
+                              :sequence (.sequence description)))]
+                  (execute! [E Cut]
+                            engine
+                            journal
+                            (mut snapshot)
+                            peers
+                            (mut sessions)
+                            payload
+                            event
+                            [fields]
+                            connection
+                            reusable))
+                (do (TcpConnection::close! connection) false)))
+          (do (TcpConnection::close! connection) false)))
+    :else
+    (execute! [E Cut]
+              engine
+              journal
+              (mut snapshot)
+              peers
+              (mut sessions)
+              (buf/empty-body)
+              event
+              [message]
+              connection
+              reusable)))
+
+(defn run [(E Evaluator) (const Cut bool) (const Replay bool)] [(engine E)
+                                                                (argc i32)
+                                                                (argv (ptr (ptr i8)))]
+  (-> i64)
+  (unless (= argc 5)
+    (println "usage: native-raft ID PORT0 PORT1 PORT2")
+    (os/exit 64))
+  (let [id (number argv 1)
+        peers [(number argv 2) (number argv 3) (number argv 4)]
+        journal (disk/open-journal)
+        listener (primitive/alloc-stack TcpListener)
+        connection (primitive/alloc-stack TcpConnection)
+        buffer (primitive/cast (ptr i64) (primitive/alloc-stack (array i64 8)))
+        (mut ticket) 0]
+    (unless (and (>= id 0) (< id (len peers))) (os/exit 64))
+    (for i (range 0 (len peers))
+      (unless (and (> (get peers i) 0) (<= (get peers i) 65535)) (os/exit 64))
+      (for j (range 0 i) (when (= (get peers i) (get peers j)) (os/exit 64))))
+    (let [(mut snapshot) (store/recover! journal id)
+          a (malloc-allocator)
+          (mut sessions)
+            (Sessions
+              :rows (ArrayList::new [rules/waiting] a)
+              :sockets (ArrayList::new [TcpConnection] a)
+              :reuses (ArrayList::new [bool] a)
+              :idle (ArrayList::new [TcpConnection] a))
+          scratch
+            (primitive/cast (ptr u8)
+                            (primitive/alloc-stack (array u8 buf/MAX_BODY)))]
+      (match (TcpListener::listen (malloc-allocator)
+                                  listener
+                                  "127.0.0.1"
+                                  (get peers id)
+                                  true
+                                  32)
+        (Err [_] (os/exit 71))
+        (Ok [_] 0))
+      (println "listening {}" (get peers id))
+      (let [(mut virtual-now) 0
+            (mut entropy) 0
+            (mut listener-first) true]
+        (loop (unless Replay
+                (set! ticket (+ ticket 1))
+                (execute! [E Cut]
+                          engine
+                          journal
+                          (mut snapshot)
+                          peers
+                          (mut sessions)
+                          (buf/empty-body)
+                          (rules/tick
+                            :ticket ticket
+                            :now (net/now)
+                            :entropy (primitive/cast i64 (arc4random))
+                            :pulse 1)
+                          []
+                          connection
+                          false))
+          (set! listener-first (not listener-first))
+          (when (framed/take! (mut (.idle sessions))
+                              listener
+                              connection
+                              (len (.rows sessions))
+                              listener-first)
+            (let [(mut parked) false
+                  (mut reusable) false]
+              (when (net/receive! connection buffer 8 25)
+                (set! reusable (net/repeated? buffer))
+                (let [message (net/decode buffer)]
+                  (set! ticket (+ ticket 1))
+                  (if (and Replay (= (.kind message) 8))
+                      (when (and (>= (.a message) virtual-now)
+                                 (>= (.b message) 0))
+                        (set! virtual-now (.a message))
+                        (set! entropy (.b message))
+                        (execute! [E Cut]
+                                  engine
+                                  journal
+                                  (mut snapshot)
+                                  peers
+                                  (mut sessions)
+                                  (buf/empty-body)
+                                  (rules/tick
+                                    :ticket ticket
+                                    :now virtual-now
+                                    :entropy entropy
+                                    :pulse 1)
+                                  []
+                                  connection
+                                  false))
+                      (set! parked
+                            (offer! [E Cut]
+                                    engine
+                                    journal
+                                    (mut snapshot)
+                                    peers
+                                    (mut sessions)
+                                    (rules/tick
+                                      :ticket ticket
+                                      :pulse 0
+                                      :now (if Replay virtual-now (net/now))
+                                      :entropy
+                                        (if Replay
+                                            entropy
+                                            (primitive/cast i64
+                                                            (arc4random))))
+                                    message
+                                    connection
+                                    scratch
+                                    reusable)))))
+              (unless parked
+                (framed/release! (mut (.idle sessions)) connection reusable))))))))
+
+  0)

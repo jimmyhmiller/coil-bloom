@@ -1,0 +1,17 @@
+
+build/check.0M9wgflK/bloom-election-replay-debug:	file format mach-o arm64
+
+Disassembly of section __TEXT,__text:
+
+000000010001fd5c <_bloom.election.tick!>:
+100026ef8: 14000001    	b	0x100026efc <_bloom.election.tick!+0x71a0>
+100026efc: f9415be8    	ldr	x8, [sp, #0x2b0]
+100026f00: f100011f    	cmp	x8, #0x0
+100026f04: 1a9fb7e9    	cset	w9, ge
+100026f08: f90163e9    	str	x9, [sp, #0x2c0]
+100026f0c: b48a2b29    	cbz	x9, 0xfff3b470 <_write+0xfff3b470>
+100026f10: aa1303e0    	mov	x0, x19
+100026f14: d2800161    	mov	x1, #0xb                ; =11
+100026f18: f9415be2    	ldr	x2, [sp, #0x2b0]
+100026f1c: 940455fa    	bl	0x10013c704 <_bloom.bud-runtime.row>
+Fixed debug vs release replay and pre-change debug cmp exit 0

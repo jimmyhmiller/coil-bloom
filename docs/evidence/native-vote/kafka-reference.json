@@ -1,0 +1,119 @@
+{
+  "failover": {
+    "client": "4.0.0",
+    "election_ms": 283.9241670444608,
+    "leader": 2,
+    "offsets": 141,
+    "phase": "after",
+    "term": 2
+  },
+  "gateway": [
+    {
+      "caught_up": [
+        0,
+        1,
+        2
+      ],
+      "event": "metadata",
+      "leader": 0,
+      "online": [
+        0,
+        1,
+        2
+      ],
+      "term": 1
+    },
+    {
+      "caught_up": [],
+      "event": "metadata",
+      "leader": -1,
+      "online": [
+        1,
+        2
+      ],
+      "term": 1
+    },
+    {
+      "caught_up": [
+        1,
+        2
+      ],
+      "event": "metadata",
+      "leader": 2,
+      "online": [
+        1,
+        2
+      ],
+      "term": 2
+    },
+    {
+      "channels": [
+        {
+          "fetch": 1,
+          "meta": 1,
+          "wait": 1,
+          "write": 1
+        },
+        {
+          "fetch": 0,
+          "meta": 1,
+          "wait": 0,
+          "write": 0
+        },
+        {
+          "fetch": 1,
+          "meta": 1,
+          "wait": 1,
+          "write": 1
+        }
+      ],
+      "counts": {
+        "client_connections": 9,
+        "fetch_0": 9,
+        "fetch_6": 2,
+        "key_0_v3": 4,
+        "key_18_v4": 9,
+        "key_1_v4": 12,
+        "key_2_v1": 4,
+        "key_3_v7": 29,
+        "offsets_0": 4,
+        "produce_0": 4
+      },
+      "event": "counters"
+    }
+  ],
+  "initial": {
+    "client": "4.0.0",
+    "leader": 0,
+    "offsets": 73,
+    "phase": "before",
+    "term": 1
+  },
+  "rejoined_prefixes": {
+    "0": 141,
+    "1": 141,
+    "2": 141
+  },
+  "versions": {
+    "0": [
+      3,
+      3
+    ],
+    "1": [
+      4,
+      4
+    ],
+    "18": [
+      0,
+      4
+    ],
+    "2": [
+      1,
+      1
+    ],
+    "3": [
+      7,
+      7
+    ]
+  }
+}

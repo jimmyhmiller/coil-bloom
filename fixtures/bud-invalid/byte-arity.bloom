@@ -1,0 +1,7 @@
+state do
+  stream_input :received
+  scratch :result, [:number]
+end
+bloom do
+  result <= received { |r| [u32be_at(r.data)] }
+end

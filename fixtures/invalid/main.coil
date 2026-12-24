@@ -1,0 +1,5 @@
+(module malformed.main)
+(import "malformed.bad" :as bad)
+
+(defn main [] (-> i64)
+  (bad/bottom))

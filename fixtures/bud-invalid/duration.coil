@@ -1,0 +1,5 @@
+(module bud_invalid.duration)
+(import "bud_invalid.bad_duration")
+
+(defn main [] (-> i64)
+  0)

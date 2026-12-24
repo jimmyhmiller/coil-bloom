@@ -1,0 +1,7 @@
+Configured both elected Raft leaders on Kafka listener 0
+Live ApiVersions advertises Produce v4, Fetch v4, Metadata v4, ApiVersions v0, and InitProducerId v0
+Stock Metadata advertised partitions 0 and 1 with leaders
+Relay received successful p1 offset 0 at correlation 9 and closed before forwarding it
+Relay forwarded successful p1 offset 0 on byte-identical retry at correlation 15
+Stock manually assigned consumer read exact payloads and offsets [0,0)
+Stock manually assigned consumer read exact payloads and offsets [0,1)

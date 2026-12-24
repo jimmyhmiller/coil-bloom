@@ -1,0 +1,17 @@
+[package]
+name = "native"
+entry = "node.coil"
+source-roots = ["."]
+
+[dependencies]
+lang-kit = { path = "../../lang-kit" }
+bloom = { path = ".." }
+
+[readers]
+".flow" = "native.reader"
+
+[modules]
+"native.vote" = "vote.flow"
+"native.invalid" = "invalid.flow"
+"native.cluster" = "cluster.flow"
+"native.kafka" = "kafka.flow"

@@ -1,0 +1,6 @@
+state do
+  channel :events, [:addr, :value]
+end
+bloom do
+  events <~ [['127.0.0.1:40001', 1]]
+end

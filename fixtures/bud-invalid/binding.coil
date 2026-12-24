@@ -1,0 +1,5 @@
+(module bud_invalid.binding)
+(import "bud_invalid.bad_binding")
+
+(defn main [] (-> i64)
+  0)

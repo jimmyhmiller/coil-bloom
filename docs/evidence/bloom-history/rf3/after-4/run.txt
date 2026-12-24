@@ -1,0 +1,23 @@
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/history-rf3/after-4/bloom-raft
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/history-rf3/after-4/bloom-kafka
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/history-rf3/after-4/bloom-net
+mode=bloom producers=4 warmup_records=315 warmup_seconds=1.032 measurement_records=2313 measurement_seconds=6.025
+records_per_s=383.911 MiB_per_s=0.3749 p50_ms=29.645 p99_ms=47.681 server_cpu_s=4.000 client_cpu_s=0.886
+producer=0 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=1.278 producer_queue_max_ms=34.000
+producer=1 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=1.321 producer_queue_max_ms=26.000
+producer=2 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=1.427 producer_queue_max_ms=32.000
+producer=3 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=1.475 producer_queue_max_ms=31.000
+warmup_sync_counters=[6, 0, 3, 0, 0, 0]
+measurement_sync_counters=[15, 0, 15, 0, 0, 0]
+sync_counter_order=fsync,F_FULLFSYNC,dir_fsync,dir_F_FULLFSYNC,matched_fsync,matched_F_FULLFSYNC
+full_stock_fetch_exact_records=2628 offsets=[0,2628)
+mode=apache producers=4 warmup_records=444 warmup_seconds=1.017 measurement_records=3804 measurement_seconds=6.028
+records_per_s=631.004 MiB_per_s=0.6162 p50_ms=15.026 p99_ms=56.900 server_cpu_s=5.260 client_cpu_s=1.072
+producer=0 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=1.009 producer_queue_max_ms=31.000
+producer=1 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.989 producer_queue_max_ms=27.000
+producer=2 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.866 producer_queue_max_ms=18.000
+producer=3 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.922 producer_queue_max_ms=32.000
+warmup_sync_counters=[2, 8, 0, 2, 2, 0]
+measurement_sync_counters=[3, 39, 0, 3, 0, 0]
+sync_counter_order=fsync,F_FULLFSYNC,dir_fsync,dir_F_FULLFSYNC,matched_fsync,matched_F_FULLFSYNC
+full_stock_fetch_exact_records=4248 offsets=[0,4248)

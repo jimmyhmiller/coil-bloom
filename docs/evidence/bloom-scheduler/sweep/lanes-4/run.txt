@@ -1,0 +1,20 @@
+mode=bloom producers=4 warmup_records=456 warmup_seconds=1.035 measurement_records=2571 measurement_seconds=6.042
+records_per_s=425.520 MiB_per_s=0.4155 p50_ms=26.859 p99_ms=57.695 server_cpu_s=9.490 client_cpu_s=0.918
+producer=0 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.785 producer_queue_max_ms=19.000
+producer=1 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.819 producer_queue_max_ms=8.000
+producer=2 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.778 producer_queue_max_ms=8.000
+producer=3 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.810 producer_queue_max_ms=18.000
+warmup_sync_counters=[6, 0, 3, 0, 0, 0]
+measurement_sync_counters=[18, 0, 18, 0, 0, 0]
+sync_counter_order=fsync,F_FULLFSYNC,dir_fsync,dir_F_FULLFSYNC,matched_fsync,matched_F_FULLFSYNC
+full_stock_fetch_exact_records=3027 offsets=[0,3027)
+mode=apache producers=4 warmup_records=507 warmup_seconds=1.017 measurement_records=4560 measurement_seconds=6.020
+records_per_s=757.512 MiB_per_s=0.7398 p50_ms=13.290 p99_ms=45.115 server_cpu_s=6.350 client_cpu_s=1.407
+producer=0 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.799 producer_queue_max_ms=23.000
+producer=1 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.778 producer_queue_max_ms=22.000
+producer=2 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.850 producer_queue_max_ms=26.000
+producer=3 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.749 producer_queue_max_ms=9.000
+warmup_sync_counters=[2, 8, 0, 2, 2, 0]
+measurement_sync_counters=[3, 39, 0, 3, 0, 0]
+sync_counter_order=fsync,F_FULLFSYNC,dir_fsync,dir_F_FULLFSYNC,matched_fsync,matched_F_FULLFSYNC
+full_stock_fetch_exact_records=5067 offsets=[0,5067)

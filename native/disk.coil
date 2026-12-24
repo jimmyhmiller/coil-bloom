@@ -1,0 +1,89 @@
+(module native.disk)
+(import "bloom.segment" :as segment)
+(import "coil.cc" :as cc)
+(import "coil.fs" :as fs)
+(import "coil.os" :as os)
+(import "coil.primitive" :as primitive)
+
+(extern fsync :cc (cc/C) [i32] (-> i32))
+
+(extern flock :cc (cc/C) [i32 i32] (-> i32))
+
+(extern renameat :cc (cc/C) [i32 (ptr i8) i32 (ptr i8)] (-> i32))
+
+(defstruct Journal [(dir i32) (lock i32)])
+
+;; The caller owns both descriptors until process exit. The lock covers the
+;; staging filename and makes two writers to this directory fail closed.
+(defn open-journal [] (-> Journal)
+  (let [dir
+          (os/open c"."
+                   (primitive/cast i32
+                                   (| fs/O_RDONLY fs/O_DIRECTORY fs/O_CLOEXEC))
+                   0)]
+    (assert (>= dir 0))
+    (let [lock
+            (fs/openat dir
+                       c"lock"
+                       (primitive/cast i32
+                                       (| fs/O_WRONLY
+                                          fs/O_CREAT
+                                          fs/O_NOFOLLOW
+                                          fs/O_CLOEXEC))
+                       384)]
+      (assert (>= lock 0))
+      (assert (= (flock lock 6) 0))
+      (Journal :dir dir :lock lock))))
+
+(defn load! [(journal Journal) (buffer (ptr i8)) (size i64)] (-> bool)
+  (let [fd
+          (fs/openat (.dir journal)
+                     c"hard-state.bin"
+                     (primitive/cast i32
+                                     (| fs/O_RDONLY fs/O_NOFOLLOW fs/O_CLOEXEC))
+                     0)]
+    (if (< fd 0)
+        false
+        (let [result (segment/transfer false fd buffer size 0)
+              next (primitive/alloc-stack i8)
+              trailing (segment/transfer false fd next 1 size)
+              closed (os/close fd)]
+          (and (= (.error result) 0)
+               (= (.error trailing) -1)
+               (= (.bytes trailing) 0)
+               (= closed 0))))))
+
+;; Filesystem contract: sync staging data, publish by rename, then sync its
+;; containing directory. A failure produces no completion, including after rename.
+(defn publish! [(journal Journal) (buffer (ptr i8)) (size i64)] (-> bool)
+  (let [dir (.dir journal)
+        fd
+          (fs/openat dir
+                     c"hard-state.next"
+                     (primitive/cast i32
+                                     (| fs/O_WRONLY
+                                        fs/O_CREAT
+                                        fs/O_TRUNC
+                                        fs/O_NOFOLLOW
+                                        fs/O_CLOEXEC))
+                     384)]
+    (if (< fd 0)
+        false
+        (let [written (segment/transfer true fd buffer size 0)
+              flushed (and (= (.error written) 0) (= (fsync fd) 0))
+              closed (os/close fd)]
+          (and flushed
+               (= closed 0)
+               (= (renameat dir c"hard-state.next" dir c"hard-state.bin") 0)
+               (= (fsync dir) 0))))))
+
+(defn uninitialized? [(journal Journal)] (-> bool)
+  (let [fd
+          (fs/openat (.dir journal)
+                     c"hard-state.bin"
+                     (primitive/cast i32
+                                     (| fs/O_RDONLY fs/O_NOFOLLOW fs/O_CLOEXEC))
+                     0)]
+    (if (< fd 0)
+        (= (os/errno) 2)
+        (do (os/close fd) false))))

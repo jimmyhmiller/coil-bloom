@@ -1,0 +1,3 @@
+native wire admission and empty isolation passed
+{"phase":"before","offsets":73,"client":"4.0.0"}
+{"phase":"after","offsets":141,"client":"4.0.0"}

@@ -1,0 +1,3 @@
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/lattice-fields/final/lattice-fields-negative.NtgLVfEk/fixtures/bud/lattice-fields.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/lattice-fields/final/lattice-fields-negative.NtgLVfEk/fixtures/bud/lattice-fields.bloom:36:37: tuple field constructs a different lattice type
+      scores <= reading { |r| [r.key, FieldFloor.new(r.score), FieldFloor.new(r.floor), 'unit'] }
+                                      ^^^^^^^^^^^^^^^^^^^^^^^

@@ -1,0 +1,32 @@
+Configured both elected Raft leaders on Kafka listener 0
+Live ApiVersions advertises Produce v4, Fetch v4, Metadata v4, ApiVersions v0
+Stock producer committed 4 separate batches on each partition
+Stock Metadata confirmed a shared Fetch budget leader 0
+Stock dual assignment read exact p0 offsets [0,4) and p1 offsets [0,4)
+Stock Metadata confirmed a shared Fetch budget leader 0
+Stock dual assignment read exact p0 offsets [4,4) and p1 offsets [0,4)
+Stock Metadata confirmed a shared Fetch budget leader 0
+Stock dual assignment read exact p0 offsets [0,4) and p1 offsets [0,4)
+Stock Metadata confirmed a shared Fetch budget leader 0
+Stock dual assignment read exact p0 offsets [0,4) and p1 offsets [0,4)
+Stock Metadata confirmed a shared Fetch budget leader 0
+Stock dual assignment read exact p0 offsets [0,4) and p1 offsets [0,4)
+small first Fetch [p0=470 bytes, p1=0 bytes]
+empty-first first Fetch [p0=0 bytes, p1=470 bytes]
+prefix first Fetch [p0=470 bytes, p1=470 bytes]
+medium first Fetch [p0=1140 bytes, p1=470 bytes]
+large first Fetch [p0=1780 bytes, p1=1780 bytes]
+Stock Fetch traces matched ordered whole-batch prefixes and byte limits at every offset
+Configured both elected Raft leaders on Kafka listener 1
+Live ApiVersions advertises Produce v4, Fetch v4, Metadata v4, ApiVersions v0
+Stock producer committed 34 separate batches on each partition
+Stock Metadata confirmed a shared Fetch budget leader 1
+Stock dual assignment read exact p0 offsets [0,34) and p1 offsets [0,34)
+Stock Metadata confirmed a shared Fetch budget leader 1
+Stock dual assignment read exact p0 offsets [0,34) and p1 offsets [0,34)
+Stock Metadata confirmed a shared Fetch budget leader 1
+Stock dual assignment read exact p0 offsets [0,34) and p1 offsets [0,34)
+cap first Fetch [p0=68000 bytes, p1=60000 bytes]
+boundary first Fetch [p0=64000 bytes, p1=62000 bytes]
+cap-wait first Fetch [p0=68000 bytes, p1=60000 bytes]
+Stock Fetch traces matched ordered whole-batch prefixes and byte limits at every offset

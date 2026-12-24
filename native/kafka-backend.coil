@@ -1,0 +1,109 @@
+(module native.kafka-backend)
+(import "native.cluster-net" :as net)
+(import "native.framed" :as framed)
+(import "native.wire" :as wire)
+(import "coil.alloc" :use [malloc-allocator])
+(import "coil.atomic" :as atomic)
+(import "coil.primitive" :as primitive)
+(import "coil.socket" :use [TcpConnection])
+
+(defstruct Reply
+  [(ok bool) (code i64) (term i64) (i2 i64) (i3 i64) (i4 i64) (i5 i64) (i6 i64)])
+
+(defn broken [] (-> Reply)
+  (Reply
+    :ok false
+    :code 0
+    :term 0
+    :i2 0
+    :i3 0
+    :i4 0
+    :i5 0
+    :i6 0))
+
+(defstruct Channels [(reusable bool) (items (array TcpConnection 3))])
+
+(defn channels [(reusable bool)] (-> Channels)
+  (Channels
+    :reusable reusable
+    :items [(framed/closed) (framed/closed) (framed/closed)]))
+
+(defn channel [(pool (ptr Channels)) (id i64)] (-> (ptr TcpConnection))
+  (assert (and (>= id 0) (< id 3)))
+  (primitive/index (primitive/cast (ptr TcpConnection) (field pool items)) id))
+
+(defn close! [(pool (ptr Channels))] (-> void)
+  (for id (range 0 3) (TcpConnection::close! (channel pool id))))
+
+(defn connect! [(conn (ptr TcpConnection))
+                (port i64)
+                (opens (ptr i64))] (-> bool)
+  (when (and (not (.closed conn)) (not (framed/ready-to-send? conn)))
+    (TcpConnection::close! conn))
+  (if (.closed conn)
+      (match (TcpConnection::connect (malloc-allocator) conn "127.0.0.1" port)
+        (Err [_] false)
+        (Ok [_]
+            (when (!= (primitive/cast i64 opens) 0) (atomic/add opens 1))
+            (if (framed/setup! conn)
+                true
+                (do (TcpConnection::close! conn) false))))
+      true))
+
+(defn call [(pool (ptr Channels))
+            (id i64)
+            (opens (ptr i64))
+            (port i64)
+            (kind i64)
+            (a i64)
+            (b i64)
+            (c i64)
+            (d i64)
+            (send (slice u8))
+            (receive (slice u8))
+            (timeout i64)] (-> Reply)
+  (let [conn (channel pool id)
+        p (primitive/cast (ptr i64) (primitive/alloc-stack (array i64 8)))
+        status (= kind 6)]
+    (if (connect! conn port opens)
+        (do
+          (wire/store-word! p 0 kind)
+          (wire/store-word! p 1 (if (.reusable pool) net/REUSABLE_SENDER -1))
+          (wire/store-word! p 2 0)
+          (wire/store-word! p 3 a)
+          (wire/store-word! p 4 b)
+          (wire/store-word! p 5 c)
+          (wire/store-word! p 6 d)
+          (wire/store-word! p 7 (len send))
+          (wire/network-words! p 8)
+          (let [head
+                  (and (wire/transfer! conn true p 8)
+                       (wire/transfer-bytes! conn
+                                             true
+                                             (primitive/cast (ptr i8)
+                                                             (data send))
+                                             (len send))
+                       (net/receive! conn p (if status 7 6) timeout))
+                read
+                  (and head
+                       (or status
+                           (and (>= (wire/word p 5) 0)
+                                (<= (wire/word p 5) (len receive))
+                                (net/read-bytes! conn
+                                                 (primitive/cast (ptr i8)
+                                                                 (data receive))
+                                                 (wire/word p 5)
+                                                 timeout))))]
+            (unless (and read (.reusable pool)) (TcpConnection::close! conn))
+            (if read
+                (Reply
+                  :ok true
+                  :code (wire/word p 0)
+                  :term (wire/word p 1)
+                  :i2 (wire/word p 2)
+                  :i3 (wire/word p 3)
+                  :i4 (wire/word p 4)
+                  :i5 (wire/word p 5)
+                  :i6 (if status (wire/word p 6) 0))
+                (broken))))
+        (broken))))

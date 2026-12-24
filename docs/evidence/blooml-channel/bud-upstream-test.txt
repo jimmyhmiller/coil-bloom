@@ -1,0 +1,9 @@
+Run options: -n /test_max_over_chn/ --seed 36122
+
+# Running:
+
+.
+
+Finished in 0.018161s, 55.0630 runs/s, 440.5044 assertions/s.
+
+1 runs, 8 assertions, 0 failures, 0 errors, 0 skips

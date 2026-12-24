@@ -1,0 +1,301 @@
+(module bloom.bud-live)
+(import "bloom.bud-clock" :as clock)
+(import "bloom.bud-runtime" :as rt)
+(import "bloom.bud-buffer-budget" :as pool)
+(import "bloom.bud-peer-stream" :as peer)
+(import "bloom.bud-trace" :as trace)
+(import "bloom.bud-udp" :as udp)
+(import "bloom.bud-value" :as val)
+(import "bloom.bud-wire" :as wire)
+(import "coil.alloc" :use [Allocator])
+(import "coil.os" :as os)
+(import "coil.cc" :as cc)
+(import "coil.math" :use [min max])
+(import "coil.primitive" :as primitive)
+(import "coil.slice" :use [subslice])
+(import "coil.time" :as time)
+
+(const DRAIN_LIMIT 32)
+
+(const RECV_CAPACITY (+ wire/PACKET_LIMIT 1))
+
+(defstruct Driver
+  [(fd i32)
+   (wide peer/Transport)
+   (prefer_datagram bool)
+   (timers clock/Clock)
+   (trace trace/Trace)
+   (received i64)
+   (sent i64)
+   (rejected i64)
+   (dropped i64)])
+
+(extern arc4random :cc (cc/C) [] (-> u32))
+
+(defn mono [] (-> i64)
+  (match (time/monotonic-now-ms)
+    (Ok [value] value)
+    (Err [_] (os/exit 71) 0)))
+
+(defn wall [] (-> i64)
+  (match (time/wall-now-ms)
+    (Ok [value] value)
+    (Err [_] (os/exit 71) 0)))
+
+(defn sample! [(state (mut rt/State)) (stamp i64)] (-> void)
+  (set! (.mono_ms state) stamp)
+  (set! (.entropy state) (primitive/cast i64 (arc4random))))
+
+(defn open-mode! [(state (mut rt/State))
+                  (allocator (dyn Allocator))
+                  (endpoint (slice u8))
+                  (wide bool)]
+  (-> Driver)
+  (let [local (udp/port endpoint)]
+    (unless (> local 0)
+      (println "expected local IPv4 endpoint 127.0.0.1:port")
+      (os/exit 64))
+    (let [fd (udp/open! local)]
+      (when (< fd 0)
+        (println "could not bind UDP {}" endpoint)
+        (os/exit 71))
+      (set! (.self state) (val/text endpoint))
+      (sample! (mut state) (mono))
+      (Driver
+        :fd fd
+        :wide
+          (if wide
+              (peer/open! local
+                          (if (rt/switch? c"BLOOM_EXTENDED_TRANSPORT")
+                              peer/EXTENDED_FRAME_LIMIT
+                              peer/FRAME_LIMIT)
+                          (rt/switch? c"BLOOM_STREAM_BUFFER_TRACE"))
+              (peer/disabled))
+        :prefer_datagram false
+        :timers (clock/create allocator state (mono))
+        :trace (trace/open! allocator state)
+        :received 0
+        :sent 0
+        :rejected 0
+        :dropped 0))))
+
+(defn open! [(state (mut rt/State))
+             (allocator (dyn Allocator))
+             (endpoint (slice u8))] (-> Driver)
+  (open-mode! (mut state) allocator endpoint false))
+
+(defn value-limit [(transport peer/Transport)] (-> i64)
+  (if (= (.cap transport) peer/EXTENDED_FRAME_LIMIT)
+      262144
+      wire/WIDE_VALUE_LIMIT))
+
+(defn send-framed! [(transport peer/Transport)
+                    (state rt/State)
+                    (port i64)
+                    (id i64)
+                    (tuple (slice val/Value))] (-> bool)
+  (let [direct (= (.cap transport) peer/EXTENDED_FRAME_LIMIT)
+        start (if direct 4 0)
+        encoded (pool/acquire! (.budget transport) (+ start (.cap transport)))
+        (mut queued) false]
+    (defer (unless (and direct queued)
+             (pool/release! (.budget transport) encoded)))
+    (unless (empty? encoded)
+      (let [size
+              (wire/encode-state-limit! state
+                                        (subslice encoded start (len encoded))
+                                        id
+                                        tuple
+                                        (value-limit transport)
+                                        (.cap transport))]
+        (when (> size 0)
+          (set! queued
+                (if direct
+                    (peer/queue! transport port encoded size (mono))
+                    (peer/send! transport port (subslice encoded 0 size) (mono)))))))
+    queued))
+
+(defn close! [(driver (mut Driver))] (-> void)
+  (peer/close! (mut (.wide driver)))
+  (os/close (.fd driver))
+  (trace/close! (mut (.trace driver)))
+  (clock/release! (mut (.timers driver))))
+
+;; Flush only a completed successful tick. Local sends enter the next inbox,
+;; just like a subsequent receive, and never the current tick's snapshot.
+(defn flush! [(driver (mut Driver)) (state (mut rt/State))] (-> void)
+  (assert (= (.error state) -1))
+  (let [buffer
+          (slice::new (primitive/cast (ptr u8)
+                                      (primitive/alloc-stack (array u8
+                                                                    wire/PACKET_LIMIT)))
+                      wire/PACKET_LIMIT)
+        destination (primitive/alloc-stack val/Value)]
+    (for id (range 0 (len (.relations state)))
+      (let [r (get (.relations state) id)
+            width (.width r)
+            outgoing
+              (if (or (rt/persistent-effect? (.kind r))
+                      (rt/stream-effect? (.kind r)))
+                  []
+                  (rt/outgoing state id))]
+        (for i (range 0 (/ (len outgoing) width))
+          (let [lo (* i width)
+                tuple (subslice outgoing lo (+ lo width))]
+            (if (= (.kind r) rt/CHANNEL)
+                (rt/deliver! (mut state) id tuple)
+                (do
+                  (assert (= (.kind r) rt/ADDRESSED))
+                  (store! destination (get tuple (.location r)))
+                  (let [port
+                          (if (= (.kind destination) val/TEXT)
+                              (udp/port (val/text-view destination))
+                              -1)
+                        size (wire/encode-state! state buffer id tuple)]
+                    (let [sent
+                            (cond
+                              (<= port 0) false
+                              (> size 0)
+                              (udp/send! (.fd driver)
+                                         port
+                                         (subslice buffer 0 size))
+                              (.closed (.listener (.wide driver))) false
+                              :else
+                              (send-framed! (.wide driver) state port id tuple))]
+                      (if sent
+                          (set! (.sent driver) (+ (.sent driver) 1))
+                          (set! (.dropped driver) (+ (.dropped driver) 1)))))))))))))
+
+(defn receive-ready! [(driver (mut Driver))
+                      (state (mut rt/State))
+                      (batch i64)] (-> void)
+  (assert (and (> batch 0) (<= batch DRAIN_LIMIT)))
+  (let [buffer
+          (slice::new (primitive/cast (ptr u8)
+                                      (primitive/alloc-stack (array u8
+                                                                    RECV_CAPACITY)))
+                      RECV_CAPACITY)]
+    (for _ (range 0 batch)
+      (let [size (udp/receive! (.fd driver) buffer)]
+        (when (< size 0) (break))
+        (if (wire/receive! (mut state) (subslice buffer 0 size))
+            (set! (.received driver) (+ (.received driver) 1))
+            (set! (.rejected driver) (+ (.rejected driver) 1)))))))
+
+(defn batch-limit [(state rt/State) (policy i64) (channel (slice u8))] (-> i64)
+  (block :budget
+    (for i (range 0 (rt/row-count state policy))
+      (let [entry (rt/row state policy i)
+            name (data entry)
+            bound (get entry 1)]
+        (when (and (= (.kind (load name)) val/TEXT)
+                   (= (.kind bound) val/INTEGER)
+                   (= (val/text-view name) channel))
+          (return-from :budget (max 1 (min DRAIN_LIMIT (val/int! bound)))))))
+    1))
+
+;; Read a bounded contiguous run from the head of the datagram queue.
+;; A differently named channel stays in the socket for the next tick.
+(defn receive-batch! [(driver (mut Driver))
+                      (state (mut rt/State))
+                      (policy i64)] (-> void)
+  (let [buffer
+          (slice::new (primitive/cast (ptr u8)
+                                      (primitive/alloc-stack (array u8
+                                                                    RECV_CAPACITY)))
+                      RECV_CAPACITY)
+        first (udp/receive! (.fd driver) buffer)]
+    (when (>= first 0)
+      (let [packet (subslice buffer 0 first)
+            channel (wire/relation-id state packet)]
+        (if (wire/receive! (mut state) packet)
+            (do
+              (set! (.received driver) (+ (.received driver) 1))
+              (let [name (.name (get (.relations state) channel))]
+                (for _ (range 1 (batch-limit state policy name))
+                  (let [next (udp/peek! (.fd driver) buffer)]
+                    (when (or (< next 0)
+                              (!= channel
+                                  (wire/relation-id state
+                                                    (subslice buffer 0 next))))
+                      (break))
+                    (receive-ready! (mut driver) (mut state) 1)))))
+            (set! (.rejected driver) (+ (.rejected driver) 1)))))))
+
+(defn wait-ms [(driver Driver) (state rt/State) (cap i64) (now i64)] (-> i64)
+  (if (rt/runnable? state)
+      0
+      (max 0 (min (- (clock/deadline (.timers driver) cap) now) 2147483647))))
+
+(defn timer-due? [(driver Driver) (stamp i64)] (-> bool)
+  (>= stamp (clock/deadline (.timers driver) 9223372036854775807)))
+
+;; A readiness tick can advance Bud time without inventing a timer fact.
+(defn prepare-at! [(driver (mut Driver)) (state (mut rt/State)) (stamp i64)]
+  (-> bool)
+  (let [timer-ready
+          (and (timer-due? driver stamp)
+               (clock/advance! (mut (.timers driver)) (mut state) stamp (wall)))
+        tick (or timer-ready (rt/runnable? state))]
+    (when tick (sample! (mut state) stamp))
+    tick))
+
+(defn prepare! [(driver (mut Driver)) (state (mut rt/State))] (-> bool)
+  (prepare-at! (mut driver) (mut state) (mono)))
+
+(defn receive-peers! [(driver (mut Driver))
+                      (state (mut rt/State))
+                      (stamp i64)
+                      (readable bool)
+                      (batch i64)
+                      (policy i64)] (-> void)
+  (let [framed (not (.closed (.listener (.wide driver))))]
+    ;; If a socket stays readable, it cannot crowd out a due timer.
+    (unless (timer-due? driver stamp)
+      (let [frame
+              (if (and framed (not (and readable (.prefer_datagram driver))))
+                  (peer/next-frame! (.wide driver))
+                  [])]
+        (cond
+          (not (empty? frame))
+          (do
+            (defer (pool/release! (.budget (.wide driver)) frame))
+            (set! (.prefer_datagram driver) true)
+            (if (wire/receive-limit! (mut state)
+                                     (subslice frame 4 (len frame))
+                                     (.cap (.wide driver))
+                                     (value-limit (.wide driver)))
+                (set! (.received driver) (+ (.received driver) 1))
+                (set! (.rejected driver) (+ (.rejected driver) 1))))
+          readable
+          (do
+            (set! (.prefer_datagram driver) false)
+            (if (and (>= policy 0) (> (rt/row-count state policy) 0))
+                (receive-batch! (mut driver) (mut state) policy)
+                (receive-ready! (mut driver) (mut state) batch))))))
+    0))
+
+(defn poll-with-policy! [(driver (mut Driver))
+                         (state (mut rt/State))
+                         (stop i64)
+                         (batch i64)
+                         (policy i64)] (-> bool)
+  (let [now (mono)
+        timeout (wait-ms driver state stop now)
+        framed (not (.closed (.listener (.wide driver))))
+        readable
+          (if framed
+              (peer/poll! (mut (.wide driver)) (.fd driver) now timeout)
+              (udp/wait! (.fd driver) timeout))
+        stamp (mono)]
+    (receive-peers! (mut driver) (mut state) stamp readable batch policy)
+    (prepare-at! (mut driver) (mut state) stamp)))
+
+(defn poll-limit! [(driver (mut Driver))
+                   (state (mut rt/State))
+                   (stop i64)
+                   (batch i64)] (-> bool)
+  (poll-with-policy! (mut driver) (mut state) stop batch -1))
+
+(defn poll! [(driver (mut Driver)) (state (mut rt/State)) (stop i64)] (-> bool)
+  (poll-limit! (mut driver) (mut state) stop DRAIN_LIMIT))

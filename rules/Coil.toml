@@ -1,0 +1,15 @@
+[package]
+name = "ground"
+entry = "plain.coil"
+source-roots = ["."]
+
+[dependencies]
+lang-kit = { path = "../../lang-kit" }
+
+[readers]
+".rules" = "ground.reader"
+
+[modules]
+"ground.broken" = "fixtures/broken.rules"
+"ground.fixed" = "fixtures/fixed.rules"
+"ground.cycle" = "fixtures/cycle.rules"

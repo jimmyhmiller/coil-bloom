@@ -1,0 +1,10 @@
+(module ground.command)
+(import "coil.str" :as str)
+
+(defn arg [(argv (ptr (ptr i8))) (id i64)] (-> (slice u8))
+  (str/from-cstr (load (index argv id))))
+
+(defn number [(argv (ptr (ptr i8))) (id i64)] (-> i64)
+  (match (str/parse-int (arg argv id))
+    (Some [value] value)
+    (None [] -1)))

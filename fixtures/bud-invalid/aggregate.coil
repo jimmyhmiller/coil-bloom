@@ -1,0 +1,5 @@
+(module bud_invalid.aggregate)
+(import "bud_invalid.bad_aggregate")
+
+(defn main [] (-> i64)
+  0)

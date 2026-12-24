@@ -1,0 +1,193 @@
+(module bloom.bud-raft-provenance-check)
+(import "bloom.election" :as election)
+(import "bloom.bud-clock" :as clock)
+(import "bloom.bud-durable" :as disk)
+(import "bloom.bud-file" :as file)
+(import "bloom.bud-provenance" :as prov)
+(import "bloom.bud-runtime" :as rt)
+(import "bloom.bud-value" :as val)
+(import "bloom.bud-wire" :as wire)
+(import "bloom.bud-election-fixture"
+        :use
+        [Node Frame a b c close! bytes encode!])
+(import "coil.alloc" :use [malloc-allocator])
+(import "coil.primitive" :as primitive)
+(import "coil.slice" :use [subslice])
+(import "coil.str" :as str)
+
+(defn observation! [(state rt/State)
+                    (event (slice u8))
+                    (tick i64)
+                    (relation i64)
+                    (id i64)
+                    (row (slice val/Value))] (-> void)
+  (prov/observed! (.allocator state) event (.self state) tick relation id row))
+
+(defn dump! [(state rt/State)
+             (relation i64)
+             (mode (slice u8))
+             (items (slice val/Value))
+             (width i64)] (-> void)
+  (for i (range 0 (/ (len items) width))
+    (let [start (* i width)
+          self (primitive/alloc-stack val/Value)
+          (mut line) (str/StrBuf::new (.allocator state))]
+      (defer (free! (mut line)))
+      (store! self (.self state))
+      (str/format! (mut line)
+                   "S {} {} {} {} "
+                   (val/text-view self)
+                   (- (.time state) 1)
+                   relation
+                   mode)
+      (prov/row! (mut line) (subslice items start (+ start width)))
+      (println "{}" (str line)))))
+
+(defn step! [(node (mut Node)) (at i64) (pulse bool) (traced bool)] (-> void)
+  (set! (.mono_ms (.state node)) at)
+  (when pulse
+    (assert (clock/advance! (mut (.clock node))
+                            (mut (.state node))
+                            at
+                            (+ at 100000)))
+    (when traced (prov/timers! (.state node))))
+  (assert (if traced
+              (election/tick-traced! (mut (.state node)))
+              (election/tick! (mut (.state node)))))
+  (let [state (.state node)
+        running (election/collection-id "running")]
+    (for id (range 0 (len (.relations state)))
+      (let [r (get (.relations state) id)
+            width (.width r)]
+        (dump! state id "visible" (rt/values state id) width)
+        (dump! state id "out" (rt/outgoing state id) width)
+        (dump! state id "pending" (slice (.pending r)) width)
+        (dump! state id "deletes" (slice (.deletes r)) width)
+        (dump! state id "replaces" (slice (.replaces r)) width)))
+    (for i (range 0 (rt/row-count state running))
+      (let [row (rt/row state running i)]
+        (when traced
+          (observation! state "output" (- (.time state) 1) running -1 row))
+        (when (val/same? (get row 2) (val/text "leader"))
+          (let [addr (primitive/alloc-stack val/Value)]
+            (store! addr (.self state))
+            (println "LEAD {} {} {}"
+                     (val/text-view addr)
+                     (- (.time state) 1)
+                     (val/int! (get row 1))))
+          (when traced
+            (observation! state "output" (- (.time state) 1) running -1 row)))))))
+
+(defn start! [(addr val/Value) (path (ptr i8)) (traced bool)] (-> Node)
+  (let [heap (malloc-allocator)
+        (mut state) (election/create heap)
+        store (disk/open-in! heap path)]
+    (assert (disk/initialize! store state))
+    (assert (disk/load! store (mut state)))
+    (set! (.self state) addr)
+    (let [members (election/collection-id "members")]
+      (for peer [(a) (b) (c)]
+        (rt/enqueue! (mut state) members [peer])
+        (when traced (observation! state "seed" 0 members -1 [peer]))))
+    (let [(mut node)
+            (Node
+              :state state
+              :clock (clock/create heap state 0)
+              :store store)]
+      (step! (mut node) 0 false traced)
+      node)))
+
+(defn settle! [(node (mut Node)) (at i64) (traced bool)] (-> bool)
+  (let [result
+          (disk/commit! (.store node)
+                        (mut (.state node))
+                        (primitive/fnptr-of file/ignore))]
+    (assert (>= result 0))
+    (when (= result 1)
+      (when traced (prov/completions! (.state node)))
+      (step! (mut node) at false traced))
+    (= result 1)))
+
+(defn route! [(from Node)
+              (to (mut Node))
+              (name (slice u8))
+              (id i64)
+              (omit i64)
+              (at i64)
+              (traced bool)] (-> void)
+  (let [relation (election/collection-id name)
+        state (.state from)
+        width (.width (get (.relations state) relation))
+        rows (rt/outgoing state relation)
+        want (.self (.state to))
+        frame (primitive/alloc-stack Frame)]
+    (for i (range 0 (/ (len rows) width))
+      (let [start (* i width)
+            row (subslice rows start (+ start width))]
+        (when (val/same? (get row 0) want)
+          (encode! frame name row)
+          (when traced
+            (observation! state "packet" (- (.time state) 1) relation id row))
+          (if (= (& omit (<< 1 id)) 0)
+              (do
+                (assert (wire/receive! (mut (.state to)) (bytes frame)))
+                (println "NET {} delivered" id)
+                (when traced
+                  (observation! (.state to)
+                                "deliver"
+                                (.time (.state to))
+                                relation
+                                id
+                                row)))
+              (do
+                (println "NET {} omitted" id)
+                (when traced
+                  (observation! (.state to)
+                                "omit"
+                                (.time (.state to))
+                                relation
+                                id
+                                row)))))))
+    (step! (mut to) at false traced)))
+
+(defn metadata! [(state rt/State)] (-> void)
+  (for i (range 0 (len (.relations state)))
+    (let [r (get (.relations state) i)]
+      (println "P relation {} {} {}" i (.name r) (.kind r))))
+  (for i (range 0 (election/rule-count))
+    (let [r (election/rule-site i)]
+      (println "P rule {} {} {} {} {}"
+               i
+               (.start r)
+               (.end r)
+               (.target r)
+               (.operator r)))))
+
+(defn main [(argc i32) (argv (ptr (ptr i8)))] (-> i64)
+  (assert (= argc 6))
+  (let [mask
+          (match (str/parse-int (str/from-cstr (load (primitive/index argv 1))))
+            (Some [mask] mask)
+            (None [] -1))
+        mode (str/from-cstr (load (primitive/index argv 2)))
+        traced (= mode "trace")
+        (mut first) (start! (a) (load (primitive/index argv 3)) traced)
+        (mut second) (start! (b) (load (primitive/index argv 4)) traced)
+        (mut voter) (start! (c) (load (primitive/index argv 5)) traced)]
+    (assert (and (>= mask 0) (< mask 32) (or traced (= mode "plain"))))
+    (defer (do (close! (mut first)) (close! (mut second)) (close! (mut voter))))
+    (when traced (metadata! (.state first)))
+    (step! (mut first) 160 true traced)
+    (assert (settle! (mut first) 160 traced))
+    (step! (mut second) 160 true traced)
+    (assert (settle! (mut second) 160 traced))
+    (route! first (mut voter) "request_vote" 0 mask 161 traced)
+    (settle! (mut voter) 161 traced)
+    (route! voter (mut first) "vote_reply" 1 mask 162 traced)
+    (route! second (mut voter) "request_vote" 2 mask 163 traced)
+    (settle! (mut voter) 163 traced)
+    (route! first (mut second) "append_entries" 3 mask 164 traced)
+    (route! voter (mut second) "vote_reply" 4 mask 165 traced)
+    (step! (mut first) 166 false traced)
+    (step! (mut second) 166 false traced))
+  0)

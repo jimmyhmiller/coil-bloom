@@ -1,0 +1,15 @@
+[package]
+name = "malformed"
+entry = "main.coil"
+source-roots = ["."]
+
+[dependencies]
+bloom = { path = "../.." }
+lang-kit = { path = "../../../lang-kit" }
+
+[readers]
+".bloom" = "bloom.reader"
+
+[modules]
+"malformed.bad" = "bad.bloom"
+"malformed.cycle" = "not-associative.bloom"

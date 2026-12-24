@@ -1,0 +1,102 @@
+(module bloom.bud-wal-refs)
+(import "bloom.bud-wal-cache" :as cache)
+(import "bloom.bud-file" :as file)
+(import "bloom.bud-value" :as val)
+(import "bloom.bud-runtime" :as rt)
+(import "coil.alloc" :as alloc :use [Allocator])
+(import "coil.os" :as os)
+(import "coil.primitive" :as primitive)
+(import "coil.slice" :use [subslice])
+
+(const TICK_BYTES 16777216)
+
+(defstruct Refs
+  [(cache cache/Cache)
+   (arena (slice u8))
+   (used i64)
+   (peak i64)
+   (epoch i64)
+   (trace bool)
+   (source val/ByteSource)])
+
+(defn copy! [(context (ptr u8))
+             (segment i64)
+             (frame i64)
+             (offset i64)
+             (target (slice u8))] (-> i64)
+  (let [refs (primitive/cast (ptr Refs) context)
+        location
+          (cache/Location
+            :segment segment
+            :frame frame
+            :at offset
+            :size (len target))]
+    (when (and (.trace refs) (< (cache/lookup (.cache refs) location) 0))
+      (println "walref-miss {} {} {} {} {}"
+               (.epoch refs)
+               segment
+               frame
+               offset
+               (len target)))
+    (unless (cache/read! (mut (.cache refs)) location target)
+      (println "durable byte read failed at segment {} offset {}" segment frame)
+      (os/exit 74))
+    1))
+
+(defn read! [(context (ptr u8))
+             (segment i64)
+             (frame i64)
+             (offset i64)
+             (size i64)]
+  (-> (slice u8))
+  (let [refs (primitive/cast (ptr Refs) context)
+        used (.used refs)]
+    (when (> size (- (len (.arena refs)) used))
+      (println "durable byte read budget exceeded")
+      (os/exit 74))
+    (let [target (subslice (.arena refs) used (+ used size))]
+      (copy! context segment frame offset target)
+      (when (.trace refs)
+        (println "walref-full {} {} {} {}" (.epoch refs) segment frame size))
+      (set! (.used refs) (+ used size))
+      (when (> (.used refs) (.peak refs)) (set! (.peak refs) (.used refs)))
+      target)))
+
+(defn init! [(a (dyn Allocator)) (handle file/Handle)] (-> (slice Refs))
+  (let [items
+          (match (alloc/alloc [Refs] a 1)
+            (Some [memory] memory)
+            (None [] (assert false) []))
+        arena
+          (match (alloc/alloc-bytes a TICK_BYTES 8)
+            (Some [memory] memory)
+            (None [] (assert false) []))
+        ref (data items)]
+    (store! ref
+            (Refs
+              :cache (cache/init! a handle 2)
+              :arena arena
+              :used 0
+              :peak 0
+              :epoch 0
+              :trace (rt/switch? c"BLOOM_WAL_REF_TRACE")
+              :source
+                (val/ByteSource
+                  :context (primitive/cast (ptr u8) ref)
+                  :epoch (field ref epoch)
+                  :read (primitive/fnptr-of read!)
+                  :copy (primitive/fnptr-of copy!))))
+    items))
+
+(defn close! [(a (dyn Allocator)) (items (slice Refs))] (-> void)
+  (unless (empty? items)
+    (let [ref (data items)]
+      (cache/close! (.cache ref))
+      (alloc/free-bytes a (.arena ref) 8)
+      (alloc/free [Refs] a items))))
+
+(defn advance! [(items (slice Refs))] (-> void)
+  (unless (empty? items)
+    (let [ref (data items)]
+      (set! (.used ref) 0)
+      (set! (.epoch ref) (+ (.epoch ref) 1)))))

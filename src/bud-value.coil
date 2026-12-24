@@ -1,0 +1,209 @@
+(module bloom.bud-value)
+(import "coil.cc" :as cc)
+(import "coil.primitive" :as primitive)
+(import "coil.math" :use [min])
+
+(const INTEGER 0)
+
+(const TEXT 1)
+
+(const TIMESTAMP 2)
+
+(const BYTES 3)
+
+(const OWNED_BYTES 4)
+
+(const LATTICE 5)
+
+(defstruct ByteSource
+  [(context (ptr u8))
+   (epoch (ptr i64))
+   (read (fnptr (cc/C) [(ptr u8) i64 i64 i64 i64] (slice u8)))
+   (copy (fnptr (cc/C) [(ptr u8) i64 i64 i64 (slice u8)] i64))])
+
+(defstruct Blob
+  [(seen i64)
+   (bytes (slice u8))
+   (roots i64)
+   (allocation i64)
+   (sweep i64)
+   (source (slice ByteSource))
+   (segment i64)
+   (frame i64)
+   (offset i64)
+   (epoch i64)])
+
+(const TEXT_LIMIT 64)
+
+;; BYTES borrows a slice for one tick. OWNED_BYTES refers to a buffer
+;; managed by its owning State. Both have the same logical byte type.
+(defstruct Value
+  [(kind i64) (number i64) (size i64) (bytes (array u8 TEXT_LIMIT))])
+
+(defn integer [(number i64)] (-> Value)
+  (Value
+    :kind INTEGER
+    :number number
+    :size 0
+    :bytes (zeroed (array u8 TEXT_LIMIT))))
+
+(defn timestamp [(milliseconds i64)] (-> Value)
+  (Value
+    :kind TIMESTAMP
+    :number milliseconds
+    :size 0
+    :bytes (zeroed (array u8 TEXT_LIMIT))))
+
+(defn text [(bytes (slice u8))] (-> Value)
+  (assert (<= (len bytes) TEXT_LIMIT))
+  (let [(mut result) (zeroed Value)]
+    (set! (.kind result) TEXT)
+    (set! (.size result) (len bytes))
+    (for i (range 0 (len bytes)) (set! (mut (.bytes result)) i (get bytes i)))
+    result))
+
+(defn borrowed-bytes [(data-bytes (slice u8))] (-> Value)
+  (Value
+    :kind BYTES
+    :number (primitive/cast i64 (data data-bytes))
+    :size (len data-bytes)
+    :bytes (zeroed (array u8 TEXT_LIMIT))))
+
+(defn bytes-kind? [(kind i64)] (-> bool)
+  (or (= kind BYTES) (= kind OWNED_BYTES)))
+
+(defn blob [(value Value)] (-> (ptr Blob))
+  (assert (= (.kind value) OWNED_BYTES))
+  (primitive/cast (ptr Blob) (.number value)))
+
+(defn owned-bytes [(owner (ptr Blob)) (length i64)] (-> Value)
+  (Value
+    :kind OWNED_BYTES
+    :number (primitive/cast i64 owner)
+    :size length
+    :bytes (zeroed (array u8 TEXT_LIMIT))))
+
+(defn byte-view [(value Value)] (-> (slice u8))
+  (assert (bytes-kind? (.kind value)))
+  (if (= (.kind value) OWNED_BYTES)
+      (if (= (.size value) 0)
+          (slice::new (primitive/cast (ptr u8) 0) 0)
+          (let [owner (blob value)]
+            (unless (empty? (.source owner))
+              (let [source (get (.source owner) 0)
+                    epoch (load (.epoch source))]
+                (when (!= (.epoch owner) epoch)
+                  (let [read (.read source)]
+                    (set! (.bytes owner)
+                          (read (.context source)
+                                (.segment owner)
+                                (.frame owner)
+                                (.offset owner)
+                                (.size value)))
+                    (set! (.epoch owner) epoch)))))
+            (.bytes owner)))
+      (slice::new (primitive/cast (ptr u8) (.number value)) (.size value))))
+
+(defn cold-bytes? [(value Value)] (-> bool)
+  (and (= (.kind value) OWNED_BYTES)
+       (> (.size value) 0)
+       (let [owner (blob value)]
+         (and (not (empty? (.source owner)))
+              (!= (.epoch owner) (load (.epoch (get (.source owner) 0))))))))
+
+;; Scalar probes do not pin a whole value in the epoch arena.
+(defn copy-cold-range! [(value Value) (offset i64) (target (slice u8))]
+  (-> void)
+  (assert (and (cold-bytes? value)
+               (>= offset 0)
+               (<= offset (.size value))
+               (<= (len target) (- (.size value) offset))))
+  (let [owner (blob value)
+        source (get (.source owner) 0)
+        copy (.copy source)]
+    (assert (= (copy (.context source)
+                     (.segment owner)
+                     (.frame owner)
+                     (+ (.offset owner) offset)
+                     target)
+               1))))
+
+(defn has-borrowed? [(row (slice Value))] (-> bool)
+  (block :found
+    (for value row
+      (when (= (.kind value) BYTES) (return-from :found true)))
+    false))
+
+(defn text-view [(value (ptr Value))] (-> (slice u8))
+  (assert (= (.kind value) TEXT))
+  (slice::new (primitive/cast (ptr u8) (field value bytes)) (.size value)))
+
+(defn int! [(value Value)] (-> i64)
+  (assert (= (.kind value) INTEGER))
+  (.number value))
+
+(defn same? [(left Value) (right Value)] (-> bool)
+  (block :equal
+    (when (and (bytes-kind? (.kind left)) (bytes-kind? (.kind right)))
+      (return-from
+        :equal
+          (or (and (= (.size left) (.size right))
+                   (= (.number left) (.number right))
+                   (= (.kind left) (.kind right)))
+              (= (byte-view left) (byte-view right)))))
+    (when (or (!= (.kind left) (.kind right))
+              (!= (.number left) (.number right))
+              (!= (.size left) (.size right)))
+      (return-from :equal false))
+    (for i (range 0 (.size left))
+      (when (!= (get (.bytes left) i) (get (.bytes right) i))
+        (return-from :equal false)))
+    true))
+
+(defn less? [(left Value) (right Value)] (-> bool)
+  (assert (= (.kind left) (.kind right)))
+  (assert (not (bytes-kind? (.kind left))))
+  (if (= (.kind left) TEXT)
+      (block :less
+        (for i (range 0 (min (.size left) (.size right)))
+          (let [a (get (.bytes left) i)
+                b (get (.bytes right) i)]
+            (when (!= a b) (return-from :less (< a b)))))
+        (< (.size left) (.size right)))
+      (< (.number left) (.number right))))
+
+(defn add [(left Value) (right Value)] (-> Value)
+  (let [a (int! left)
+        b (int! right)]
+    (assert (and (or (<= b 0) (<= a (- 9223372036854775807 b)))
+                 (or (>= b 0) (>= a (- -9223372036854775808 b)))))
+    (integer (+ a b))))
+
+(defn subtract [(left Value) (right Value)] (-> Value)
+  (let [a (.number left)
+        unit (int! right)
+        is-time (= (.kind left) TIMESTAMP)]
+    (assert (or is-time (= (.kind left) INTEGER)))
+    (when is-time
+      (assert (and (>= unit -9223372036854775) (<= unit 9223372036854775))))
+    (let [b (if is-time (* unit 1000) unit)]
+      (assert (and (or (<= b 0) (>= a (+ -9223372036854775808 b)))
+                   (or (>= b 0) (<= a (+ 9223372036854775807 b)))))
+      (if is-time (timestamp (- a b)) (integer (- a b))))))
+
+(defn modulo [(left Value) (right Value)] (-> Value)
+  (let [a (int! left)
+        b (int! right)]
+    (assert (!= b 0))
+    (let [r (if (= b -1) 0 (% a b))]
+      (integer (if (and (!= r 0) (!= (< r 0) (< b 0))) (+ r b) r)))))
+
+(defn shift-left [(word Value) (count Value)] (-> Value)
+  (let [n (int! count)]
+    (assert (and (>= n 0) (< n 64)))
+    (integer (<< (int! word) n))))
+
+(defn shift-right [(word Value) (count Value)] (-> Value)
+  (let [n (int! count)]
+    (assert (and (>= n 0) (< n 64)))
+    (integer (>> (int! word) n))))

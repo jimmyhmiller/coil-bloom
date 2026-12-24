@@ -1,0 +1,223 @@
+{
+  "broken": {
+    "bounds": {
+      "budget": 1,
+      "end_tick": 3,
+      "last_omission_tick": 2
+    },
+    "counterexamples": [
+      {
+        "events": [
+          {
+            "action": "deliver",
+            "packet": "append:1",
+            "tick": 1
+          },
+          {
+            "action": "drop",
+            "packet": "ack:1",
+            "tick": 2
+          }
+        ],
+        "observable": {
+          "reply_tick": null,
+          "seen_mask": 1
+        },
+        "omissions": [
+          "ack:1"
+        ],
+        "replica_fanout": false
+      },
+      {
+        "events": [
+          {
+            "action": "drop",
+            "packet": "append:1",
+            "tick": 1
+          }
+        ],
+        "observable": {
+          "reply_tick": null,
+          "seen_mask": 1
+        },
+        "omissions": [
+          "append:1"
+        ],
+        "replica_fanout": false
+      }
+    ],
+    "exhaustive_runs": 3,
+    "guided_runs": 2,
+    "healthy": {
+      "reply_tick": 2,
+      "seen_mask": 3
+    },
+    "supports": [
+      [
+        "ack:1",
+        "append:1"
+      ]
+    ]
+  },
+  "fixed": {
+    "bounds": {
+      "budget": 1,
+      "end_tick": 3,
+      "last_omission_tick": 2
+    },
+    "counterexamples": [],
+    "exhaustive_runs": 5,
+    "guided_runs": 0,
+    "healthy": {
+      "reply_tick": 2,
+      "seen_mask": 7
+    },
+    "supports": [
+      [
+        "ack:1",
+        "append:1"
+      ],
+      [
+        "ack:2",
+        "append:2"
+      ]
+    ]
+  },
+  "fixed_two_omissions": {
+    "bounds": {
+      "budget": 2,
+      "end_tick": 3,
+      "last_omission_tick": 2
+    },
+    "counterexamples": [
+      {
+        "events": [
+          {
+            "action": "deliver",
+            "packet": "append:1",
+            "tick": 1
+          },
+          {
+            "action": "deliver",
+            "packet": "append:2",
+            "tick": 1
+          },
+          {
+            "action": "drop",
+            "packet": "ack:1",
+            "tick": 2
+          },
+          {
+            "action": "drop",
+            "packet": "ack:2",
+            "tick": 2
+          }
+        ],
+        "observable": {
+          "reply_tick": null,
+          "seen_mask": 1
+        },
+        "omissions": [
+          "ack:1",
+          "ack:2"
+        ],
+        "replica_fanout": true
+      },
+      {
+        "events": [
+          {
+            "action": "deliver",
+            "packet": "append:1",
+            "tick": 1
+          },
+          {
+            "action": "drop",
+            "packet": "append:2",
+            "tick": 1
+          },
+          {
+            "action": "drop",
+            "packet": "ack:1",
+            "tick": 2
+          }
+        ],
+        "observable": {
+          "reply_tick": null,
+          "seen_mask": 1
+        },
+        "omissions": [
+          "ack:1",
+          "append:2"
+        ],
+        "replica_fanout": true
+      },
+      {
+        "events": [
+          {
+            "action": "drop",
+            "packet": "append:1",
+            "tick": 1
+          },
+          {
+            "action": "deliver",
+            "packet": "append:2",
+            "tick": 1
+          },
+          {
+            "action": "drop",
+            "packet": "ack:2",
+            "tick": 2
+          }
+        ],
+        "observable": {
+          "reply_tick": null,
+          "seen_mask": 1
+        },
+        "omissions": [
+          "ack:2",
+          "append:1"
+        ],
+        "replica_fanout": true
+      },
+      {
+        "events": [
+          {
+            "action": "drop",
+            "packet": "append:1",
+            "tick": 1
+          },
+          {
+            "action": "drop",
+            "packet": "append:2",
+            "tick": 1
+          }
+        ],
+        "observable": {
+          "reply_tick": null,
+          "seen_mask": 1
+        },
+        "omissions": [
+          "append:1",
+          "append:2"
+        ],
+        "replica_fanout": true
+      }
+    ],
+    "exhaustive_runs": 11,
+    "guided_runs": 4,
+    "healthy": {
+      "reply_tick": 2,
+      "seen_mask": 7
+    },
+    "supports": [
+      [
+        "ack:1",
+        "append:1"
+      ],
+      [
+        "ack:2",
+        "append:2"
+      ]
+    ]
+  }
+}

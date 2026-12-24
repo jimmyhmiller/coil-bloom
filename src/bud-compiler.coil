@@ -1,0 +1,2401 @@
+(module bloom.bud-compiler)
+(import "bloom.bud-grammar" :as grammar)
+(import "bloom.bud-lattice" :as lat)
+(import "bloom.bud-runtime" :as rt)
+(import "bloom.bud-value" :as val)
+(import "langkit.peg" :as peg)
+(import "langkit.reader" :as reader)
+(import "langkit.source" :use [Span])
+(import "coil.meta" :as meta)
+(import "coil.arraylist" :use [ArrayList])
+(import "coil.primitive" :as primitive)
+(import "coil.slice" :use [subslice])
+(import "coil.str" :as str)
+
+(defstruct Collection
+  [(name (slice u8))
+   (kind i64)
+   (bounded bool)
+   (byte_key bool)
+   (keys i64)
+   (columns (slice (slice u8)))
+   (location i64)
+   (period i64)
+   (types (slice i64))
+   (lattice_fields (slice i64))
+   (destination i64)
+   (completion i64)])
+
+(defstruct Program
+  [(input reader/Input)
+   (tree peg/Tree)
+   (schema (slice Collection))
+   (lattices (slice i64))
+   (trace_rule i64)])
+
+(defstruct TupleBinding [(name (slice u8)) (relation i64) (row Code)])
+
+(defn span [(p Program) (node i64)] (-> Span)
+  (.span (get (.nodes (.tree p)) node)))
+
+(defn text [(p Program) (node i64)] (-> (slice u8))
+  (peg/text (.tree p) node (.text (.input p))))
+
+(defn tag [(p Program) (node i64)] (-> (slice u8))
+  (.tag (get (.nodes (.tree p)) node)))
+
+(defn children [(p Program) (node i64)] (-> (slice i64))
+  (slice (peg/children (.tree p) node (meta/expansion-allocator))))
+
+(defn fail [(p Program) (node i64) (message (slice u8))] (-> never)
+  (reader/fail (.input p) (span p node) message))
+
+(defn lattice-index [(p Program) (name (slice u8)) (column i64)] (-> i64)
+  (block :lattice
+    (for id (range 0 (len (.lattices p)))
+      (let [parts (children p (get (.lattices p) id))]
+        (when (= (text p (get parts column)) name)
+          (return-from :lattice id))))
+    -1))
+
+(defn class-index [(p Program) (site i64) (owner i64)] (-> i64)
+  (let [name (text p site)
+        id (if (= name "self.class") owner (lattice-index p name 0))]
+    (when (< id 0) (fail p site "unknown lattice class"))
+    id))
+
+(defn lattice-method [(p Program) (type i64) (site i64)] (-> i64)
+  (block :method
+    (let [parts (children p (get (.lattices p) type))]
+      (for i (range 4 (len parts))
+        (let [decl (get parts i)]
+          (when (= (text p (get (children p decl) 1)) (text p site))
+            (return-from :method decl)))))
+    (fail p site "unknown method on this lattice type")))
+
+(defn lattice-function [(site i64)] (-> Code)
+  (let [(mut name) (str/StrBuf::new (meta/expansion-allocator))]
+    (str/format! (mut name) "bloom-lattice-{}" site)
+    (primitive/code-symbol (str name))))
+
+(defn find-column [(p Program) (r Collection) (at i64)] (-> i64)
+  (let [name (text p at)]
+    (block :column
+      (for index (range 0 (len (.columns r)))
+        (when (= (get (.columns r) index) name)
+          (return-from :column index)))
+      (fail p at "unknown column"))))
+
+(defn find-relation [(p Program) (at i64)] (-> i64)
+  (let [name (text p at)]
+    (block :relation
+      (for index (range 0 (len (.schema p)))
+        (when (= (.name (get (.schema p) index)) name)
+          (return-from :relation index)))
+      (fail p at "unknown collection"))))
+
+(defn input-relation [(p Program) (site i64)] (-> i64)
+  (let [id (find-relation p site)]
+    (when (rt/stream-effect? (.kind (get (.schema p) id)))
+      (fail p site "stream output is write-only"))
+    (when (rt/persistent-effect? (.kind (get (.schema p) id)))
+      (fail p site "persistence effect is write-only; read its completion"))
+    id))
+
+(defn duration [(p Program) (at i64)] (-> i64)
+  (let [bytes (text p at)
+        (mut whole) 0
+        (mut fraction) 0
+        (mut scale) 0]
+    (for byte bytes
+      (if (= byte 46)
+          (set! scale 100)
+          (let [digit (- (primitive/cast i64 byte) 48)]
+            (if (= scale 0)
+                (do
+                  (set! whole (+ (* whole 10) digit))
+                  (when (> whole 86400) (fail p at "period exceeds one day")))
+                (if (< scale 0)
+                    (unless (= digit 0)
+                      (fail p at "period requires whole milliseconds"))
+                    (do
+                      (set! fraction (+ fraction (* scale digit)))
+                      (set! scale (if (= scale 1) -1 (/ scale 10)))))))))
+    (let [ms (+ (* whole 1000) fraction)]
+      (unless (and (> ms 0) (<= ms 86400000))
+        (fail p at "period must be positive and at most one day"))
+      ms)))
+
+(defn declaration [(p Program) (at i64)] (-> Collection)
+  (let [parts (children p at)
+        label (text p (get parts 0))
+        name (text p (get parts 1))
+        custom (lattice-index p label 1)
+        kind
+          (cond
+            (or (= label "table") (= label "keyed_table")) rt/TABLE
+            (or (= label "scratch") (= label "bounded_scratch")) rt/SCRATCH
+            (= label "stream_input") rt/STREAM_INPUT
+            (= label "stream_output") rt/STREAM_OUTPUT
+            (= label "stream_await") rt/STREAM_AWAIT
+            (= label "stream_continue") rt/STREAM_CONTINUE
+            (= label "stream_reply") rt/STREAM_REPLY
+            (= label "stream_end") rt/STREAM_END
+            (= label "lmax") rt/LMAX
+            (= label "periodic") rt/PERIODIC
+            (= label "channel") rt/ADDRESSED
+            (= label "durable") rt/DURABLE
+            (= label "loopback") rt/CHANNEL
+            (>= custom 0) rt/CUSTOM_LATTICE
+            :else
+            (fail p (get parts 0) "unknown collection kind or lattice wrapper"))
+        (mut columns) (ArrayList::new [(slice u8)] (meta/expansion-allocator))
+        (mut location) -1
+        (mut keys) 1
+        (mut period) 0
+        (mut types) (ArrayList::new [i64] (meta/expansion-allocator))]
+    (cond
+      (and (> (len parts) 2) (= (tag p (get parts 2)) "typed_keys"))
+      (for index (range 2 (len parts))
+        (for field (children p (get parts index))
+          (let [pair (children p field)
+                spelling (text p (get pair 0))
+                marked (= (get spelling 0) 64)
+                column (if marked (subslice spelling 1 (len spelling)) spelling)
+                type (text p (get pair 1))]
+            (when marked
+              (unless (and (= kind rt/ADDRESSED)
+                           (= location -1)
+                           (= type "text"))
+                (fail p
+                      field
+                      "only one channel column may have @, and it must be text"))
+              (set! location (len columns)))
+            (for prior columns
+              (when (= prior column) (fail p field "duplicate column")))
+            (push! (mut columns) column)
+            (push! (mut types)
+                   (cond
+                     (= type "i64") val/INTEGER
+                     (= type "text") val/TEXT
+                     (= type "time") val/TIMESTAMP
+                     (= type "bytes") val/BYTES
+                     :else
+                     (fail p
+                           (get pair 1)
+                           "expected i64, text, or time, or bytes")))))
+        (when (= index 2) (set! keys (len columns))))
+      (= kind rt/STREAM_INPUT)
+      (do
+        (for column ["data" "connection" "ticket"] (push! (mut columns) column))
+        (for item [val/BYTES val/INTEGER val/INTEGER] (push! (mut types) item))
+        (set! keys 0))
+      (= kind rt/STREAM_OUTPUT)
+      (do
+        (for column ["consumed" "data" "close"] (push! (mut columns) column))
+        (for item [val/INTEGER val/BYTES val/INTEGER] (push! (mut types) item))
+        (set! keys 0))
+      (or (= kind rt/STREAM_AWAIT) (= kind rt/STREAM_CONTINUE))
+      (do
+        (for column ["consumed" "timeout"] (push! (mut columns) column))
+        (for item [val/INTEGER val/INTEGER] (push! (mut types) item))
+        (set! keys 0))
+      (= kind rt/STREAM_REPLY)
+      (do
+        (for column ["connection" "ticket" "data" "close"]
+          (push! (mut columns) column))
+        (for item [val/INTEGER val/INTEGER val/BYTES val/INTEGER]
+          (push! (mut types) item))
+        (set! keys 2))
+      (= kind rt/STREAM_END)
+      (do
+        (for column ["connection" "ticket"] (push! (mut columns) column))
+        (for item [val/INTEGER val/INTEGER] (push! (mut types) item))
+        (set! keys 2))
+      (rt/lattice? kind) (do (push! (mut columns) "value") (set! keys 0))
+      (= kind rt/PERIODIC)
+      (do
+        (push! (mut columns) "key")
+        (push! (mut columns) "val")
+        (set! period (if (> (len parts) 2) (duration p (get parts 2)) 1000)))
+      (= (len parts) 2)
+      (do
+        (if (= kind rt/ADDRESSED)
+            (do (push! (mut columns) "address") (set! location 0) (set! keys 2))
+            (push! (mut columns) "key"))
+        (push! (mut columns) "val"))
+      (= (tag p (get parts 2)) "schema")
+      (let [reference (get (children p (get parts 2)) 0)
+            inherited (get (.schema p) (find-relation p reference))]
+        (when (rt/lattice? (.kind inherited))
+          (fail p reference "lattice has no collection schema"))
+        (for column (.columns inherited) (push! (mut columns) column))
+        (set! keys (.keys inherited)))
+      :else
+      (for index (range 2 (len parts))
+        (for field (children p (get parts index))
+          (let [spelling (text p field)
+                marked (= (get spelling 0) 64)
+                column (if marked (subslice spelling 1 (len spelling)) spelling)]
+            (when marked
+              (unless (and (= kind rt/ADDRESSED) (= location -1))
+                (fail p field "only one addressed-channel column may have @"))
+              (set! location (len columns)))
+            (for prior columns
+              (when (= prior column) (fail p field "duplicate column")))
+            (push! (mut columns) column)))
+        (when (= index 2) (set! keys (len columns)))))
+    (when (and (= kind rt/ADDRESSED) (= location -1))
+      (fail p at "addressed channel requires one @ column"))
+    (when (= (len columns) 0) (fail p at "expected at least one column"))
+    (when (and (= kind rt/DURABLE) (or (= keys 0) (> (len columns) 30)))
+      (fail p at "durable schema needs a key and at most 30 columns"))
+    (when (and (= label "keyed_table")
+               (or (!= keys 1) (empty? types) (!= (get types 0) val/BYTES)))
+      (fail p at "keyed_table requires a single bytes key"))
+    (Collection
+      :name name
+      :kind kind
+      :bounded (= label "bounded_scratch")
+      :byte_key (= label "keyed_table")
+      :keys keys
+      :columns (slice columns)
+      :location location
+      :period period
+      :types (slice types)
+      :lattice_fields []
+      :destination custom
+      :completion -1)))
+
+(defn register! [(p Program)
+                 (decl i64)
+                 (r Collection)
+                 (schema (mut (ArrayList Collection)))]
+  (-> void)
+  (for prior schema
+    (when (= (.name prior) (.name r)) (fail p decl "duplicate collection")))
+  (push! (mut schema) r))
+
+(defn effects! [(p Program) (decl i64) (schema (mut (ArrayList Collection)))]
+  (-> void)
+  (let [parts (children p decl)
+        target (find-relation p (get parts 2))
+        table (get (.schema p) target)
+        label (text p (get parts 0))
+        kind
+          (cond
+            (= label "persist_cached") rt/PERSIST_CACHED
+            (= label "persist_delete_cached") rt/PERSIST_DELETE_CACHED
+            (= label "persist_delete") rt/PERSIST_DELETE
+            :else rt/PERSIST)
+        delete (rt/delete-effect? kind)
+        keys (if delete (+ 1 (.keys table)) 1)
+        a (meta/expansion-allocator)
+        (mut cols) (ArrayList::new [(slice u8)] a)
+        (mut types) (ArrayList::new [i64] a)]
+    (unless (= (.kind table) rt/DURABLE)
+      (fail p (get parts 2) "persist requires a durable target"))
+    (push! (mut cols) "token")
+    (push! (mut types) val/INTEGER)
+    (for col (.columns table)
+      (when (or (= col "token") (= col "ok"))
+        (fail p decl "token and ok are reserved in persist schemas"))
+      (push! (mut cols) col))
+    (for kind (.types table) (push! (mut types) kind))
+    (let [width (len cols)
+          effect (len schema)]
+      (push! (mut cols) "ok")
+      (push! (mut types) val/INTEGER)
+      (register! p
+                 decl
+                 (Collection
+                   :name (text p (get parts 1))
+                   :kind kind
+                   :bounded false
+                   :byte_key false
+                   :keys keys
+                   :columns (subslice (slice cols) 0 width)
+                   :location -1
+                   :period 0
+                   :types (subslice (slice types) 0 width)
+                   :lattice_fields []
+                   :destination target
+                   :completion (+ effect 1))
+                 (mut schema))
+      (register! p
+                 (get parts 3)
+                 (Collection
+                   :name (text p (get parts 3))
+                   :kind rt/COMPLETION
+                   :bounded false
+                   :byte_key false
+                   :keys keys
+                   :columns (slice cols)
+                   :location -1
+                   :period 0
+                   :types (slice types)
+                   :lattice_fields []
+                   :destination -1
+                   :completion -1)
+                 (mut schema)))))
+
+(defn tuple-field-type [(r Collection) (index i64)] (-> i64)
+  (if (empty? (.lattice_fields r)) -1 (get (.lattice_fields r) index)))
+
+(defn emit-declaration [(p Program) (r Collection)] (-> Code)
+  (let [(mut fields) (primitive/code-list-new)
+        (mut types) (primitive/code-list-new)
+        (mut signature) (str/StrBuf::new (meta/expansion-allocator))]
+    (for type (.types r) (push! (mut types) `~type))
+    (for type (.lattice_fields r) (push! (mut fields) `~type))
+    (when (= (.kind r) rt/DURABLE)
+      (str/format! (mut signature) "{}|{}" (.name r) (.keys r))
+      (for i (range 0 (len (.columns r)))
+        (str/format! (mut signature)
+                     "|{}:{}"
+                     (get (.columns r) i)
+                     (get (.types r) i))))
+    (let [identity (str signature)]
+      (when (> (len identity) 255)
+        (fail p 0 "durable schema identity exceeds 255 bytes"))
+      `(do
+         (rt/declare! (mut state)
+                      allocator
+                      ~(.name r)
+                      ~(.location r)
+                      ~(.period r)
+                      ~(.kind r)
+                      ~identity
+                      [~@types]
+                      ~(if (= (.kind r) rt/CUSTOM_LATTICE)
+                           `(lat/declare! (rt/lattice-store state)
+                                          ~(.destination r))
+                           `~(.destination r))
+                      ~(.completion r)
+                      ~(len (.columns r))
+                      ~(.keys r))
+         ~(if (.byte_key r) `(rt/enable-byte-key! (mut state)) `0)
+         ~(if (empty? (.lattice_fields r))
+              `0
+              `(rt/declare-lattice-fields! (mut state) [~@fields]))))))
+
+(defn operation [(p Program) (at i64)] (-> i64)
+  (let [op (text p at)]
+    (cond
+      (= op "<=") rt/IMMEDIATE
+      (= op "<+") rt/INSERT
+      (= op "<-") rt/DELETE
+      (= op "<~") rt/SEND
+      :else rt/UPSERT)))
+
+(defn integer [(p Program) (at i64)] (-> i64)
+  (let [site (span p at)
+        token (text p at)]
+    (if (= (get token 0) 45)
+        (let [(mut n) 0]
+          (for index (range 1 (len token))
+            (let [digit (- (primitive/cast i64 (get token index)) 48)]
+              (when (< n (/ (+ -9223372036854775808 digit) 10))
+                (fail p at "integer literal exceeds i64"))
+              (set! n (- (* n 10) digit))))
+          n)
+        (reader/decimal (.input p) site))))
+
+(defstruct TupleField [(nominal i64) (form Code)])
+
+(defn tuple-field [(p Program) (site i64) (scope (slice TupleBinding))]
+  (-> TupleField)
+  (let [parts (children p site)
+        variable (get parts 0)
+        column (get parts 1)]
+    (block :bound
+      (for binding scope
+        (when (= (text p variable) (.name binding))
+          (let [relation (get (.schema p) (.relation binding))
+                index (find-column p relation column)]
+            (return-from
+              :bound
+                (TupleField
+                  :nominal (tuple-field-type relation index)
+                  :form `(get ~(.row binding) ~index))))))
+      (fail p variable "unbound tuple variable"))))
+
+(defn expression [(p Program) (at i64) (scope (slice TupleBinding))] (-> Code)
+  (cond
+    (or (= (tag p at) "additive") (= (tag p at) "product"))
+    (let [operands (children p at)
+          (mut result) (expression p (get operands 0) scope)
+          (mut i) 1]
+      (while (< i (len operands))
+        (let [op (text p (get operands i))
+              right (expression p (get operands (+ i 1)) scope)]
+          (set! result
+                (cond
+                  (= op "+") `(val/add ~result ~right)
+                  (= op "-") `(val/subtract ~result ~right)
+                  :else `(val/modulo ~result ~right))))
+        (set! i (+ i 2)))
+      result)
+    (= (tag p at) "call")
+    (let [parts (children p at)
+          site (get parts 0)
+          name (text p site)
+          width (- (len parts) 1)
+          expected
+            (cond
+              (or (= name "concat_bytes") (= name "integer_key")) -1
+              (or (= name "bytes_literal")
+                  (= name "bytes_size")
+                  (= name "retain_bytes")
+                  (= name "crc32c")
+                  (= name "uint64be")
+                  (= name "uint8")
+                  (= name "uint16be")
+                  (= name "uint32be"))
+              1
+              (or (= name "u8_at")
+                  (= name "u16be_at")
+                  (= name "u32be_at")
+                  (= name "u64be_at")
+                  (= name "shift_left")
+                  (= name "shift_right"))
+              2
+              (or (= name "bytes_slice") (= name "varuint32_at")) 3
+              (= name "varuint_end") 4
+              :else (fail p site "unknown byte primitive"))
+          (mut args) (primitive/code-list-new)]
+      (unless (or (= expected -1) (= width expected))
+        (fail p site "wrong number of arguments to byte primitive"))
+      (when (and (= name "integer_key") (or (< width 1) (> width 4)))
+        (fail p site "integer_key requires one to four fields"))
+      (for i (range 1 (len parts))
+        (push! (mut args) (expression p (get parts i) scope)))
+      (cond
+        (= name "bytes_literal")
+        (let [literal (get parts 1)]
+          (unless (= (tag p literal) "string")
+            (fail p literal "bytes_literal requires a string literal"))
+          (let [quoted (text p literal)
+                bytes (subslice quoted 1 (- (len quoted) 1))]
+            `(val/borrowed-bytes ~bytes)))
+        (= name "concat_bytes") `(binary/concat! (mut state) [~@args])
+        (= name "integer_key") `(binary/integer-key! (mut state) [~@args])
+        (= name "retain_bytes") `(rt/own-bytes! (mut state) ~@args)
+        (= name "bytes_size") `(binary/size ~@args)
+        (= name "bytes_slice") `(binary/sub ~@args)
+        (= name "varuint32_at") `(binary/varuint32 ~@args)
+        (= name "varuint_end") `(binary/varuint-end ~@args)
+        (= name "u8_at") `(binary/read-be ~@args 1)
+        (= name "u16be_at") `(binary/read-be ~@args 2)
+        (= name "u32be_at") `(binary/read-be ~@args 4)
+        (= name "u64be_at") `(binary/read-be ~@args 8)
+        (= name "crc32c") `(binary/crc32c ~@args)
+        (= name "shift_left") `(val/shift-left ~@args)
+        (= name "shift_right") `(val/shift-right ~@args)
+        (= name "uint8") `(binary/write-be! (mut state) ~@args 1)
+        (= name "uint16be") `(binary/write-be! (mut state) ~@args 2)
+        (= name "uint32be") `(binary/write-be! (mut state) ~@args 4)
+        :else `(binary/write-be! (mut state) ~@args 8)))
+    (= (tag p at) "clock") `(val/integer (.mono_ms state))
+    (= (tag p at) "entropy") `(val/integer (.entropy state))
+    (= (tag p at) "tick") `(val/integer (.time state))
+    (= (tag p at) "number") `(val/integer ~(integer p at))
+    (= (tag p at) "self") `(.self state)
+    (= (tag p at) "string")
+    (let [quoted (text p at)
+          bytes (subslice quoted 1 (- (len quoted) 1))]
+      (when (> (len bytes) val/TEXT_LIMIT)
+        (fail p at "string literal exceeds 64 bytes"))
+      `(val/text ~bytes))
+    :else
+    (let [field (tuple-field p at scope)]
+      (when (>= (.nominal field) 0)
+        (fail p at "lattice tuple field is not an ordinary scalar"))
+      (.form field))))
+
+(defstruct LatticeLocal [(site i64) (symbol Code)])
+
+(defstruct LatticeScope
+  [(owner i64)
+   (store Code)
+   (locals (slice LatticeLocal))
+   (rows (slice TupleBinding))])
+
+(defstruct LatticeTerm [(nominal i64) (form Code)])
+
+(defn term [(nominal i64) (form Code)] (-> LatticeTerm)
+  (LatticeTerm :nominal nominal :form form))
+
+(defn local-value [(p Program) (site i64) (scope LatticeScope)] (-> Code)
+  (block :local
+    (for binding (.locals scope)
+      (when (= (text p (.site binding)) (text p site))
+        (return-from :local (.symbol binding))))
+    (fail p site "unbound lattice method parameter")))
+
+(defn method-result [(p Program) (site i64) (owner i64)] (-> i64)
+  (let [kind (tag p site)]
+    (cond
+      (= kind "lat_construct") (class-index p (get (children p site) 0) owner)
+      (= kind "lat_self") owner
+      (= kind "lat_fallback") (method-result p (get (children p site) 1) owner)
+      (= kind "lat_cond")
+      (let [parts (children p site)
+            yes (method-result p (get parts 3) owner)
+            no (method-result p (get parts 4) owner)]
+        (unless (= yes no)
+          (fail p site "conditional branches return different lattice types"))
+        yes)
+      :else (fail p site "annotated method must return a known lattice class"))))
+
+(defn field-result-type [(p Program) (site i64) (scope (slice TupleBinding))]
+  (-> i64)
+  (let [kind (tag p site)
+        nodes (children p site)]
+    (cond
+      (= kind "lat_construct") (class-index p (get nodes 0) -1)
+      (= kind "field") (.nominal (tuple-field p site scope))
+      (= kind "lat_ref")
+      (let [src (get (.schema p) (find-relation p site))]
+        (unless (= (.kind src) rt/CUSTOM_LATTICE)
+          (fail p site "tuple value must reference a custom lattice collection"))
+        (.destination src))
+      (= kind "lat_field_call")
+      (let [(mut type) (.nominal (tuple-field p (get nodes 0) scope))]
+        (for i (range 1 (len nodes))
+          (when (>= type 0)
+            (let [steps (children p (get nodes i))
+                  name (get steps 0)]
+              (if (= (text p name) "reveal")
+                  (set! type -1)
+                  (let [method (children p (lattice-method p type name))]
+                    (set! type
+                          (method-result p (get method (- (len method) 1)) type)))))))
+        type)
+      :else -1)))
+
+(defn join-input-count [(p Program) (parts (slice i64))] (-> i64)
+  (if (= (tag p (get parts 2)) "third") 3 2))
+
+(defn tuple-scope [(p Program) (rhs i64)] (-> (slice TupleBinding))
+  (let [kind (tag p rhs)
+        parts (children p rhs)
+        (mut bindings)
+          (ArrayList::new [TupleBinding] (meta/expansion-allocator))]
+    (when (or (= kind "project") (= kind "join"))
+      (let [count (if (= kind "join") (join-input-count p parts) 1)
+            rows [`row-left `row-right `row-third]]
+        (for part parts
+          (when (= (tag p part) "arg")
+            (let [i (len bindings)
+                  name (text p part)]
+              (when (>= i count)
+                (fail p part "too many tuple bindings for join inputs"))
+              (for binding bindings
+                (when (= (.name binding) name)
+                  (fail p part "duplicate tuple binding")))
+              (push! (mut bindings)
+                     (TupleBinding
+                       :name name
+                       :relation (input-relation p (get parts i))
+                       :row (get rows i))))))
+        (unless (= (len bindings) count)
+          (fail p rhs "join needs one tuple binding per input"))))
+    (slice bindings)))
+
+(defn infer-tuple-rule! [(p Program)
+                         (rule i64)
+                         (traced bool)
+                         (schema (mut (ArrayList Collection)))] (-> bool)
+  (let [parts (children p rule)
+        rhs (get parts 2)
+        id (find-relation p (get parts 0))
+        scope (tuple-scope p rhs)
+        (mut relation) (get schema id)
+        width (len (.columns relation))
+        (mut changed) false]
+    (for at (range rhs (.end (get (.nodes (.tree p)) rhs)))
+      (when (= (tag p at) "tuple")
+        (let [items (children p at)]
+          (unless (= (len items) width)
+            (fail p at "tuple width does not match collection"))
+          (for col (range 0 width)
+            (let [item (get items col)
+                  type (field-result-type p item scope)
+                  prior (tuple-field-type relation col)]
+              (when (>= type 0)
+                (unless (and (>= col (.keys relation))
+                             (not (.byte_key relation))
+                             (or (= (.kind relation) rt/TABLE)
+                                 (= (.kind relation) rt/SCRATCH)
+                                 (and (= (.kind relation) rt/ADDRESSED)
+                                      (empty? (.types relation))
+                                      (!= col (.location relation))))
+                             (not traced))
+                  (fail p
+                        item
+                        "lattice fields require non-location value columns in an untraced table, scratch, or untyped-schema channel"))
+                (when (and (>= prior 0) (!= prior type))
+                  (fail p
+                        item
+                        (if (= (tag p item) "lat_construct")
+                            "tuple field constructs a different lattice type"
+                            "tuple field has a different lattice type")))
+                (when (< prior 0)
+                  (when (empty? (.lattice_fields relation))
+                    (let [(mut fields)
+                            (ArrayList::new [i64] (meta/expansion-allocator))]
+                      (for _ (range 0 width) (push! (mut fields) -1))
+                      (set! (.lattice_fields relation) (slice fields))))
+                  (let [(mut fields) (.lattice_fields relation)]
+                    (set! (mut fields) col type))
+                  (set! changed true))))))))
+    (when changed (set! (mut schema) id relation))
+    changed))
+
+;; Each pass labels at least one previously unknown field or finishes.
+(defn infer-tuple-fields! [(p Program)
+                           (blocks (slice i64))
+                           (traced bool)
+                           (schema (mut (ArrayList Collection)))] (-> void)
+  (unless (empty? (.lattices p))
+    (loop (let [(mut changed) false]
+            (for node blocks
+              (when (or (= (tag p node) "bootstrap") (= (tag p node) "bloom"))
+                (for rule (children p node)
+                  (when (infer-tuple-rule! p rule traced (mut schema))
+                    (set! changed true)))))
+            (unless changed (break))))))
+
+(defn typed-lattice-call [(p Program) (site i64) (scope LatticeScope)]
+  (-> LatticeTerm)
+  (let [nodes (children p site)
+        receiver (get nodes 0)
+        initial
+          (if (= (tag p site) "lat_field_call")
+              (let [field (tuple-field p receiver (.rows scope))]
+                (unless (>= (.nominal field) 0)
+                  (fail p
+                        receiver
+                        "method receiver must be a lattice tuple field"))
+                (term (.nominal field) `(lat/from-cell ~(.form field))))
+              (let [source (input-relation p receiver)
+                    r (get (.schema p) source)]
+                (unless (= (.kind r) rt/CUSTOM_LATTICE)
+                  (fail p receiver "method receiver must be a custom lattice"))
+                (term (.destination r) `(rt/lattice-value state ~source))))]
+    (let [(mut result) initial]
+      (for i (range 1 (len nodes))
+        (let [step (get nodes i)
+              parts (children p step)
+              name (get parts 0)
+              type (.nominal result)]
+          (when (< type 0)
+            (fail p name "plain revealed values have no lattice methods"))
+          (if (= (text p name) "reveal")
+              (do
+                (unless (= (len parts) 1)
+                  (fail p name "reveal takes no arguments"))
+                (set! result (term -1 `(lat/reveal ~(.form result)))))
+              (let [decl (lattice-method p type name)
+                    method (children p decl)
+                    body (get method (- (len method) 1))
+                    (mut args) (primitive/code-list-new)]
+                (unless (= (- (len method) 3) (- (len parts) 1))
+                  (fail p name "wrong number of lattice method arguments"))
+                (for j (range 1 (len parts))
+                  (push! (mut args)
+                         (.form (lattice-expression p (get parts j) scope))))
+                (set! result
+                      (term (method-result p body type)
+                            `(~(lattice-function decl) (primitive/cast (ptr u8)
+                                                                       ~(.store scope))
+                                ~(.form result)
+                                ~@args)))))))
+      result)))
+
+(defn lattice-expression [(p Program) (site i64) (scope LatticeScope)]
+  (-> LatticeTerm)
+  (let [kind (tag p site)
+        nodes (children p site)
+        store (.store scope)]
+    (cond
+      (= kind "lat_ref")
+      (let [id (find-relation p site)]
+        (term (field-result-type p site (.rows scope))
+              `(rt/lattice-value state ~id)))
+      (= kind "lat_construct")
+      (let [type (class-index p (get nodes 0) (.owner scope))]
+        (if (= (len nodes) 1)
+            (term type `(lat/bottom ~store ~type))
+            (let [raw (lattice-expression p (get nodes 1) scope)]
+              (when (and (>= (.nominal raw) 0) (!= (.nominal raw) type))
+                (fail p
+                      (get nodes 1)
+                      "cannot construct from a different lattice type"))
+              (term type `(lat/lift! ~store ~type ~(.form raw))))))
+      (= kind "lat_map")
+      (let [(mut entries) (primitive/code-list-new)]
+        (for pair nodes
+          (for value (children p pair)
+            (push! (mut entries) (.form (lattice-expression p value scope)))))
+        (term -1 `(lat/map! ~store [~@entries])))
+      (= kind "lat_nil") (term -1 `(lat/nil-value))
+      (= kind "lat_var") (term -1 (local-value p site scope))
+      (or (= kind "lat_self") (= kind "lat_carrier"))
+      (do
+        (when (< (.owner scope) 0) (fail p site "no lattice receiver here"))
+        (if (= kind "lat_self")
+            (term (.owner scope) `lattice-receiver)
+            (term -1 `(lat/reveal lattice-receiver))))
+      (or (= kind "lat_call") (= kind "lat_field_call"))
+      (typed-lattice-call p site scope)
+      (= kind "field")
+      (let [field (tuple-field p site (.rows scope))]
+        (if (>= (.nominal field) 0)
+            (term (.nominal field) `(lat/from-cell ~(.form field)))
+            (term -1 `(lat/from-atom! ~store ~(.form field)))))
+      (= kind "lat_cond")
+      (let [left (.form (lattice-expression p (get nodes 0) scope))
+            right (.form (lattice-expression p (get nodes 2) scope))
+            yes (lattice-expression p (get nodes 3) scope)
+            no (lattice-expression p (get nodes 4) scope)
+            maximum (= (text p (get nodes 1)) ">=")]
+        (when (and (>= (.nominal yes) 0)
+                   (>= (.nominal no) 0)
+                   (!= (.nominal yes) (.nominal no)))
+          (fail p site "conditional branches return different lattice types"))
+        (term (.nominal yes)
+              `(let [a ~left
+                     b ~right]
+                 (if (and (= (.kind a) lat/INTEGER) (= (.kind b) lat/INTEGER))
+                     (if ~(if maximum
+                              `(>= (.bits a) (.bits b))
+                              `(= (.bits a) (.bits b)))
+                         ~(.form yes)
+                         ~(.form no))
+                     (lat/invalid)))))
+      (= kind "lat_extrema")
+      (let [(mut values) (primitive/code-list-new)]
+        (for i (range 0 (- (len nodes) 1))
+          (push! (mut values)
+                 (.form (lattice-expression p (get nodes i) scope))))
+        (term -1
+              `(lat/extremum [~@values]
+                             ~(= (text p (get nodes (- (len nodes) 1))) "max"))))
+      (or (= kind "lat_size") (= kind "lat_reveal"))
+      (let [value (.form (lattice-expression p (get nodes 0) scope))]
+        (term -1
+              (if (= kind "lat_size") `(lat/size ~value) `(lat/reveal ~value))))
+      (or (= kind "lat_get")
+          (= kind "lat_join")
+          (= kind "lat_union")
+          (= kind "lat_fallback"))
+      (let [a (lattice-expression p (get nodes 0) scope)
+            b (lattice-expression p (get nodes 1) scope)]
+        (cond
+          (= kind "lat_get") (term -1 `(lat/at ~(.form a) ~(.form b)))
+          (= kind "lat_join")
+          (term (.nominal a) `(lat/join! ~store ~(.form a) ~(.form b)))
+          (= kind "lat_union")
+          (term -1
+                `(lat/merge-map! ~store
+                                 ~(.form a)
+                                 ~(.form b)
+                                 (primitive/fnptr-of ~(lattice-function site))))
+          :else
+          (do
+            (when (and (>= (.nominal a) 0)
+                       (>= (.nominal b) 0)
+                       (!= (.nominal a) (.nominal b)))
+              (fail p site "fallback branches return different lattice types"))
+            (term (.nominal b)
+                  `(let [candidate ~(.form a)]
+                     (if (= (.kind candidate) lat/NIL) ~(.form b) candidate))))))
+      :else
+      (term -1 `(lat/from-atom! ~store ~(expression p site (.rows scope)))))))
+
+(defn emit-lattice-function [(p Program) (decl i64) (owner i64)] (-> Code)
+  (let [kind (tag p decl)
+        nodes (children p decl)
+        first (cond (= kind "lat_union") 2 (= kind "lat_merge") 0 :else 2)
+        last (- (len nodes) 1)
+        body (get nodes last)
+        (mut bindings)
+          (ArrayList::new [LatticeLocal] (meta/expansion-allocator))
+        (mut parameters) (primitive/code-list-new)]
+    (when (and (= kind "lat_union") (!= (- last first) 3))
+      (fail p decl "hash merge requires key, left, and right parameters"))
+    (unless (= kind "lat_union")
+      (push! (mut parameters) `(lattice-receiver lat/Value)))
+    (for i (range first last)
+      (let [site (get nodes i)
+            symbol (lattice-function site)]
+        (for prior bindings
+          (when (= (text p (.site prior)) (text p site))
+            (fail p site "duplicate lattice method parameter")))
+        (push! (mut bindings) (LatticeLocal :site site :symbol symbol))
+        (push! (mut parameters) `(~symbol lat/Value))))
+    (let [body-scope
+            (LatticeScope
+              :owner owner
+              :store `lattice-store
+              :locals (slice bindings)
+              :rows [])
+          computed (lattice-expression p body body-scope)
+          result
+            (cond
+              (= kind "lat_union") -1
+              (= kind "lat_merge") owner
+              :else (method-result p body owner))]
+      (when (and (>= result 0)
+                 (>= (.nominal computed) 0)
+                 (!= result (.nominal computed)))
+        (fail p body "method returns a different lattice type"))
+      `(defn ~(lattice-function decl) [(memory (ptr u8)) ~@parameters]
+         (-> lat/Value)
+         (let [lattice-store (primitive/cast (ptr lat/Store) memory)
+               result ~(.form computed)]
+           ~(if (< result 0)
+                `result
+                `(if (= (lat/nominal result) ~result) result (lat/invalid))))))))
+
+(defn emit-tuple [(p Program)
+                  (at i64)
+                  (target Collection)
+                  (scope (slice TupleBinding))] (-> Code)
+  (let [fields (children p at)
+        (mut values) (primitive/code-list-new)]
+    (unless (= (len fields) (len (.columns target)))
+      (fail p at "tuple width does not match collection"))
+    (for i (range 0 (len fields))
+      (let [field (get fields i)
+            expected (tuple-field-type target i)
+            kind (tag p field)]
+        (if (or (= kind "lat_construct")
+                (= kind "lat_field_call")
+                (= kind "lat_ref")
+                (and (= kind "field") (>= (field-result-type p field scope) 0)))
+            (let [value
+                    (lattice-expression p
+                                        field
+                                        (LatticeScope
+                                          :owner -1
+                                          :store `(rt/lattice-store state)
+                                          :locals []
+                                          :rows scope))]
+              (unless (= (.nominal value) expected)
+                (fail p field "tuple field has a different lattice type"))
+              (if (>= expected 0)
+                  (push! (mut values) `(lat/tuple-cell ~(.form value)))
+                  (fail p
+                        field
+                        "scalar reveal in a tuple field rule is outside this fragment")))
+            (do
+              (when (>= expected 0)
+                (fail p
+                      field
+                      "tuple field requires a lattice value of its inferred type"))
+              (push! (mut values) (expression p field scope))))))
+    `[~@values]))
+
+(defn emit-result [(p Program)
+                   (at i64)
+                   (target Collection)
+                   (scope (slice TupleBinding))] (-> Code)
+  (if (= (.kind target) rt/LMAX)
+      (do
+        (unless (= (tag p at) "scalar")
+          (fail p at "lmax requires a scalar value"))
+        `[~(expression p (get (children p at) 0) scope)])
+      (do
+        (unless (= (tag p at) "tuple") (fail p at "expected a tuple"))
+        (emit-tuple p at target scope))))
+
+(defn emit-compare [(p Program) (at i64) (scope (slice TupleBinding))] (-> Code)
+  (let [parts (children p at)
+        label (text p (get parts 1))
+        left (expression p (get parts 0) scope)
+        right (expression p (get parts 2) scope)]
+    (cond
+      (= label "==") `(val/same? ~left ~right)
+      (= label "!=") `(not (val/same? ~left ~right))
+      (= label "<") `(val/less? ~left ~right)
+      (= label ">") `(val/less? ~right ~left)
+      (= label "<=") `(not (val/less? ~right ~left))
+      :else `(not (val/less? ~left ~right)))))
+
+(defn emit-filter [(p Program) (at i64) (scope (slice TupleBinding))] (-> Code)
+  (let [kind (tag p at)
+        parts (children p at)]
+    (cond
+      (= kind "filter") (emit-filter p (get parts 0) scope)
+      (= kind "compare") (emit-compare p at scope)
+      :else
+      (let [(mut clauses) (primitive/code-list-new)]
+        (for branch parts (push! (mut clauses) (emit-filter p branch scope)))
+        (if (= kind "both") `(and ~@clauses) `(or ~@clauses))))))
+
+(defn emit-fact [(p Program)
+                 (id i64)
+                 (op i64)
+                 (value Code)
+                 (rows (slice TupleBinding))
+                 (lattices (slice i64))
+                 (form i64)] (-> Code)
+  (let [emit
+          (cond
+            (= form 1) `rt/emit-lattice!
+            (= form 2) `rt/emit-lattice-atom!
+            :else `rt/emit!)]
+    (if (< (.trace_rule p) 0)
+        `(~emit (mut state) ~id ~op ~value)
+        (let [(mut read-forms) (primitive/code-list-new)
+              (mut lattice-forms) (primitive/code-list-new)
+              rule (.trace_rule p)]
+          (for input rows
+            (push! (mut read-forms)
+                   `(prov/Read :relation ~(.relation input) :row ~(.row input))))
+          (for id lattices (push! (mut lattice-forms) `~id))
+          (let [trace
+                  (if (= form 1)
+                      `(prov/fire-value! (.allocator state)
+                                         (.self state)
+                                         (.time state)
+                                         ~rule
+                                         ~id
+                                         ~op
+                                         result
+                                         [~@read-forms]
+                                         [~@lattice-forms])
+                      (if (= form 2)
+                          `(match (lat/atom result)
+                             (Some [cell]
+                                   (prov/fire-row! (.allocator state)
+                                                   (.self state)
+                                                   (.time state)
+                                                   ~rule
+                                                   ~id
+                                                   ~op
+                                                   [cell]
+                                                   [~@read-forms]
+                                                   [~@lattice-forms]))
+                             (None [] 0))
+                          `(prov/fire-row! (.allocator state)
+                                           (.self state)
+                                           (.time state)
+                                           ~rule
+                                           ~id
+                                           ~op
+                                           result
+                                           [~@read-forms]
+                                           [~@lattice-forms])))]
+            `(let [result ~value] ~trace (~emit (mut state) ~id ~op result)))))))
+
+(defn lattice-reads [(p Program) (rhs i64)] (-> (slice i64))
+  (let [(mut reads) (ArrayList::new [i64] (meta/expansion-allocator))]
+    (when (>= (.trace_rule p) 0)
+      (for at (range rhs (.end (get (.nodes (.tree p)) rhs)))
+        (when (= (tag p at) "lat_call")
+          (push! (mut reads) (find-relation p (get (children p at) 0))))))
+    (slice reads)))
+
+(defn emit-projection [(p Program)
+                       (parts (slice i64))
+                       (id i64)
+                       (target Collection)
+                       (op i64)] (-> Code)
+  (let [source (input-relation p (get parts 0))
+        scope
+          [(TupleBinding
+             :name (text p (get parts 1))
+             :relation source
+             :row `row-left)]
+        tuple (emit-result p (get parts 2) target scope)
+        guard (if (= (len parts) 4) (emit-filter p (get parts 3) scope) `true)]
+    (when (rt/lattice? (.kind (get (.schema p) source)))
+      (fail p (get parts 0) "lattice wrappers require a lattice operation"))
+    `(for left-index (range (rt/scan-start state ~source)
+                            (rt/row-count state ~source))
+       (let [row-left (rt/row state ~source left-index)]
+         (when ~guard ~(emit-fact p id op tuple scope [] 0))))))
+
+(defn join-equality [(p Program)
+                     (node i64)
+                     (left TupleBinding)
+                     (a i64)
+                     (right TupleBinding)
+                     (b i64)] (-> Code)
+  (when (or (>= (tuple-field-type (get (.schema p) (.relation left)) a) 0)
+            (>= (tuple-field-type (get (.schema p) (.relation right)) b) 0))
+    (fail p node "lattice tuple fields cannot be join keys"))
+  `(val/same? (get ~(.row left) ~a) (get ~(.row right) ~b)))
+
+(defn comparison [(p Program) (left i64) (right i64) (node i64)] (-> Code)
+  (let [columns (children p node)
+        a (find-column p (get (.schema p) left) (get columns 0))
+        b (find-column p (get (.schema p) right) (get columns 1))]
+    (join-equality p
+                   node
+                   (TupleBinding
+                     :name ""
+                     :relation left
+                     :row `row-left)
+                   a
+                   (TupleBinding
+                     :name ""
+                     :relation right
+                     :row `row-right)
+                   b)))
+
+(defn require-rows [(p Program) (left i64) (right i64) (site i64)] (-> void)
+  (when (or (rt/lattice? (.kind (get (.schema p) left)))
+            (rt/lattice? (.kind (get (.schema p) right))))
+    (fail p site "collection joins require relations")))
+
+(defn dense-collection? [(r Collection)] (-> bool)
+  (and (= (.kind r) rt/DURABLE)
+       (= (.keys r) 1)
+       (= (get (.types r) 0) val/INTEGER)))
+
+(defn key-column [(p Program) (left i64) (right i64) (match-site i64)] (-> i64)
+  (let [r (get (.schema p) right)
+        columns (children p match-site)]
+    (if (and (or (dense-collection? r) (.byte_key r))
+             (= (find-column p r (get columns 1)) 0))
+        (find-column p (get (.schema p) left) (get columns 0))
+        -1)))
+
+(defn probe [(p Program) (site i64) (head i64) (right i64) (n Code)] (-> Code)
+  (if (or (= (.kind (get (.schema p) right)) rt/DURABLE)
+          (bounded? p head))
+      `(when (.profile_work state)
+         (rt/note-probe! (mut state) ~(.lo (span p site)) ~head ~right ~n))
+      `0))
+
+(defn emit-anti [(p Program) (parts (slice i64)) (id i64) (width i64) (op i64)]
+  (-> Code)
+  (let [left (input-relation p (get parts 0))
+        right (input-relation p (get parts 1))
+        (mut checks) (primitive/code-list-new)
+        (mut key) -1]
+    (require-rows p left right (get parts 0))
+    (unless (= width (len (.columns (get (.schema p) left))))
+      (fail p (get parts 0) "source width does not match collection"))
+    (for i (range 2 (len parts))
+      (push! (mut checks) (comparison p left right (get parts i)))
+      (let [key-match (key-column p left right (get parts i))]
+        (when (>= key-match 0) (set! key key-match))))
+    (let [site (get parts 0)
+          matching
+            `(let [row-right (rt/row state ~right right-index)] (and ~@checks))
+          scan
+            `(block :match
+               (for right-index (range 0 (rt/row-count state ~right))
+                 ~(probe p site id right `1)
+                 (when ~matching (return-from :match true)))
+               false)
+          test
+            (if (>= key 0)
+                `(if (rt/ready-index? state ~right)
+                     (let [right-index
+                             (rt/keyed-row state ~right (get row-left ~key))]
+                       ~(probe p site id right `(if (>= right-index 0) 1 0))
+                       (and (>= right-index 0) ~matching))
+                     ~scan)
+                scan)]
+      `(for left-index (range 0 (rt/row-count state ~left))
+         (let [row-left (rt/row state ~left left-index)]
+           (unless ~test
+             ~(emit-fact p
+                         id
+                         op
+                         `row-left
+                         [(TupleBinding
+                            :name ""
+                            :relation left
+                            :row `row-left)]
+                         []
+                         0)))))))
+
+(defn qualified-column [(p Program) (source Collection) (at i64)] (-> i64)
+  (let [parts (children p at)]
+    (when (and (= (len parts) 2) (!= (text p (get parts 0)) (.name source)))
+      (fail p
+            (get parts 0)
+            "aggregate column must belong to its input collection"))
+    (find-column p source (get parts (- (len parts) 1)))))
+
+(defn emit-minimum [(p Program)
+                    (parts (slice i64))
+                    (id i64)
+                    (width i64)
+                    (op i64)]
+  (-> Code)
+  (let [input (input-relation p (get parts 0))
+        source (get (.schema p) input)
+        last (- (len parts) 1)
+        order (qualified-column p source (get parts last))
+        (mut same) (primitive/code-list-new)]
+    (require-rows p input id (get parts 0))
+    (unless (= width (len (.columns source)))
+      (fail p (get parts 0) "aggregate result width does not match collection"))
+    (for i (range 1 last)
+      (let [column (qualified-column p source (get parts i))]
+        (push! (mut same)
+               `(val/same? (get candidate ~column) (get other ~column)))))
+    `(for candidate-index (range 0 (rt/row-count state ~input))
+       (let [candidate (rt/row state ~input candidate-index)
+             outranked
+               (block :minimum
+                 (for other-index (range 0 (rt/row-count state ~input))
+                   (let [other (rt/row state ~input other-index)]
+                     (when (and (val/less? (get other ~order)
+                                           (get candidate ~order))
+                                ~@same)
+                       (return-from :minimum true))))
+                 false)]
+         (unless outranked
+           ~(emit-fact p
+                       id
+                       op
+                       `candidate
+                       [(TupleBinding
+                          :name ""
+                          :relation input
+                          :row `candidate)]
+                       []
+                       0))))))
+
+(defn matching-field [(p Program) (at i64) (binding TupleBinding)] (-> i64)
+  (if (= (tag p at) "field")
+      (let [parts (children p at)]
+        (if (= (text p (get parts 0)) (.name binding))
+            (find-column p (get (.schema p) (.relation binding)) (get parts 1))
+            -1))
+      -1))
+
+(defn range-constraints! [(p Program)
+                          (at i64)
+                          (scope (slice TupleBinding))
+                          (steps (mut (ArrayList Code)))] (-> void)
+  (let [kind (tag p at)
+        parts (children p at)
+        left (get scope 0)
+        right (get scope 1)]
+    (cond
+      (or (= kind "filter") (= kind "both"))
+      (for child parts (range-constraints! p child scope (mut steps)))
+      (= kind "compare")
+      (let [x (get parts 0)
+            y (get parts 2)
+            op (text p (get parts 1))
+            rx (matching-field p x right)
+            ry (matching-field p y right)
+            col (if (>= rx 0) rx ry)
+            arg (if (>= rx 0) y x)
+            r (.relation right)
+            input (get (.schema p) r)]
+        (when (and (>= col 0)
+                   (or (= (tag p arg) "number")
+                       (>= (matching-field p arg left) 0))
+                   (= (get (.types input) col) val/INTEGER)
+                   (or (= op "<") (= op "<=") (= op ">") (= op ">=")))
+          (let [lower
+                  (if (>= rx 0)
+                      (or (= op ">") (= op ">="))
+                      (or (= op "<") (= op "<=")))
+                inclusive (or (= op ">=") (= op "<="))
+                after (if lower (not inclusive) inclusive)
+                direction (if lower 1 -1)
+                value (expression p arg scope)]
+            (push! (mut steps)
+                   `(set! bounds
+                          (rt/narrow-range state
+                                           ~r
+                                           bounds
+                                           ~col
+                                           ~value
+                                           ~direction
+                                           ~after))))))
+      :else 0))
+  0)
+
+(defn emit-range-join [(p Program)
+                       (filter i64)
+                       (scope (slice TupleBinding))
+                       (site i64)
+                       (id i64)
+                       (right i64)
+                       (scan Code)
+                       (body Code)] (-> Code)
+  (let [(mut steps) (ArrayList::new [Code] (meta/expansion-allocator))]
+    (range-constraints! p filter scope (mut steps))
+    (let [(mut forms) (primitive/code-list-new)]
+      (for step steps (push! (mut forms) step))
+      (if (empty? steps)
+          scan
+          `(let [(mut bounds) (rt/key-range state ~right)]
+             ~@forms
+             (if (< (.first bounds) 0)
+                 ~scan
+                 (let [count (- (.end bounds) (.first bounds))]
+                   ~(probe p site id right `count)
+                   (cond
+                     (= count 1)
+                     (let [right-index
+                             (rt/range-slot state ~right (.first bounds))]
+                       ~body)
+                     (> count 1)
+                     (let [(mut slots) (rt/range-slots state ~right bounds)]
+                       (defer (free! (mut slots)))
+                       (for right-index slots ~body))
+                     :else 0))))))))
+
+(defn emit-binary-join [(p Program)
+                        (parts (slice i64))
+                        (scope (slice TupleBinding))
+                        (id i64)
+                        (op i64)]
+  (-> Code)
+  (let [left (input-relation p (get parts 0))
+        right (input-relation p (get parts 1))
+        tail (- (len parts) 1)
+        filtered (= (tag p (get parts tail)) "filter")
+        left-var (- tail (if filtered 3 2))
+        right-var (+ left-var 1)
+        tuple
+          (emit-tuple p (get parts (+ right-var 1)) (get (.schema p) id) scope)
+        (mut predicates) (primitive/code-list-new)]
+    (when filtered
+      (push! (mut predicates) (emit-filter p (get parts tail) scope)))
+    (require-rows p left right (get parts 0))
+    (let [(mut key) -1
+          site (get parts 0)]
+      (for match-index (range 2 left-var)
+        (let [matches (get parts match-index)]
+          (if (= (tag p matches) "natural")
+              (let [l (get (.schema p) left)
+                    r (get (.schema p) right)]
+                (for a (range 0 (len (.columns l)))
+                  (for b (range 0 (len (.columns r)))
+                    (when (= (get (.columns l) a) (get (.columns r) b))
+                      (push! (mut predicates)
+                             (join-equality p
+                                            matches
+                                            (get scope 0)
+                                            a
+                                            (get scope 1)
+                                            b))
+                      (when (and (= b 0)
+                                 (or (dense-collection? r) (.byte_key r)))
+                        (set! key a))))))
+              (let [slot (key-column p left right matches)]
+                (push! (mut predicates) (comparison p left right matches))
+                (when (>= slot 0) (set! key slot))))))
+      (let [remainder
+              `(let [row-right (rt/row state ~right right-index)]
+                 (when (and true ~@predicates)
+                   ~(emit-fact p id op tuple scope [] 0)))
+            scan
+              `(let [count (rt/row-count state ~right)]
+                 ~(probe p site id right `count)
+                 (for right-index (range 0 count) ~remainder))
+            execute
+              (if (>= key 0)
+                  `(if (rt/ready-index? state ~right)
+                       (let [right-index
+                               (rt/keyed-row state ~right (get row-left ~key))]
+                         ~(probe p site id right `(if (>= right-index 0) 1 0))
+                         (when (>= right-index 0) ~remainder))
+                       ~scan)
+                  (if (and filtered (dense-collection? (get (.schema p) right)))
+                      (emit-range-join p
+                                       (get parts tail)
+                                       scope
+                                       site
+                                       id
+                                       right
+                                       scan
+                                       remainder)
+                      scan))]
+        `(for left-index (range (rt/scan-start state ~left)
+                                (rt/row-count state ~left))
+           (let [row-left (rt/row state ~left left-index)] ~execute))))))
+
+(defstruct JoinColumn [(input i64) (index i64)])
+
+(defn resolve-join-column [(p Program) (at i64) (scope (slice TupleBinding))]
+  (-> JoinColumn)
+  (let [parts (children p at)]
+    (if (= (len parts) 2)
+        (block
+          :qualified
+            (let [owner (get parts 0)]
+              (for i (range 0 (len scope))
+                (let [relation (get (.schema p) (.relation (get scope i)))]
+                  (when (= (.name relation) (text p owner))
+                    (return-from
+                      :qualified
+                        (JoinColumn
+                          :input i
+                          :index (find-column p relation (get parts 1)))))))
+              (fail p
+                    owner
+                    "join column qualifier must name an input collection")))
+        (let [member (get parts 0)
+              (mut result) (JoinColumn :input -1 :index -1)]
+          (for i (range 0 (len scope))
+            (let [relation (get (.schema p) (.relation (get scope i)))]
+              (for column (range 0 (len (.columns relation)))
+                (when (= (get (.columns relation) column) (text p member))
+                  (when (>= (.input result) 0)
+                    (fail p
+                          at
+                          "ambiguous join column; qualify it with its collection"))
+                  (set! result (JoinColumn :input i :index column))))))
+          (when (< (.input result) 0) (fail p at "unknown join column"))
+          result))))
+
+(defn emit-three-join [(p Program)
+                       (parts (slice i64))
+                       (scope (slice TupleBinding))
+                       (id i64)
+                       (op i64)] (-> Code)
+  (let [left (.relation (get scope 0))
+        right (.relation (get scope 1))
+        third (.relation (get scope 2))
+        tail (- (len parts) 1)
+        filtered (= (tag p (get parts tail)) "filter")
+        tuple-site (- tail (if filtered 1 0))
+        (mut early) (primitive/code-list-new)
+        (mut late) (primitive/code-list-new)]
+    (require-rows p left right (get parts 0))
+    (require-rows p left third (get parts 2))
+    (when (= left right)
+      (fail p (get parts 1) "three-input joins require distinct collections"))
+    (when (or (= left third) (= right third))
+      (fail p (get parts 2) "three-input joins require distinct collections"))
+    (for i (range 3 (- tuple-site 3))
+      (let [site (get parts i)]
+        (if (= (tag p site) "natural")
+            (for a (range 0 2)
+              (for b (range (+ a 1) 3)
+                (let [l (get scope a)
+                      r (get scope b)
+                      l-columns (.columns (get (.schema p) (.relation l)))
+                      r-columns (.columns (get (.schema p) (.relation r)))]
+                  (for x (range 0 (len l-columns))
+                    (for y (range 0 (len r-columns))
+                      (when (= (get l-columns x) (get r-columns y))
+                        (let [check (join-equality p site l x r y)]
+                          (if (= b 2)
+                              (push! (mut late) check)
+                              (push! (mut early) check)))))))))
+            (let [refs (children p site)
+                  x (get refs 0)
+                  y (get refs 1)
+                  a (resolve-join-column p x scope)
+                  b (resolve-join-column p y scope)]
+              (unless (= (len (children p x)) (len (children p y)))
+                (fail p
+                      site
+                      "join equality requires matching column reference styles"))
+              (when (= (.input a) (.input b))
+                (fail p
+                      site
+                      "join equality must reference two different inputs"))
+              (let [check
+                      (join-equality p
+                                     site
+                                     (get scope (.input a))
+                                     (.index a)
+                                     (get scope (.input b))
+                                     (.index b))]
+                (if (or (= (.input a) 2) (= (.input b) 2))
+                    (push! (mut late) check)
+                    (push! (mut early) check)))))))
+    (when filtered
+      (push! (mut late) (emit-filter p (get parts tail) scope)))
+    (let [tuple (emit-tuple p (get parts tuple-site) (get (.schema p) id) scope)]
+      `(for left-index (range 0 (rt/row-count state ~left))
+         (let [row-left (rt/row state ~left left-index)
+               count (rt/row-count state ~right)]
+           ~(probe p (get parts 1) id right `count)
+           (for right-index (range 0 count)
+             (let [row-right (rt/row state ~right right-index)]
+               (when (and true ~@early)
+                 (let [third-count (rt/row-count state ~third)]
+                   ~(probe p (get parts 2) id third `third-count)
+                   (for third-index (range 0 third-count)
+                     (let [row-third (rt/row state ~third third-index)]
+                       (when (and true ~@late)
+                         ~(emit-fact p id op tuple scope [] 0)))))))))))))
+
+(defn emit-join [(p Program) (rhs i64) (id i64) (op i64)] (-> Code)
+  (let [parts (children p rhs)
+        scope (tuple-scope p rhs)]
+    (if (= (len scope) 3)
+        (emit-three-join p parts scope id op)
+        (emit-binary-join p parts scope id op))))
+
+(defn emit-payloads [(p Program) (rhs i64) (target i64) (width i64) (op i64)]
+  (-> Code)
+  (let [site (get (children p rhs) 0)
+        id (find-relation p site)
+        source (get (.schema p) id)
+        (mut fields) (primitive/code-list-new)
+        (mut count) 0]
+    (unless (or (= (.kind source) rt/ADDRESSED) (= (.kind source) rt/CHANNEL))
+      (fail p site "payloads requires a channel"))
+    (for index (range 0 (len (.columns source)))
+      (unless (= index (.location source))
+        (push! (mut fields) `(get incoming ~index))
+        (set! count (+ count 1))))
+    (unless (= count width)
+      (fail p rhs "payload width does not match collection"))
+    `(for index (range 0 (rt/row-count state ~id))
+       (let [incoming (rt/row state ~id index)]
+         ~(emit-fact p
+                     target
+                     op
+                     `[~@fields]
+                     [(TupleBinding
+                        :name ""
+                        :relation id
+                        :row `incoming)]
+                     []
+                     0)))))
+
+(defn emit-enumerate [(p Program) (rhs i64) (target i64) (width i64) (op i64)]
+  (-> Code)
+  (let [site (get (children p rhs) 0)
+        id (input-relation p site)
+        source (get (.schema p) id)
+        columns (len (.columns source))
+        (mut fields) (primitive/code-list-new)]
+    (when (rt/lattice? (.kind source))
+      (fail p site "each_with_index requires a row collection"))
+    (unless (= width (+ columns 1))
+      (fail p rhs "indexed row width does not match collection"))
+    (for column (range 0 columns) (push! (mut fields) `(get item ~column)))
+    `(for index (range 0 (rt/row-count state ~id))
+       (let [item (rt/row state ~id index)]
+         ~(emit-fact p
+                     target
+                     op
+                     `[~@fields (val/integer index)]
+                     [(TupleBinding
+                        :name ""
+                        :relation id
+                        :row `item)]
+                     []
+                     0)))))
+
+(defn emit-lattice-term [(p Program)
+                         (site i64)
+                         (scope LatticeScope)
+                         (target Collection)
+                         (id i64)
+                         (op i64)] (-> Code)
+  (let [kind (tag p site)
+        expr
+          (if (or (= kind "scalar")
+                  (= kind "lat_rule")
+                  (= kind "lat_observation"))
+              (get (children p site) 0)
+              site)
+        value (lattice-expression p expr scope)]
+    (if (= (.kind target) rt/CUSTOM_LATTICE)
+        (do
+          (unless (or (< (.nominal value) 0)
+                      (= (.nominal value) (.destination target)))
+            (fail p expr "cannot merge different lattice types"))
+          (emit-fact p
+                     id
+                     op
+                     (.form value)
+                     (.rows scope)
+                     (lattice-reads p expr)
+                     1))
+        (do
+          (unless (and (= kind "lat_observation")
+                       (< (.nominal value) 0)
+                       (= (len (.columns target)) 1)
+                       (or (= (.kind target) rt/LMAX)
+                           (= (.kind target) rt/SCRATCH)
+                           (= (.kind target) rt/TABLE)))
+            (fail p
+                  expr
+                  "observe a revealed scalar with a one-column tuple literal"))
+          (emit-fact p
+                     id
+                     op
+                     (.form value)
+                     (.rows scope)
+                     (lattice-reads p expr)
+                     2)))))
+
+(defn emit-lattice-rule [(p Program)
+                         (rhs i64)
+                         (target Collection)
+                         (id i64)
+                         (op i64)]
+  (-> Code)
+  (let [kind (tag p rhs)
+        store `(rt/lattice-store state)
+        scope
+          (LatticeScope
+            :owner -1
+            :store store
+            :locals []
+            :rows [])]
+    (cond
+      (or (= kind "lat_rule") (= kind "scalar") (= kind "lat_observation"))
+      (emit-lattice-term p rhs scope target id op)
+      (= kind "copy")
+      (let [source (input-relation p rhs)
+            from (get (.schema p) source)]
+        (if (= (.kind from) rt/CUSTOM_LATTICE)
+            (do
+              (unless (= (.destination target) (.destination from))
+                (fail p rhs "cannot merge different lattice types"))
+              (emit-fact p
+                         id
+                         op
+                         `(rt/lattice-value state ~source)
+                         []
+                         [source]
+                         1))
+            (do
+              (unless (= (len (.columns from)) 1)
+                (fail p
+                      rhs
+                      "custom lattice fold requires scalar rows or a projection"))
+              `(for index (range 0 (rt/row-count state ~source))
+                 (let [row (rt/row state ~source index)]
+                   ~(emit-fact p
+                               id
+                               op
+                               `(lat/from-atom! ~store (get row 0))
+                               [(TupleBinding
+                                  :name ""
+                                  :relation source
+                                  :row `row)]
+                               []
+                               1))))))
+      (= kind "project")
+      (let [parts (children p rhs)
+            source (input-relation p (get parts 0))
+            binding
+              [(TupleBinding
+                 :name (text p (get parts 1))
+                 :relation source
+                 :row `row-left)]
+            scoped
+              (LatticeScope
+                :owner -1
+                :store store
+                :locals []
+                :rows binding)
+            result (get parts 2)
+            guard
+              (if (= (len parts) 4) (emit-filter p (get parts 3) binding) `true)]
+        (when (rt/lattice? (.kind (get (.schema p) source)))
+          (fail p (get parts 0) "use a method rather than projecting a lattice"))
+        (when (= (tag p result) "tuple")
+          (fail p
+                result
+                "custom lattice projection requires a scalar, map, or lattice value"))
+        `(for index (range 0 (rt/row-count state ~source))
+           (let [row-left (rt/row state ~source index)]
+             (when ~guard ~(emit-lattice-term p result scoped target id op)))))
+      :else (fail p rhs "unsupported custom lattice rule body"))))
+
+(defn subtree-has? [(p Program) (start i64) (kind (slice u8))] (-> bool)
+  (block :found
+    (for at (range start (.end (get (.nodes (.tree p)) start)))
+      (when (= (tag p at) kind) (return-from :found true)))
+    false))
+
+(defn emit-rule [(p Program) (at i64) (bootstrap bool)] (-> Code)
+  (let [parts (children p at)
+        id (find-relation p (get parts 0))
+        op (operation p (get parts 1))
+        rhs (get parts 2)
+        collection (get (.schema p) id)
+        width (len (.columns collection))
+        kind (tag p rhs)]
+    (when (and (not (empty? (.lattice_fields collection)))
+               (not (or (= op rt/IMMEDIATE)
+                        (= op rt/INSERT)
+                        (and (= op rt/SEND) (= (.kind collection) rt/ADDRESSED)))))
+      (fail p
+            (get parts 1)
+            "lattice tuple fields support immediate/deferred merge or addressed send"))
+    (when (or (= kind "copy")
+              (= kind "anti")
+              (= kind "minimum")
+              (= kind "enumerate")
+              (= kind "payloads"))
+      (let [site (if (= kind "copy") rhs (get (children p rhs) 0))
+            src (get (.schema p) (input-relation p site))]
+        (when (or (not (empty? (.lattice_fields src)))
+                  (not (empty? (.lattice_fields collection))))
+          (fail p rhs "this operator cannot transfer lattice tuple fields"))))
+    (when (= (.kind collection) rt/PERIODIC)
+      (fail p (get parts 0) "periodic collection is read-only"))
+    (when (= (.kind collection) rt/DURABLE)
+      (fail p (get parts 0) "durable collection requires a persist effect"))
+    (when (or (= (.kind collection) rt/STREAM_INPUT)
+              (= (.kind collection) rt/STREAM_END))
+      (fail p (get parts 0) "stream input is read-only"))
+    (when (= (.kind collection) rt/COMPLETION)
+      (fail p (get parts 0) "persistence completion is read-only"))
+    (unless (= (= op rt/SEND)
+               (or (= (.kind collection) rt/CHANNEL)
+                   (= (.kind collection) rt/ADDRESSED)
+                   (rt/stream-effect? (.kind collection))
+                   (rt/persistent-effect? (.kind collection))))
+      (fail p
+            (get parts 1)
+            "asynchronous merge requires a channel target, persistence effect, or stream output, and all require <~"))
+    (when (and (or (= op rt/DELETE) (= op rt/UPSERT))
+               (!= (.kind collection) rt/TABLE))
+      (fail p (get parts 1) "deletion and upsert require a table"))
+    (when (and bootstrap
+               (or (and (!= op rt/IMMEDIATE) (!= op rt/SEND))
+                   (and (!= (tag p rhs) "literal")
+                        (!= (tag p rhs) "scalar")
+                        (not (and (= (.kind collection) rt/CUSTOM_LATTICE)
+                                  (= (tag p rhs) "lat_rule")
+                                  (not (subtree-has? p rhs "lat_call")))))))
+      (fail p at "bootstrap currently supports literal initialization or send"))
+    (when (and (= (.kind collection) rt/LMAX)
+               (or (= (tag p rhs) "literal")
+                   (= (tag p rhs) "join")
+                   (= (tag p rhs) "anti")))
+      (fail p rhs "lmax requires scalar input"))
+    (cond
+      (or (= (.kind collection) rt/CUSTOM_LATTICE)
+          (= (tag p rhs) "lat_rule")
+          (= (tag p rhs) "lat_observation")
+          (and (= (tag p rhs) "project")
+               (= (tag p (get (children p rhs) 2)) "lat_rule")))
+      (emit-lattice-rule p rhs collection id op)
+      (= (tag p rhs) "scalar")
+      (emit-fact p id op (emit-result p rhs collection []) [] [] 0)
+      (= (tag p rhs) "literal")
+      (let [(mut emits) (primitive/code-list-new)]
+        (for tuple (children p rhs)
+          (push! (mut emits)
+                 (emit-fact p id op (emit-tuple p tuple collection []) [] [] 0)))
+        `(do ~@emits 0))
+      (= (tag p rhs) "copy")
+      (let [source (input-relation p rhs)]
+        (when (= (.kind (get (.schema p) source)) rt/CUSTOM_LATTICE)
+          (fail p
+                rhs
+                "a custom lattice requires explicit reveal before scalar use"))
+        (unless (= (= (.kind collection) rt/LMAX)
+                   (= (.kind (get (.schema p) source)) rt/LMAX))
+          (fail p
+                rhs
+                "lattice and relation merges require an explicit projection"))
+        (unless (= (len (.columns (get (.schema p) source))) width)
+          (fail p rhs "source width does not match collection"))
+        `(for index (range (rt/scan-start state ~source)
+                           (rt/row-count state ~source))
+           (let [row (rt/row state ~source index)]
+             ~(emit-fact p
+                         id
+                         op
+                         `row
+                         [(TupleBinding
+                            :name ""
+                            :relation source
+                            :row `row)]
+                         []
+                         0))))
+      (= (tag p rhs) "project")
+      (emit-projection p (children p rhs) id collection op)
+      (= (tag p rhs) "payloads") (emit-payloads p rhs id width op)
+      (= (tag p rhs) "enumerate") (emit-enumerate p rhs id width op)
+      (= (tag p rhs) "minimum") (emit-minimum p (children p rhs) id width op)
+      (= (tag p rhs) "anti") (emit-anti p (children p rhs) id width op)
+      :else (emit-join p rhs id op))))
+
+(defstruct Dependency [(head i64) (source i64) (weight i64) (site i64)])
+
+;; A rule that invents values may consume a completed lower stratum. This
+;; rejects implicit numeric recursion. Explicit bounded scratch components
+;; can generate values, subject to a per-tick fixed-point round limit.
+(defn generates-values? [(p Program) (rhs i64)] (-> bool)
+  (block :generative
+    (for node (range (+ rhs 1) (.end (get (.nodes (.tree p)) rhs)))
+      (when (or (= (tag p node) "additive")
+                (= (tag p node) "product")
+                (= (tag p node) "call"))
+        (return-from :generative true)))
+    false))
+
+(defn bounded? [(p Program) (id i64)] (-> bool)
+  (.bounded (get (.schema p) id)))
+
+(defn dependency-weight [(p Program)
+                         (head i64)
+                         (source i64)
+                         (weight i64)
+                         (generative bool)] (-> i64)
+  (let [target-bounded (bounded? p head)
+        source-bounded (bounded? p source)]
+    (if (and target-bounded source-bounded generative)
+        0
+        (if (!= target-bounded source-bounded) 1 weight))))
+
+(defn dependencies! [(p Program)
+                     (rule i64)
+                     (edges (mut (ArrayList Dependency)))]
+  (-> void)
+  (let [parts (children p rule)
+        head (find-relation p (get parts 0))
+        rhs (get parts 2)
+        kind (tag p rhs)
+        (mut weight) (if (generates-values? p rhs) 1 0)
+        (mut reveal) false]
+    (for at (range rhs (.end (get (.nodes (.tree p)) rhs)))
+      (when (= (tag p at) "lat_field_call")
+        (let [parts (children p at)]
+          (for i (range 1 (len parts))
+            (when (= (text p (get (children p (get parts i)) 0)) "reveal")
+              (set! weight 1)
+              (set! reveal true))))))
+    (for at (range rhs (.end (get (.nodes (.tree p)) rhs)))
+      (when (= (tag p at) "lat_ref")
+        (let [source (find-relation p at)]
+          (push! (mut edges)
+                 (Dependency
+                   :head head
+                   :source source
+                   :weight (dependency-weight p head source weight false)
+                   :site at))))
+      (when (= (tag p at) "lat_call")
+        (let [nodes (children p at)
+              receiver (get nodes 0)
+              source (find-relation p receiver)
+              (mut barrier) 0]
+          (for i (range 1 (len nodes))
+            (when (= (text p (get (children p (get nodes i)) 0)) "reveal")
+              (set! barrier 1)))
+          (push! (mut edges)
+                 (Dependency
+                   :head head
+                   :source source
+                   :weight
+                     (dependency-weight p
+                                        head
+                                        source
+                                        (max barrier weight)
+                                        false)
+                   :site receiver)))))
+    (cond
+      (= kind "copy")
+      (push! (mut edges)
+             (Dependency
+               :head head
+               :source (find-relation p rhs)
+               :weight
+                 (dependency-weight p head (find-relation p rhs) weight false)
+               :site rhs))
+      (or (= kind "minimum") (= kind "enumerate"))
+      (let [source (get (children p rhs) 0)]
+        (push! (mut edges)
+               (Dependency
+                 :head head
+                 :source (find-relation p source)
+                 :weight 1
+                 :site source)))
+      (or (= kind "project")
+          (= kind "join")
+          (= kind "anti")
+          (= kind "payloads"))
+      (let [sources (children p rhs)
+            count
+              (cond
+                (= kind "join") (join-input-count p sources)
+                (= kind "anti") 2
+                :else 1)]
+        (for i (range 0 count)
+          (let [site (get sources i)
+                source (find-relation p site)
+                generative
+                  (and (not reveal) (or (= kind "project") (= kind "join")))]
+            (push! (mut edges)
+                   (Dependency
+                     :head head
+                     :source source
+                     :weight
+                       (if (and (= kind "anti") (= i 1))
+                           1
+                           (dependency-weight p head source weight generative))
+                     :site site))))))))
+
+;; Same-tick negative dependencies cross a stratum. A positive recursive
+;; component can stay in a single stratum. Temporal edges never constrain it.
+(defn strata [(p Program) (edges (slice Dependency))] (-> (slice i64))
+  (let [size (len (.schema p))
+        (mut ranks) (ArrayList::new [i64] (meta/expansion-allocator))]
+    (for _ (range 0 size) (push! (mut ranks) 0))
+    (block :stable
+      (for _ (range 0 size)
+        (let [(mut changed) false]
+          (for edge edges
+            (let [rank (+ (get ranks (.source edge)) (.weight edge))]
+              (when (> rank (get ranks (.head edge)))
+                (set! (mut ranks) (.head edge) rank)
+                (set! changed true))))
+          (unless changed (return-from :stable (slice ranks)))))
+      (for edge edges
+        (when (> (+ (get ranks (.source edge)) (.weight edge))
+                 (get ranks (.head edge)))
+          (fail p
+                (.site edge)
+                "same-tick dependency cycle through negation or aggregation or value generation or lattice reveal")))
+      (slice ranks))))
+
+(defstruct Deduction [(head i64) (site i64) (form Code)])
+
+;; A positive linear rule can use only the newest rows of its changing input.
+;; The supported join orientation leaves the right-hand lookup and its indexes
+;; on the completed input. Nonlinear recursion keeps the full-scan evaluator.
+(defn delta-kind [(p Program) (ranks (slice i64)) (rank i64) (rule Deduction)]
+  (-> i64)
+  (let [rhs (get (children p (.site rule)) 2)
+        kind (tag p rhs)
+        (mut deps) (ArrayList::new [Dependency] (meta/expansion-allocator))
+        (mut changing) 0
+        (mut source) -1]
+    (dependencies! p (.site rule) (mut deps))
+    (for edge deps
+      (when (= (get ranks (.source edge)) rank)
+        (set! source (.source edge))
+        (set! changing (+ changing 1))))
+    (cond
+      (not (empty? (.lattice_fields (get (.schema p) (.head rule))))) -1
+      (= changing 0) 0
+      (!= changing 1) -1
+      (and (= kind "copy") (= (input-relation p rhs) source)) 1
+      (and (= kind "project")
+           (= (input-relation p (get (children p rhs) 0)) source))
+      1
+      (and (= kind "join")
+           (= (join-input-count p (children p rhs)) 2)
+           (= (input-relation p (get (children p rhs) 0)) source))
+      1
+      :else -1)))
+
+(defn provenance-phase [(event (slice u8)) (enabled bool)] (-> Code)
+  (if enabled
+      `(prov/phase! (.allocator state) ~event (.self state) (.time state))
+      `0))
+
+;; Large native fixed-point loops can exceed ARM64's conditional branch
+;; displacement. Outline rule groups without moving their merge boundary.
+(defn rule-group [(forms CodeBuilder)
+                  (helpers (mut CodeBuilder))
+                  (rank i64)
+                  (batch i64)
+                  (bounded bool)
+                  (traced bool)] (-> Code)
+  (let [(mut name) (str/StrBuf::new (meta/expansion-allocator))]
+    (str/format! (mut name)
+                 "bloom-rule-group-{}-{}-{}-{}"
+                 (if traced 1 0)
+                 rank
+                 (if bounded 1 0)
+                 batch)
+    (let [symbol (primitive/code-symbol (str name))]
+      (push! (mut helpers)
+             `(defn ~symbol [(state (mut rt/State))] (-> void)
+                ~@forms))
+      `(~symbol (mut state)))))
+
+(defn emit-strata [(p Program)
+                   (ranks (slice i64))
+                   (rules (slice Deduction))
+                   (traced bool)
+                   (helpers (mut CodeBuilder))]
+  (-> Code)
+  (let [(mut blocks) (primitive/code-list-new)]
+    (for rank (range 0 (len ranks))
+      ;; Dependencies between ordinary and bounded rules always cross ranks.
+      ;; Run them separately when unrelated rules share a rank.
+      (for bounded [false true]
+        (let [(mut forms) (primitive/code-list-new)
+              outline (> (len rules) 128)
+              (mut chunk) (primitive/code-list-new)
+              (mut count) 0
+              (mut batch) 0
+              (mut populated) false
+              (mut delta) (and bounded (not traced) (empty? (.lattices p)))
+              (mut first-target) -1
+              (mut targets) (primitive/code-list-new)
+              (mut used) (ArrayList::new [bool] (meta/expansion-allocator))]
+          (for _ (range 0 (len ranks)) (push! (mut used) false))
+          (when delta
+            (for rule rules
+              (when (and (= (get ranks (.head rule)) rank)
+                         (bounded? p (.head rule))
+                         (< (delta-kind p ranks rank rule) 0))
+                (set! delta false)
+                (break))))
+          (for rule rules
+            (when (and (= (get ranks (.head rule)) rank)
+                       (= (bounded? p (.head rule)) bounded))
+              (when (< first-target 0) (set! first-target (.head rule)))
+              (set! populated true)
+              (set! (mut used) (.head rule) true)
+              (let [body
+                      (if (and delta (= (delta-kind p ranks rank rule) 0))
+                          `(do
+                             (when (<= (.delta_round state) 0) ~(.form rule))
+                             0)
+                          (.form rule))]
+                (if outline
+                    (do
+                      (push! (mut chunk) body)
+                      (set! count (+ count 1))
+                      (when (= count 24)
+                        (push! (mut forms)
+                               (rule-group chunk
+                                           (mut helpers)
+                                           rank
+                                           batch
+                                           bounded
+                                           traced))
+                        (set! chunk (primitive/code-list-new))
+                        (set! count 0)
+                        (set! batch (+ batch 1))))
+                    (push! (mut forms) body)))))
+          (when (> count 0)
+            (push! (mut forms)
+                   (rule-group chunk (mut helpers) rank batch bounded traced)))
+          (when populated
+            (for i (range 0 (len used))
+              (when (get used i) (push! (mut targets) `~i)))
+            (let [ordinary
+                    `(if (.optimized state)
+                         (rt/merge-targets! (mut state) [~@targets])
+                         (rt/merge-round! (mut state)))
+                  merge
+                    (if traced
+                        `(let [changed ~ordinary]
+                           ~(provenance-phase "advance" true)
+                           changed)
+                        ordinary)
+                  rounds
+                    (if (and (empty? (.lattices p)) (not bounded))
+                        `(loop ~@forms (unless ~merge (break)))
+                        `(let [(mut rounds) 0]
+                           (loop ~@forms
+                             (let [changed ~merge]
+                               ~(if (empty? (.lattices p))
+                                    `0
+                                    `(rt/collect-lattices! state))
+                               (unless (and changed (< (.error state) 0))
+                                 (break)))
+                             (set! rounds (+ rounds 1))
+                             ~(if delta
+                                  `(when (.optimized state)
+                                     (set! (.delta_round state) rounds))
+                                  `0)
+                             (when (= rounds
+                                      2048)
+                               ~(if bounded
+                                    `(println "Bloom bounded scratch fixpoint exceeded 2048 changing rounds")
+                                    `(println "Bloom lattice fixpoint exceeded 2048 changing rounds"))
+                               (set! (.error state) ~first-target)
+                               (return-from :tick false)))))]
+              (push! (mut blocks)
+                     `(do
+                        ~(if delta
+                             `(do
+                                (when (.optimized state)
+                                  (set! (.delta_round state) 0))
+                                0)
+                             `0)
+                        (defer ~(if delta
+                                    `(when (.optimized state)
+                                       (rt/end-delta! (mut state) [~@targets]))
+                                    `0))
+                        ~rounds
+                        (unless (= (.error state) -1) (return-from :tick false)))))))))
+    `(do ~@blocks 0)))
+
+(defn emit-tick [(p Program)
+                 (name Code)
+                 (ranks (slice i64))
+                 (rules (slice Deduction))
+                 (boot CodeBuilder)
+                 (later CodeBuilder)
+                 (traced bool)
+                 (temporal-trace bool)
+                 (definitions (mut CodeBuilder))] (-> void)
+  (let [strata (emit-strata p ranks rules traced (mut definitions))]
+    (push! (mut definitions)
+           `(defn ~name [(state (mut rt/State))] (-> bool)
+              (block :tick
+                (unless (rt/begin! (mut state)) (return-from :tick false))
+                ~(provenance-phase "begin" traced)
+                ~(if temporal-trace `(prov/visible! state) `0)
+                (when (= (.time state) 0)
+                  ~@boot
+                  (rt/merge-round! (mut state))
+                  ~(provenance-phase "advance" traced))
+                (unless (= (.error state) -1) (return-from :tick false))
+                ~strata
+                ~@later
+                ~(if (empty? (.lattices p)) `0 `(rt/collect-lattices! state))
+                (rt/end! (mut state)))))))
+
+(defn wants-provenance? [(input reader/Input)] (-> bool)
+  (let [marker "# bloom: provenance"
+        source (.text input)
+        width (len marker)]
+    (and (> (len source) width)
+         (= (subslice source 0 width) marker)
+         (or (= (get source width) 10) (= (get source width) 13)))))
+
+(defn supported-trace-rule! [(p Program) (rule i64) (op i64)] (-> void)
+  (let [rhs (get (children p rule) 2)
+        kind (tag p rhs)]
+    (unless (and (or (= op rt/IMMEDIATE) (= op rt/SEND))
+                 (or (= kind "project")
+                     (= kind "join")
+                     (= kind "copy")
+                     (= kind "literal")
+                     (= kind "scalar")
+                     (= kind "lat_rule")
+                     (= kind "lat_observation")))
+      (fail p
+            rule
+            "provenance supports immediate positive rules and addressed sends in this slice"))))
+
+(defn included-module [(p Program)
+                       (site i64)
+                       (wrappers (slice i64))
+                       (before i64)]
+  (-> i64)
+  (block
+    :search
+      (let [name (text p site)]
+        (for i (range 0 before)
+          (let [parts (children p (get wrappers i))]
+            (when (= (text p (get parts 1)) name)
+              (unless (= (text p (get parts 0)) "module")
+                (fail p site "include requires a Bloom module"))
+              (return-from :search i))))
+        (fail p site "include requires an earlier module in this file"))))
+
+(defn include-blocks! [(p Program)
+                       (wrappers (slice i64))
+                       (index i64)
+                       (included (mut (ArrayList bool)))
+                       (blocks (mut (ArrayList i64)))]
+  (-> void)
+  (unless (get included index)
+    (set! (mut included) index true)
+    (let [parts (children p (get wrappers index))]
+      (for i (range 2 (len parts))
+        (let [node (get parts i)]
+          (if (= (tag p node) "include")
+              (unless (= (text p node) "Bud")
+                (include-blocks! p
+                                 wrappers
+                                 (included-module p node wrappers index)
+                                 (mut included)
+                                 (mut blocks)))
+              (for block (children p node) (push! (mut blocks) block))))))))
+
+(defn program-blocks [(p Program)] (-> (slice i64))
+  (let [(mut wrappers) (ArrayList::new [i64] (meta/expansion-allocator))]
+    (for node (children p 0)
+      (unless (= (tag p node) "lat_class") (push! (mut wrappers) node)))
+    (let [nodes (slice wrappers)]
+      (if (or (empty? nodes) (!= (tag p (get nodes 0)) "wrapper"))
+          nodes
+          (let [a (meta/expansion-allocator)
+                (mut executable) -1
+                (mut included) (ArrayList::new [bool] a)
+                (mut blocks) (ArrayList::new [i64] a)]
+            (for i (range 0 (len nodes))
+              (let [parts (children p (get nodes i))
+                    name (get parts 1)]
+                (when (= (text p name) "Bud")
+                  (fail p name "Bud is the built-in module"))
+                (for j (range 0 i)
+                  (when (= (text p (get (children p (get nodes j)) 1))
+                           (text p name))
+                    (fail p name "duplicate Ruby wrapper")))
+                (when (= (text p (get parts 0)) "class")
+                  (when (>= executable 0)
+                    (fail p name "only one executable Bloom class per file"))
+                  (set! executable i))
+                (push! (mut included) false)))
+            (when (< executable 0)
+              (unless (= (len nodes) 1)
+                (fail p 0 "multiple Bloom modules require an executable class"))
+              (set! executable 0))
+            (include-blocks! p nodes executable (mut included) (mut blocks))
+            (slice blocks))))))
+
+(defn lattice-classes [(p Program)] (-> (slice i64))
+  (let [(mut classes) (ArrayList::new [i64] (meta/expansion-allocator))]
+    (for node (children p 0)
+      (when (= (tag p node) "lat_class") (push! (mut classes) node)))
+    (slice classes)))
+
+(defn emit-lattice-classes! [(p Program)
+                             (functions (mut CodeBuilder))
+                             (initial (mut CodeBuilder))]
+  (-> void)
+  (unless (empty? (.lattices p))
+    (push! (mut initial) `(rt/install-lattices! (mut state))))
+  (for owner (range 0 (len (.lattices p)))
+    (let [node (get (.lattices p) owner)
+          parts (children p node)
+          name (get parts 0)
+          keyword (get parts 1)
+          init (children p (get parts 2))
+          bottom (get (children p (get init 1)) 0)
+          store `(rt/lattice-store state)
+          scope
+            (LatticeScope
+              :owner owner
+              :store store
+              :locals []
+              :rows [])
+          carrier
+            (cond
+              (= (tag p bottom) "lat_map") lat/MAP
+              (= (tag p bottom) "number") lat/INTEGER
+              :else -1)]
+      (unless (= (lattice-index p (text p name) 0) owner)
+        (fail p name "duplicate lattice class"))
+      (unless (= (lattice-index p (text p keyword) 1) owner)
+        (fail p keyword "duplicate lattice wrapper name"))
+      (for builtin ["lmax"
+                    "lmin"
+                    "lbool"
+                    "lmap"
+                    "lset"
+                    "lbag"
+                    "lpset"
+                    "table"
+                    "keyed_table"
+                    "scratch"
+                    "durable"
+                    "persist"
+                    "persist_delete"
+                    "persist_cached"
+                    "persist_delete_cached"
+                    "stream_input"
+                    "stream_output"
+                    "stream_await"
+                    "stream_continue"
+                    "stream_reply"
+                    "stream_end"
+                    "periodic"
+                    "loopback"
+                    "channel"]
+        (when (= builtin (text p keyword))
+          (fail p keyword "reserved lattice wrapper name")))
+      (for wrapper (children p 0)
+        (when (and (= (tag p wrapper) "wrapper")
+                   (= (text p name) (text p (get (children p wrapper) 1))))
+          (fail p name "lattice class conflicts with Bloom wrapper")))
+      (unless (= (text p (get init 0)) (text p (get init 2)))
+        (fail p (get init 2) "initialize must bind its input to @v"))
+      (for descendant (range (+ node 1) (.end (get (.nodes (.tree p)) node)))
+        (when (= (tag p descendant) "lat_union")
+          (push! (mut functions) (emit-lattice-function p descendant -1))))
+      (push! (mut functions) (emit-lattice-function p (get parts 3) owner))
+      (for i (range 4 (len parts))
+        (let [method (get parts i)
+              site (get (children p method) 1)
+              spelling (text p site)]
+          (when (or (= spelling "reveal")
+                    (= spelling "merge")
+                    (= spelling "initialize"))
+            (fail p site "reserved lattice method name"))
+          (unless (= (lattice-method p owner site) method)
+            (fail p site "duplicate lattice method"))
+          (push! (mut functions) (emit-lattice-function p method owner))))
+      (push! (mut initial)
+             `(lat/register! ~store
+                             ~(text p name)
+                             ~(.form (lattice-expression p bottom scope))
+                             ~carrier
+                             (primitive/fnptr-of ~(lattice-function (get parts
+                                                                         3))))))))
+
+(defn compile-program [(input reader/Input) (temporal-trace bool)] (-> Code)
+  (let [a (meta/expansion-allocator)
+        tree (reader/parse input (grammar/grammar a))
+        (mut p)
+          (Program
+            :input input
+            :tree tree
+            :schema []
+            :lattices []
+            :trace_rule -1)
+        traced (or temporal-trace (wants-provenance? input))
+        blocks (program-blocks p)
+        (mut schema) (ArrayList::new [Collection] a)
+        (mut block-names) (ArrayList::new [(slice u8)] a)
+        (mut declares) (primitive/code-list-new)
+        (mut lattice-functions) (primitive/code-list-new)
+        (mut names) (primitive/code-list-new)
+        (mut rule-entries) (primitive/code-list-new)
+        (mut rule-count) 0
+        (mut boot) (primitive/code-list-new)
+        (mut immediate) (ArrayList::new [Deduction] a)
+        (mut traced-boot) (primitive/code-list-new)
+        (mut traced-immediate) (ArrayList::new [Deduction] a)
+        (mut traced-later) (primitive/code-list-new)
+        (mut edges) (ArrayList::new [Dependency] a)
+        (mut later) (primitive/code-list-new)]
+    (set! (.lattices p) (lattice-classes p))
+    (emit-lattice-classes! p (mut lattice-functions) (mut declares))
+    (for node blocks
+      (when (= (tag p node) "block_name")
+        (let [name (text p node)]
+          (for existing block-names
+            (when (= existing name) (fail p node "duplicate named bloom block")))
+          (push! (mut block-names) name)))
+      (when (= (tag p node) "state")
+        (for decl (children p node)
+          (set! (.schema p) (slice schema))
+          (let [kind (text p (get (children p decl) 0))]
+            (if (or (= kind "persist")
+                    (= kind "persist_delete")
+                    (= kind "persist_cached")
+                    (= kind "persist_delete_cached"))
+                (effects! p decl (mut schema))
+                (register! p decl (declaration p decl) (mut schema)))))))
+    (set! (.schema p) (slice schema))
+    (infer-tuple-fields! p blocks traced (mut schema))
+    (for id (range 0 (len schema))
+      (let [r (get schema id)]
+        (when (and traced
+                   (not temporal-trace)
+                   (not (or (= (.kind r) rt/SCRATCH)
+                            (= (.kind r) rt/CUSTOM_LATTICE)
+                            (and (= (.kind r) rt/ADDRESSED)
+                                 (not (empty? (.types r)))))))
+          (fail p
+                0
+                "provenance supports scratch, custom lattice, and typed addressed channel collections"))
+        (push! (mut names) `(= name ~(.name r)))
+        (push! (mut names) `~id)
+        (push! (mut declares) (emit-declaration p r))))
+    (when (empty? schema) (fail p 0 "program requires a state block"))
+    (set! (.schema p) (slice schema))
+    (for node blocks
+      (let [phase (tag p node)]
+        (when (or (= phase "bootstrap") (= phase "bloom"))
+          (for rule (children p node)
+            (let [form (emit-rule p rule (= phase "bootstrap"))
+                  parts (children p rule)
+                  head (find-relation p (get parts 0))
+                  op (operation p (get parts 1))
+                  range (span p rule)]
+              (when traced
+                (unless temporal-trace (supported-trace-rule! p rule op))
+                (set! (.trace_rule p) rule-count)
+                (let [body (emit-rule p rule (= phase "bootstrap"))]
+                  (cond
+                    (= phase "bootstrap") (push! (mut traced-boot) body)
+                    (= op rt/IMMEDIATE)
+                    (push! (mut traced-immediate)
+                           (Deduction
+                             :head head
+                             :site rule
+                             :form body))
+                    :else (push! (mut traced-later) body)))
+                (set! (.trace_rule p) -1))
+              (push! (mut rule-entries) `(= id ~rule-count))
+              (push! (mut rule-entries)
+                     `(rt/RuleSite
+                        :start ~(.lo range)
+                        :end ~(.hi range)
+                        :target ~head
+                        :operator ~op))
+              (set! rule-count (+ rule-count 1))
+              (cond
+                (= phase "bootstrap") (push! (mut boot) form)
+                (= op rt/IMMEDIATE)
+                (do
+                  (dependencies! p rule (mut edges))
+                  (push! (mut immediate)
+                         (Deduction
+                           :head head
+                           :site rule
+                           :form form)))
+                :else (push! (mut later) form)))))))
+    (let [ranks (strata p (slice edges))
+          (mut rank-entries) (primitive/code-list-new)
+          (mut tick-definitions) (primitive/code-list-new)]
+      (for id (range 0 (len ranks))
+        (push! (mut rank-entries) `(= relation ~id))
+        (push! (mut rank-entries) `~(get ranks id)))
+      (emit-tick p
+                 `tick!
+                 ranks
+                 (slice immediate)
+                 boot
+                 later
+                 false
+                 false
+                 (mut tick-definitions))
+      (when traced
+        (emit-tick p
+                   `tick-traced!
+                   ranks
+                   (slice traced-immediate)
+                   traced-boot
+                   traced-later
+                   true
+                   temporal-trace
+                   (mut tick-definitions)))
+      (reader/finish input
+                     `(do
+                        (import "bloom.bud-runtime" :as rt)
+                        (import "bloom.bud-value" :as val)
+                        (import "bloom.bud-bytes" :as binary)
+                        (import "bloom.bud-lattice" :as lat)
+                        (import "coil.alloc" :use [Allocator])
+                        (import "coil.primitive" :as primitive)
+                        ~(if traced
+                             `(import "bloom.bud-provenance" :as prov)
+                             `(do))
+                        ~@lattice-functions
+                        (defn collection-id [(name (slice u8))] (-> i64)
+                          (cond ~@names :else -1))
+                        (defn collection-stratum [(relation i64)] (-> i64)
+                          (cond ~@rank-entries :else -1))
+                        (defn rule-count [] (-> i64)
+                          ~rule-count)
+                        (defn rule-site [(id i64)] (-> rt/RuleSite)
+                          (cond
+                            ~@rule-entries :else
+                            (rt/RuleSite
+                              :start -1
+                              :end -1
+                              :target -1
+                              :operator -1)))
+                        (defn create [(allocator (dyn Allocator))] (-> rt/State)
+                          (let [(mut state) (rt/create allocator)]
+                            ~@declares
+                            state))
+                        ~@tick-definitions)))))

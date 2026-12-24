@@ -1,0 +1,23 @@
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/grow-rf3/sustained/bloom-raft
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/grow-rf3/sustained/bloom-kafka
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/grow-rf3/sustained/bloom-net
+mode=bloom producers=4 warmup_records=4134 warmup_seconds=5.010 measurement_records=79455 measurement_seconds=85.025
+records_per_s=934.490 MiB_per_s=0.9126 p50_ms=9.078 p99_ms=36.928 server_cpu_s=103.890 client_cpu_s=6.476
+producer=0 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.492 producer_queue_max_ms=11.000
+producer=1 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.479 producer_queue_max_ms=13.000
+producer=2 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.486 producer_queue_max_ms=25.000
+producer=3 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.501 producer_queue_max_ms=11.000
+warmup_sync_counters=[33, 0, 30, 0, 0, 0]
+measurement_sync_counters=[519, 0, 519, 0, 0, 0]
+sync_counter_order=fsync,F_FULLFSYNC,dir_fsync,dir_F_FULLFSYNC,matched_fsync,matched_F_FULLFSYNC
+full_stock_fetch_exact_records=83589 exact_payload_bytes=85595136 offsets=[0,83589)
+mode=apache producers=4 warmup_records=4734 warmup_seconds=5.011 measurement_records=283203 measurement_seconds=85.009
+records_per_s=3331.463 MiB_per_s=3.2534 p50_ms=0.778 p99_ms=24.071 server_cpu_s=46.350 client_cpu_s=11.096
+producer=0 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.200 producer_queue_max_ms=26.000
+producer=1 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.195 producer_queue_max_ms=17.000
+producer=2 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.210 producer_queue_max_ms=16.000
+producer=3 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.208 producer_queue_max_ms=9.000
+warmup_sync_counters=[5, 35, 0, 5, 2, 0]
+measurement_sync_counters=[63, 567, 0, 63, 0, 0]
+sync_counter_order=fsync,F_FULLFSYNC,dir_fsync,dir_F_FULLFSYNC,matched_fsync,matched_F_FULLFSYNC
+full_stock_fetch_exact_records=287937 exact_payload_bytes=294847488 offsets=[0,287937)

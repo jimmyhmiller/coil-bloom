@@ -1,0 +1,242 @@
+(module ground.reader)
+(import "ground.grammar" :as grammar)
+(import "langkit.reader" :as reader)
+(import "langkit.peg" :as peg)
+(import "langkit.source" :as source :use [Span])
+(import "coil.arraylist" :use [ArrayList])
+(import "coil.meta" :as meta)
+(import "coil.primitive" :as primitive)
+(import "coil.str" :as str)
+
+(reader-provider "ground.reader" read-ground)
+
+(const FACT-TICK -1)
+
+(const MISSING-TICK -2)
+
+(const MAX-ATOMS 32)
+
+(const MAX-TICK 32)
+
+(defstruct Atom [(name (slice u8)) (span Span) (tick i64)])
+
+(defstruct Rule [(head i64) (body i64) (span Span)])
+
+(defstruct Property [(target i64) (trigger i64) (deadline i64)])
+
+(defn bit [(id i64)] (-> i64)
+  (<< 1 id))
+
+(defn intern! [(input reader/Input)
+               (tree peg/Tree)
+               (node i64)
+               (atoms (mut (ArrayList Atom)))] (-> i64)
+  (let [name (peg/text tree node (.text input))
+        span (.span (get (.nodes tree) node))
+        (mut id) 0]
+    (while (and (< id (len atoms)) (!= name (.name (get atoms id))))
+      (set! id (+ id 1)))
+    (when (= id (len atoms))
+      (when (= id MAX-ATOMS)
+        (reader/fail input span "at most 32 atoms are supported"))
+      (push! (mut atoms)
+             (Atom
+               :name name
+               :span span
+               :tick MISSING-TICK)))
+    id))
+
+(defn read-tick [(input reader/Input) (tree peg/Tree) (node i64)] (-> i64)
+  (let [span (.span (get (.nodes tree) node))
+        tick (reader/decimal input span)]
+    (when (> tick MAX-TICK)
+      (reader/fail input span "tick must be between 0 and 32"))
+    tick))
+
+(defn read-base! [(input reader/Input)
+                  (atoms (mut (ArrayList Atom)))
+                  (id i64)
+                  (tick i64)
+                  (span Span)] (-> void)
+  (let [atom (get atoms id)]
+    (unless (= (.tick atom) MISSING-TICK)
+      (reader/fail input span "duplicate base fact"))
+    (set! (mut atoms)
+          id
+          (Atom
+            :name (.name atom)
+            :span (.span atom)
+            :tick tick))))
+
+(defn base-mask [(atoms (slice Atom))] (-> i64)
+  (let [(mut mask) 0]
+    (for id (range 0 (len atoms))
+      (unless (= (.tick (get atoms id)) MISSING-TICK)
+        (set! mask (| mask (bit id)))))
+    mask))
+
+(defn sort-heads [(input reader/Input)
+                  (atoms (slice Atom))
+                  (rules (slice Rule))] (-> (ArrayList i64))
+  (let [base (base-mask atoms)
+        (mut heads) 0
+        (mut ready) base
+        (mut order) (ArrayList::new [i64] (meta/expansion-allocator))]
+    (for rule rules
+      (let [head (bit (.head rule))]
+        (when (!= (& head base) 0)
+          (reader/fail input
+                       (.span rule)
+                       "rule head also has a base declaration"))
+        (set! heads (| heads head))))
+    (let [defined (| base heads)]
+      (for id (range 0 (len atoms))
+        (when (= (& defined (bit id)) 0)
+          (reader/fail input (.span (get atoms id)) "atom has no definition")))
+      (while (!= ready defined)
+        (let [before ready
+              (mut blocked) 0]
+          (for rule rules
+            (unless (= (& ready (.body rule)) (.body rule))
+              (set! blocked (| blocked (bit (.head rule))))))
+          (for id (range 0 (len atoms))
+            (let [flag (bit id)]
+              (when (= (& (| ready blocked) flag) 0)
+                (push! (mut order) id)
+                (set! ready (| ready flag)))))
+          (when (= ready before)
+            (for rule rules
+              (when (= (& ready (bit (.head rule))) 0)
+                (reader/fail input
+                             (.span rule)
+                             "recursive rules are outside this fragment")))))))
+    order))
+
+(defn quote-atom [(name (slice u8))] (-> Code)
+  (let [(mut out) (str/StrBuf::new (meta/expansion-allocator))]
+    (str/format! (mut out) "\"{}\"" name)
+    (primitive/code-read (finish! (mut out)) `(reader-config))))
+
+(defn emit-program [(input reader/Input)
+                    (atoms (slice Atom))
+                    (rules (slice Rule))
+                    (prop Property)
+                    (property-span Span)] (-> Code)
+  (let [ordered (sort-heads input atoms rules)
+        deadline (.deadline prop)
+        target (.target prop)
+        trigger (.trigger prop)
+        loc (source/locate (.text input) (.lo property-span))
+        (mut seed) 0
+        (mut evaluate) (primitive/code-list-new)
+        (mut input-flags) (primitive/code-list-new)
+        (mut evidence) (primitive/code-list-new)]
+    (for id (range 0 (len atoms))
+      (let [atom (get atoms id)
+            flag (bit id)
+            tick (.tick atom)]
+        (cond
+          (= tick FACT-TICK) (set! seed (| seed flag))
+          (>= tick 0)
+          (push! (mut evaluate)
+                 `(when (and (<= ~tick tick) (!= (& deliveries ~flag) 0))
+                    (set! reached (| reached ~flag)))))
+        (when (>= tick 0)
+          (push! (mut input-flags) `(= name ~(quote-atom (.name atom))))
+          (push! (mut input-flags) `~flag))
+        (push! (mut evidence)
+               `(println "atom {} {} {}" ~id ~tick ~(quote-atom (.name atom))))))
+    (for id ordered
+      (let [flag (bit id)]
+        (for rule rules
+          (when (= (.head rule) id)
+            (let [body (.body rule)]
+              (push! (mut evaluate)
+                     `(when (= (& reached ~body) ~body)
+                        (set! reached (| reached ~flag)))))))))
+    (for rule rules
+      (let [where (source/locate (.text input) (.lo (.span rule)))
+            body (.body rule)]
+        (push! (mut evidence)
+               `(println "rule {} {} {} {} {}"
+                         ~(.line where)
+                         ~(.column where)
+                         ~(.head rule)
+                         ~body
+                         (if (= (& reached ~body) ~body) 1 0)))))
+    (reader/finish input
+                   `(do
+                      (defn facts-at [(deliveries i64) (tick i64)] (-> i64)
+                        (let [(mut reached) ~seed]
+                          ~@evaluate
+                          reached))
+                      (defn observe [(reached i64) (tick i64)] (-> void)
+                        (println "result {} {}"
+                                 reached
+                                 (if (and (= tick ~deadline)
+                                          (!= (& reached ~(bit trigger)) 0)
+                                          (= (& reached ~(bit target)) 0))
+                                     1
+                                     0)))
+                      (defn input-flag [(name (slice u8))] (-> i64)
+                        (cond ~@input-flags :else 0))
+                      (defn target-present? [(reached i64)] (-> bool)
+                        (!= (& reached ~(bit target)) 0))
+                      (defn explain [(reached i64)] (-> void)
+                        (println "property {} {} {} {} {}"
+                                 ~(.line loc)
+                                 ~(.column loc)
+                                 ~deadline
+                                 ~target
+                                 ~trigger)
+                        ~@evidence)))))
+
+(defn read-ground [(context Code)] (-> Code)
+  (let [input (reader/context context)
+        alc (meta/expansion-allocator)
+        tree (reader/parse input (grammar/grammar alc))
+        (mut atoms) (ArrayList::new [Atom] alc)
+        (mut rules) (ArrayList::new [Rule] alc)
+        (mut statement) 1]
+    (while (!= (.tag (get (.nodes tree) statement)) "property")
+      (let [node (get (.nodes tree) statement)
+            head-node (reader/child input tree statement 0)
+            head (intern! input tree head-node (mut atoms))]
+        (cond
+          (= (.tag node) "rule")
+          (let [(mut body) 0]
+            (for child (range (+ head-node 1) (.end node))
+              (set! body (| body (bit (intern! input tree child (mut atoms))))))
+            (push! (mut rules)
+                   (Rule
+                     :head head
+                     :body body
+                     :span (.span node))))
+          :else
+          (let [tick
+                  (if (= (.tag node) "fact")
+                      FACT-TICK
+                      (read-tick input
+                                 tree
+                                 (reader/child input tree statement 1)))]
+            (read-base! input (mut atoms) head tick (.span node))))
+        (set! statement (.end node))))
+    (let [target
+            (intern! input
+                     tree
+                     (reader/child input tree statement 0)
+                     (mut atoms))
+          trigger
+            (intern! input
+                     tree
+                     (reader/child input tree statement 1)
+                     (mut atoms))
+          deadline (read-tick input tree (reader/child input tree statement 2))]
+      (emit-program input
+                    (slice atoms)
+                    (slice rules)
+                    (Property
+                      :target target
+                      :trigger trigger
+                      :deadline deadline)
+                    (.span (get (.nodes tree) statement))))))

@@ -1,0 +1,5 @@
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.Yu4METwB/bloom-stream-lifetime
+A deferred head reply preceded the pipelined request on the same TCP connection
+Late completion from the retired connection was dropped while the reused slot awaited its own reply
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.Yu4METwB/bloom-stream-without-identity
+Exception in thread "main" java.lang.AssertionError: unexpected byte 79

@@ -1,0 +1,24 @@
+=== a-3-off ===
+ 2:44  up 11 days,  1:12, 3 users, load averages: 114.18 99.91 97.81
+ 2:45  up 11 days,  1:13, 3 users, load averages: 117.97 102.00 98.62
+=== a-3-on ===
+ 2:45  up 11 days,  1:13, 3 users, load averages: 117.97 102.00 98.62
+ 2:45  up 11 days,  1:13, 3 users, load averages: 111.00 101.70 98.62
+=== a-6-on ===
+ 2:45  up 11 days,  1:13, 3 users, load averages: 111.00 101.70 98.62
+ 2:46  up 11 days,  1:13, 3 users, load averages: 112.80 102.81 99.11
+=== a-6-off ===
+ 2:46  up 11 days,  1:13, 3 users, load averages: 112.80 102.81 99.11
+ 2:46  up 11 days,  1:14, 3 users, load averages: 115.57 104.21 99.72
+=== b-6-off ===
+ 2:46  up 11 days,  1:14, 3 users, load averages: 115.57 104.21 99.72
+ 2:46  up 11 days,  1:14, 3 users, load averages: 107.35 103.34 99.56
+=== b-6-on ===
+ 2:46  up 11 days,  1:14, 3 users, load averages: 107.35 103.34 99.56
+ 2:47  up 11 days,  1:15, 3 users, load averages: 99.46 101.83 99.12
+=== b-3-on ===
+ 2:47  up 11 days,  1:15, 3 users, load averages: 99.46 101.83 99.12
+ 2:47  up 11 days,  1:15, 3 users, load averages: 96.42 100.66 98.78
+=== b-3-off ===
+ 2:47  up 11 days,  1:15, 3 users, load averages: 96.42 100.66 98.78
+ 2:48  up 11 days,  1:16, 3 users, load averages: 99.91 101.03 98.98

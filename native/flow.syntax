@@ -1,0 +1,20 @@
+syntax start Module;
+space Space;
+comment Comment;
+
+Module = Space Declaration+ Rule+;
+Declaration = @declaration(@kind(Kind) Space @relation(Name) Space "(" Space
+                           @column(Name) (Space "," Space @column(Name))* Space ")" Space
+                           ("key" !Rest Space "(" Space @key_column(Name)
+                            (Space "," Space @key_column(Name))* Space ")" Space)? ";" Space);
+Kind = ("input" | "state" | "derive" | "effect" | "check") !Rest;
+Rule = @rule(@head(Atom) Space ":-" Space Clause (Space "," Space Clause)* Space "." Space);
+Clause = @bind(@variable(Name) Space ":=" Space Term Space @arithmetic(Arithmetic) Space Term) | @negative("not" !Rest Space Atom) | @positive(Atom) | @guard(Term Space @op(Op) Space Term);
+Atom = @relation(Name) Space "(" Space Term (Space "," Space Term)* Space ")";
+Term = @number("-"? [0-9]+ !Rest) | @variable(Name);
+Arithmetic = "+" | "-" | "%" ;
+Op = "!=" | ">=" | "<=" | "=" | "<" | ">";
+Name = [a-z] Rest*;
+Rest = [a-zA-Z_0-9];
+Space = ([ \t\r\n] | Comment)*;
+Comment = "#" [^\r\n]*;

@@ -1,0 +1,14 @@
+warmup records=278 seconds=3.439 records_per_s=80.85 MiB_per_s=0.079 p50_ms=400.118 p99_ms=561.097 sync=[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+measurement records=472 seconds=8.825 records_per_s=53.48 MiB_per_s=0.052 p50_ms=600.905 p99_ms=847.039 sync=[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+batch-size-avg=1094.000
+records-per-request-avg=1.995
+request-size-max=2251.000
+record-queue-time-avg=331.152
+record-retry-total=0.000
+full_stock_fetch_exact_records=752 exact_payload_bytes=770048 p0=[0,376) p1=[0,376)
+client_wire n=236 p50_ms=189.000 p99_ms=320.000
+buffer_fifo n=236 p50_ms=107.315 p99_ms=217.663
+gateway_service n=236 p50_ms=36.086 p99_ms=86.643
+authority_round_trip n=236 p50_ms=3.860 p99_ms=22.041
+dispatch_to_sequenced_admission n=236 p50_ms=15.274 p99_ms=62.793
+sequenced_admission_to_raft_ack n=236 p50_ms=7.926 p99_ms=26.635

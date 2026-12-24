@@ -1,0 +1,3 @@
+profile=page-cache required_replicas=3 kafka_acks=all
+peers=127.0.0.1:42228 127.0.0.1:42229 127.0.0.1:42230 127.0.0.1:42231 127.0.0.1:42232 127.0.0.1:42233
+leader0=2 leader1=3 listener=2

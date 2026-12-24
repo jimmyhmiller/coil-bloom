@@ -1,0 +1,5 @@
+(module bud_invalid.byte_arity)
+(import "bud_invalid.bad_byte_arity")
+
+(defn main [] (-> i64)
+  0)

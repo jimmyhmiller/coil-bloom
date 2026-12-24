@@ -1,0 +1,8 @@
+lattice Cycle {
+  values 4;
+  bottom 0;
+  join 0 1 2 3;
+  join 1 1 1 3;
+  join 2 1 2 2;
+  join 3 3 2 3;
+}

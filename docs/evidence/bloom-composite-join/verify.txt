@@ -1,0 +1,7 @@
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/bloom-composite-join/composite-join-debug
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/bloom-composite-join/composite-join-release
+Pinned Bud and Coil agree on all 27 composite-join observations
+Explicit and natural joins preserve both keys, ignore predicate order, and observe deferred updates next tick
+ordered indexes preserve row order and fall back on holes or nonmonotone columns
+readiness: inbox wakes; a changed deferred row wakes the next tick; an idempotent replacement sleeps
+Bud syntax: recursive closure, tick isolation, deferred updates, asynchronous boundary, stratified notin/argmin, upstream RescanNotInMix and TemporalBudTest, keyed conflicts and BloomL lmax passed

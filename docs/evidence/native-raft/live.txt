@@ -1,0 +1,22 @@
+live leader 2 term 1
+0 1 0 2 0 0 0
+0 1 0 2 0 0 0
+0 1 2 2 0 0 0
+4 1 0 2 1 1 101
+4 1 0 2 1 1 101
+4 1 2 2 1 1 101
+5 1 2 2 1 2 0
+replacement 0 term 2
+4 2 2 0 2 2 -44
+4 2 0 0 2 2 -44
+replacement saw no success reply for index 2 before follower restart (matched 0)
+synced replacement before reply: 2 -1 2
+1 1 101
+2 2 -44
+4 2 2 0 2 2 101
+4 2 2 0 2 2 -44
+4 2 0 0 2 2 101
+4 2 0 0 2 2 -44
+4 2 0 0 2 2 101
+4 2 0 0 2 2 -44
+live failover, uncommitted visibility, durable suffix replacement and restart passed

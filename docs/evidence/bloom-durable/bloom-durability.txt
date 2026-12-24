@@ -1,0 +1,12 @@
+missing or invalid durable image
+answer i=1 i=1 s=original i=10
+answer i=3 i=2 s=original i=10
+answer i=5 i=2 s=published i=40
+answer i=6 i=0 s=refused i=60
+answer i=7 i=2 s=published i=40
+answer i=15 i=0 s=left i=90
+answer i=17 i=2 s=published i=40
+answer i=8 i=1 s=retried i=80
+missing or invalid durable image
+missing or invalid durable image
+both SIGKILL cuts withheld replies; the two durable relations reloaded atomically

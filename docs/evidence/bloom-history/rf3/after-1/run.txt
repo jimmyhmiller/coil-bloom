@@ -1,0 +1,17 @@
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/history-rf3/after-1/bloom-raft
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/history-rf3/after-1/bloom-kafka
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/history-rf3/after-1/bloom-net
+mode=bloom producers=1 warmup_records=72 warmup_seconds=1.035 measurement_records=597 measurement_seconds=6.014
+records_per_s=99.268 MiB_per_s=0.0969 p50_ms=28.619 p99_ms=58.681 server_cpu_s=1.560 client_cpu_s=0.470
+producer=0 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=1.269 producer_queue_max_ms=11.000
+warmup_sync_counters=[6, 0, 3, 0, 0, 0]
+measurement_sync_counters=[3, 0, 3, 0, 0, 0]
+sync_counter_order=fsync,F_FULLFSYNC,dir_fsync,dir_F_FULLFSYNC,matched_fsync,matched_F_FULLFSYNC
+full_stock_fetch_exact_records=669 offsets=[0,669)
+mode=apache producers=1 warmup_records=132 warmup_seconds=1.005 measurement_records=1275 measurement_seconds=6.004
+records_per_s=212.375 MiB_per_s=0.2074 p50_ms=12.477 p99_ms=29.610 server_cpu_s=3.780 client_cpu_s=0.622
+producer=0 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.680 producer_queue_max_ms=19.000
+warmup_sync_counters=[2, 8, 0, 2, 2, 0]
+measurement_sync_counters=[3, 39, 0, 3, 0, 0]
+sync_counter_order=fsync,F_FULLFSYNC,dir_fsync,dir_F_FULLFSYNC,matched_fsync,matched_F_FULLFSYNC
+full_stock_fetch_exact_records=1407 offsets=[0,1407)

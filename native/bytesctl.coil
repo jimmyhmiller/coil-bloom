@@ -1,0 +1,226 @@
+(module native.bytesctl)
+(import "native.buffers" :as buf)
+(import "native.cli" :use [number])
+(import "native.clock" :as clock)
+(import "native.cluster-net" :as net)
+(import "native.wire" :as wire)
+(import "coil.alloc" :use [malloc-allocator])
+(import "coil.fs" :as fs)
+(import "coil.mem" :as mem)
+(import "coil.os" :as os)
+(import "coil.primitive" :as primitive)
+(import "coil.socket" :use [TcpConnection])
+(import "coil.str" :as str)
+
+(defstruct Reply
+  [(code i64) (term i64) (index i64) (first i64) (count i64) (size i64)])
+
+(defn call! [(port i64)
+             (kind i64)
+             (index i64)
+             (send (slice u8))
+             (received (slice u8))] (-> Reply)
+  (let [conn (primitive/alloc-stack TcpConnection)
+        head (primitive/cast (ptr i64) (primitive/alloc-stack (array i64 8)))]
+    (match (TcpConnection::connect (malloc-allocator) conn "127.0.0.1" port)
+      (Err [_] (os/exit 71))
+      (Ok [_] 0))
+    (for i (range 0 8) (wire/store-word! head i 0))
+    (wire/store-word! head 0 kind)
+    (wire/store-word! head 1 -1)
+    (wire/store-word! head 3 index)
+    (wire/store-word! head 7 (len send))
+    (wire/network-words! head 8)
+    (unless (and (wire/transfer! conn true head 8)
+                 (wire/transfer-bytes! conn
+                                       true
+                                       (primitive/cast (ptr i8) (data send))
+                                       (len send))
+                 (net/receive! conn head 6 4800))
+      (TcpConnection::close! conn)
+      (os/exit 75))
+    (let [size (wire/word head 5)]
+      (unless (and (>= size 0)
+                   (<= size (len received))
+                   (net/read-bytes! conn
+                                    (primitive/cast (ptr i8) (data received))
+                                    size
+                                    1200))
+        (TcpConnection::close! conn)
+        (os/exit 75))
+      (TcpConnection::close! conn)
+      (Reply
+        :code (wire/word head 0)
+        :term (wire/word head 1)
+        :index (wire/word head 2)
+        :first (wire/word head 3)
+        :count (wire/word head 4)
+        :size size))))
+
+(defn report [(r Reply)] (-> void)
+  (println "{} {} {} {} {}"
+           (.code r)
+           (.term r)
+           (.index r)
+           (.first r)
+           (.count r)))
+
+(const RECORD_SIZE 1024)
+
+(const UNIT (+ RECORD_SIZE 4))
+
+(defn fill! [(bytes (slice u8)) (records i64) (seed i64)] (-> void)
+  (assert (and (>= records 1)
+               (<= records buf/MAX_RECORDS)
+               (= (len bytes) (* records UNIT))
+               (>= seed 0)
+               (< seed 1000000000)))
+  (for row (range 0 records)
+    (let [base (* row UNIT)
+          sequence (+ seed row)]
+      (buf/store-length! bytes base RECORD_SIZE)
+      (for column (range 0 RECORD_SIZE)
+        (store! (primitive/index (data bytes) (+ (+ base 4) column))
+                (primitive/cast u8 (% (+ (* sequence 83) (* column 29)) 251))))
+      (for shift (range 0 8)
+        (store! (primitive/index (data bytes) (+ (+ base 4) shift))
+                (primitive/cast u8 (>> sequence (* shift 8))))))))
+
+(defn valid-bytes? [(r Reply) (expected (slice u8)) (actual (slice u8))]
+  (-> bool)
+  (and (= (.size r) (len expected))
+       (= (.count r) (buf/count-records expected))
+       (= (mem/memcmp (primitive/cast (ptr i8) (data expected))
+                      (primitive/cast (ptr i8) (data actual))
+                      (primitive/cast isize (len expected)))
+          0)))
+
+(defn bench! [(port i64) (batches i64) (records i64) (warmup i64)] (-> i64)
+  (assert (and (> batches 0)
+               (>= warmup 0)
+               (<= (+ batches warmup) 4096)
+               (> records 0)
+               (<= records buf/MAX_RECORDS)))
+  (let [total (+ batches warmup)
+        bytes (buf/allocate (* records UNIT))
+        (mut measured) 0
+        (mut term) 0
+        (mut first_timed) 0
+        (mut last_ack) 0]
+    (for batch (range 0 total)
+      (when (= batch warmup) (set! first_timed (clock/nanos)))
+      (let [first (* batch records)]
+        (fill! bytes records first)
+        (let [start (clock/nanos)
+              reply (call! port 9 0 bytes [])
+              finished (clock/nanos)
+              elapsed (- finished start)]
+          (assert (and (= (.code reply) 20)
+                       (= (.index reply) (+ batch 1))
+                       (= (.first reply) first)
+                       (= (.count reply) records)
+                       (> (.term reply) 0)))
+          (when (= batch 0) (set! term (.term reply)))
+          (assert (= (.term reply) term))
+          (when (>= batch warmup)
+            (set! last_ack finished)
+            (set! measured (+ measured elapsed))
+            (println "sample {} {} {} {}" (.index reply) first records elapsed)))))
+    (println "load {} {} {} {} {} {}"
+             batches
+             records
+             RECORD_SIZE
+             warmup
+             measured
+             (- last_ack first_timed))
+    0))
+
+(defn verify-load! [(port i64) (total i64) (records i64)] (-> i64)
+  (assert (and (> total 0)
+               (<= total 4096)
+               (> records 0)
+               (<= records buf/MAX_RECORDS)))
+  (let [bytes (buf/allocate (* records UNIT))
+        received (buf/allocate buf/MAX_BODY)
+        (mut term) 0]
+    (for batch (range 0 total)
+      (let [first (* batch records)
+            reply (call! port 10 (+ batch 1) [] received)]
+        (when (= batch 0) (set! term (.term reply)))
+        (fill! bytes records first)
+        (assert (and (= (.code reply) 24)
+                     (= (.term reply) term)
+                     (= (.index reply) (+ batch 1))
+                     (= (.first reply) first)
+                     (valid-bytes? reply bytes received)))))
+    (println "verified {} {} {}"
+             total
+             (* total records)
+             (* (* total records) RECORD_SIZE))
+    0))
+
+(defn main [(argc i32) (argv (ptr (ptr i8)))] (-> i64)
+  (unless (>= argc 3)
+    (println "usage: native-bytes append PORT COUNT SEED | check PORT INDEX COUNT SEED | offset PORT OFFSET COUNT SEED | watermark PORT | file PORT PATH | fetch PORT INDEX PATH | bench PORT BATCHES COUNT WARMUP")
+    (os/exit 64))
+  (let [op (str/from-cstr (load (primitive/index argv 1)))
+        port (number argv 2)]
+    (cond
+      (and (= op "bench") (= argc 6))
+      (bench! port (number argv 3) (number argv 4) (number argv 5))
+      (and (= op "verify-load") (= argc 5))
+      (verify-load! port (number argv 3) (number argv 4))
+      (and (= op "watermark") (= argc 3))
+      (let [r (call! port 14 0 [] [])]
+        (report r)
+        (if (= (.code r) 26) 0 75))
+      (and (= op "append") (= argc 5))
+      (let [count (number argv 3)]
+        (unless (and (> count 0) (<= count buf/MAX_RECORDS)) (os/exit 64))
+        (let [bytes (buf/allocate (* count UNIT))]
+          (fill! bytes count (number argv 4))
+          (let [r (call! port 9 0 bytes [])]
+            (report r)
+            (if (= (.code r) 20) 0 75))))
+      (and (or (= op "check") (= op "offset")) (= argc 6))
+      (let [index (number argv 3)
+            count (number argv 4)]
+        (unless (and (> count 0) (<= count buf/MAX_RECORDS)) (os/exit 64))
+        (let [expected (buf/allocate (* count UNIT))
+              actual (buf/allocate buf/MAX_BODY)
+              r (call! port (if (= op "check") 10 13) index [] actual)]
+          (report r)
+          (if (= (.code r) 24)
+              (do
+                (fill! expected count (number argv 5))
+                (if (valid-bytes? r expected actual) 0 65))
+              75)))
+      (and (= op "file") (= argc 4))
+      (let [path (str/from-cstr (load (primitive/index argv 3)))]
+        (match (fs/read-file (malloc-allocator) path)
+          (Err [_] 74)
+          (Ok [value]
+              (if (or (= (len value) 0) (> (len value) buf/MAX_RECORD))
+                  64
+                  (let [bytes (buf/allocate (+ 4 (len value)))]
+                    (buf/store-length! bytes 0 (len value))
+                    (mem/copy [u8]
+                              (primitive/index (data bytes) 4)
+                              (data value)
+                              (len value))
+                    (let [r (call! port 9 0 bytes [])]
+                      (report r)
+                      (if (= (.code r) 20) 0 75)))))))
+      (and (= op "fetch") (= argc 5))
+      (let [path (str/from-cstr (load (primitive/index argv 4)))
+            actual (buf/allocate buf/MAX_BODY)
+            r (call! port 10 (number argv 3) [] actual)]
+        (report r)
+        (if (= (.code r) 24)
+            (match (fs/write-file (malloc-allocator)
+                                  path
+                                  (slice::new (data actual) (.size r)))
+              (Err [_] 74)
+              (Ok [_] 0))
+            75))
+      :else 64)))

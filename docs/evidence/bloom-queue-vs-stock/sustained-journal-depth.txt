@@ -1,0 +1,6 @@
+partition=0 member=0 tail=5452 commit=5452 applied=5452
+partition=0 member=1 tail=5452 commit=5452 applied=5452
+partition=0 member=2 tail=5452 commit=5452 applied=5452
+partition=1 member=3 tail=5444 commit=5444 applied=5444
+partition=1 member=4 tail=5444 commit=5444 applied=5444
+partition=1 member=5 tail=5444 commit=5444 applied=5444

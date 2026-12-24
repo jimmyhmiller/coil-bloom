@@ -1,0 +1,7 @@
+(module native.clock)
+(import "coil.time" :as time)
+
+(defn nanos [] (-> i64)
+  (match (time/monotonic-now)
+    (Ok [value] (+ (* (.sec value) 1000000000) (.nsec value)))
+    (Err [_] (assert false) 0)))

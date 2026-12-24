@@ -1,0 +1,30 @@
+bulk_producers=3 record_bytes=1024 records_per_submission=6 pending_per_producer=48 partition_record_cap=72000
+warmup lane_records=[2472, 1704, 1572]
+warmup records=5748 seconds=5.115 records_per_s=1123.85 MiB_per_s=1.098 p50_ms=55.446 p99_ms=349.601 p999_ms=430.423 sync=[30, 0, 30, 0, 0, 0, 0, 0, 0, 0]
+measurement lane_records=[7968, 8796, 7488]
+measurement records=24252 seconds=20.046 records_per_s=1209.82 MiB_per_s=1.181 p50_ms=48.889 p99_ms=431.065 p999_ms=708.052 sync=[156, 0, 156, 0, 0, 0, 0, 0, 0, 0]
+producer=0 batch-size-avg=6245.020
+producer=0 batch-size-max=6259.000
+producer=0 records-per-request-avg=2.679
+producer=0 request-size-max=7412.000
+producer=0 record-queue-time-avg=53.382
+producer=0 record-retry-total=1944.000
+producer=1 batch-size-avg=6250.945
+producer=1 batch-size-max=6259.000
+producer=1 records-per-request-avg=2.960
+producer=1 request-size-max=7412.000
+producer=1 record-queue-time-avg=51.271
+producer=1 record-retry-total=1794.000
+producer=2 batch-size-avg=6246.643
+producer=2 batch-size-max=6260.000
+producer=2 records-per-request-avg=2.376
+producer=2 request-size-max=7412.000
+producer=2 record-queue-time-avg=60.805
+producer=2 record-retry-total=1950.000
+full_stock_fetch_exact_records=30006 exact_payload_bytes=30726144 p0=[0,15003) p1=[0,15003)
+requests=4788 matched=4788 outstanding_at_end=0 peak=15 overlapping_sends=4226 wire_p50_ms=27 wire_p99_ms=77 wire_p999_ms=100 errors={7 => 747}
+partitions_per_request={1 => 4784, 2 => 4} responses_overtaking_earlier_request=0
+produce_connections=3 per_connection_peak={["bulk-0", "0"] => 5, ["bulk-1", "0"] => 5, ["bulk-2", "0"] => 5}
+batches_by_partition={0 => 2426, 1 => 2366} encoded_batch_bytes_histogram={1094 => 4, 5226 => 4, 6259 => 4783, 6260 => 1}
+successful_response_wire_p50_ms=27 successful_response_wire_p99_ms=75
+produce_connection_opens_during_measurement=0

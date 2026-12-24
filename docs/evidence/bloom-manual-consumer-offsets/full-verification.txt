@@ -1,0 +1,9 @@
+Check output: /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.Cc8gxERd
+Native Kafka 4.0.0 produce, fetch, late-reply reconnect, lost-reply idempotence, cold restart, captured ISR and fresh/reuse/trace equivalence passed
+Stock Fetch traces matched ordered whole-batch prefixes and byte limits at every offset
+Stock Fetch traces matched ordered whole-batch prefixes and byte limits at every offset
+Stock commitSync rewound inventory-a partition 0 from 9 to 5
+OffsetCommit v2 independently rejected member and generation with UNKNOWN_MEMBER_ID
+A non-coordinator listener returned OffsetFetch v2 top-level NOT_COORDINATOR
+Stock Kafka 4.0.0 produce, fetch, failover and wire rejection passed
+Exit status 0

@@ -1,0 +1,7 @@
+state do
+  table :source, [:key]
+  scratch :output, [:key]
+end
+bloom do
+  output <= source { |row| [absent.key] }
+end

@@ -1,0 +1,822 @@
+(module bloom.bud-durable)
+(import "bloom.bud-wal-refs" :as refs)
+(import "bloom.bud-wal-cache" :as cache)
+(import "bloom.bud-file" :as file)
+(import "bloom.bud-journal-file" :as journal)
+(import "coil.hashmap" :as hash)
+(import "coil.os" :as os)
+(import "bloom.bud-runtime" :as rt)
+(import "bloom.bud-value" :as val)
+(import "bloom.bud-codec" :as codec)
+(import "coil.alloc" :as alloc :use [Allocator])
+(import "coil.arraylist" :use [ArrayList])
+(import "coil.cc" :as cc)
+(import "coil.primitive" :as primitive)
+(import "coil.slice" :use [subslice])
+
+(const IMAGE_LIMIT 262144)
+
+(const SNAPSHOT_VALUE_LIMIT 128000)
+
+;; Keep base images at their existing limit. A journal transaction needs
+;; room for a full 256 KiB value, envelope, and accompanying metadata edits.
+(const WAL_FRAME_LIMIT journal/FRAME_LIMIT)
+
+(const WAL_VALUE_LIMIT 262144)
+
+(const ROW_LIMIT 256)
+
+(const RECEIPT_LIMIT 32)
+
+(defstruct View
+  [(id i64)
+   (rows (ArrayList val/Value))
+   (edits (ArrayList val/Value))
+   (cuts (ArrayList val/Value))])
+
+(defstruct Store
+  [(handle file/Handle)
+   (buffer (slice u8))
+   (allocator (dyn Allocator))
+   (writer (slice journal/AppendHandle))
+   (refs (slice refs/Refs))])
+
+(defn open-in! [(a (dyn Allocator)) (path (ptr i8))] (-> Store)
+  (let [buffer
+          (match (alloc/alloc-bytes a (+ WAL_FRAME_LIMIT 1) 1)
+            (Some [bytes] bytes)
+            (None [] (assert false) []))
+        (mut writer)
+          (if (rt/switch? c"BLOOM_REUSE_WAL")
+              (match (alloc/alloc [journal/AppendHandle] a 1)
+                (Some [memory] memory)
+                (None [] (assert false) []))
+              [])]
+    (unless (empty? writer)
+      (set! (mut writer)
+            0
+            (journal/AppendHandle
+              :fd -1
+              :segment -1
+              :end 0)))
+    (let [handle (file/open-in! path)]
+      (Store
+        :handle handle
+        :buffer buffer
+        :allocator a
+        :writer writer
+        :refs (if (rt/switch? c"BLOOM_WAL_REFS") (refs/init! a handle) [])))))
+
+(defn open! [(a (dyn Allocator))] (-> Store)
+  (open-in! a c"."))
+
+(defn close! [(store Store)] (-> void)
+  (unless (empty? (.writer store))
+    (journal/close-append! (data (.writer store)))
+    (alloc/free (.allocator store) (.writer store)))
+  (refs/close! (.allocator store) (.refs store))
+  (file/close! (.handle store))
+  (alloc/free-bytes (.allocator store) (.buffer store) 1))
+
+(defn make-views [(store Store) (model rt/State) (copy bool)]
+  (-> (ArrayList View))
+  (let [a (.allocator store)
+        (mut views) (ArrayList::new [View] a)]
+    (for i (range 0 (len (.relations model)))
+      (when (= (.kind (get (.relations model) i)) rt/DURABLE)
+        (let [(mut rows) (ArrayList::new [val/Value] a)]
+          (when copy (rt/append! (mut rows) (rt/values model i)))
+          (push! (mut views)
+                 (View
+                   :id i
+                   :rows rows
+                   :edits (ArrayList::new [val/Value] a)
+                   :cuts (ArrayList::new [val/Value] a))))))
+    views))
+
+(defn staging [(store Store) (model rt/State)] (-> (ArrayList View))
+  (make-views store model true))
+
+(defn release! [(views (mut (ArrayList View)))] (-> void)
+  (for view views
+    (let [(mut copy) view]
+      (free! (mut (.rows copy)))
+      (free! (mut (.edits copy)))
+      (free! (mut (.cuts copy)))))
+  (free! (mut views)))
+
+;; Transfer ownership to State. No in-memory durable relation changes until
+;; every relation is validated and, for an update, the image is committed.
+(defn install! [(model (mut rt/State)) (views (mut (ArrayList View)))] (-> void)
+  (for i (range 0 (len views))
+    (let [(mut view) (get views i)
+          (mut relation) (get (.relations model) (.id view))
+          prior (.visible relation)]
+      (rt/roots! (mut model) (slice (.rows view)) 1)
+      (rt/roots! (mut model) (slice prior) -1)
+      (set! (.visible relation) (.rows view))
+      (rt/reindex! (mut relation))
+      (set! (.rows view) prior)
+      (set! (mut (.relations model)) (.id view) relation)
+      (set! (mut views) i view))))
+
+(defn encode! [(store Store) (model rt/State) (views (slice View))] (-> i64)
+  (block
+    :encode
+      (let [(mut w)
+              (codec/Writer
+                :bytes (subslice (.buffer store) 0 IMAGE_LIMIT)
+                :at 0
+                :ok true)]
+        (for byte "BDS1" (codec/put! (mut w) (primitive/cast i64 byte)))
+        (codec/put-word! (mut w) (len views))
+        (for view views
+          (let [relation (get (.relations model) (.id view))
+                count (/ (len (.rows view)) (.width relation))]
+            (when (> count ROW_LIMIT) (return-from :encode 0))
+            (codec/put-string! (mut w) (.schema relation))
+            (codec/put-word! (mut w) count)
+            (for value (.rows view)
+              (codec/put-value-limit! (mut w) value SNAPSHOT_VALUE_LIMIT))))
+        (unless (.ok w) (return-from :encode 0))
+        (codec/put-word! (mut w) (codec/crc32c (subslice (.bytes w) 0 (.at w))))
+        (if (.ok w) (.at w) 0))))
+
+(defn read-view! [(r (mut codec/Reader))
+                  (relation rt/Relation)
+                  (view (mut View))]
+  (-> bool)
+  (block
+    :read
+      (let [signature
+              (match (codec/string! (mut r)) (Some [sig] sig) (None [] []))
+            count (match (codec/word! (mut r)) (Some [n] n) (None [] -1))
+            width (.width relation)
+            tmp
+              (primitive/cast (ptr val/Value)
+                              (primitive/alloc-stack (array val/Value
+                                                            RECEIPT_LIMIT)))]
+        (unless (and (= signature (.schema relation))
+                     (>= count 0)
+                     (<= count ROW_LIMIT))
+          (return-from :read false))
+        (for _ (range 0 count)
+          (for j (range 0 width)
+            (match (codec/value-limit! (mut r) SNAPSHOT_VALUE_LIMIT)
+              (Some [value] (store! (primitive/index tmp j) value))
+              (None [] (return-from :read false))))
+          (let [value (slice::new tmp width)]
+            (unless (and (not (val/has-borrowed? value))
+                         (rt/types-match? (slice (.types relation)) value)
+                         (= (rt/insert-row! (mut (.rows view))
+                                            width
+                                            (.keys relation)
+                                            value)
+                            1))
+              (return-from :read false))))
+        true)))
+
+(defn load-base! [(store Store) (model (mut rt/State))] (-> bool)
+  (assert (= (.time model) 0))
+  (block
+    :load
+      (let [size (file/read! (.handle store) (.buffer store))]
+        (unless (and (>= size 20)
+                     (<= size IMAGE_LIMIT)
+                     (= (subslice (.buffer store) 0 4) "BDS1"))
+          (return-from :load false))
+        (let [body (subslice (.buffer store) 0 (- size 8))
+              (mut tail)
+                (codec/Reader
+                  :bytes (subslice (.buffer store) (- size 8) size)
+                  :at 0)
+              expected
+                (match (codec/word! (mut tail)) (Some [n] n) (None [] -1))
+              (mut r) (codec/Reader :bytes body :at 4)
+              (mut views) (staging store model)]
+          (defer (release! (mut views)))
+          (unless (and (= expected (codec/crc32c body))
+                       (= (match (codec/word! (mut r))
+                            (Some [n] n)
+                            (None [] -1))
+                          (len views)))
+            (return-from :load false))
+          (for i (range 0 (len views))
+            (let [(mut view) (get views i)
+                  relation (get (.relations model) (.id view))]
+              (clear! (mut (.rows view)))
+              (let [ok (read-view! (mut r) relation (mut view))]
+                (set! (mut views) i view)
+                (unless ok (return-from :load false)))))
+          (unless (= (.at r) (len body)) (return-from :load false))
+          (install! (mut model) (mut views))
+          true))))
+
+(defn initialize! [(store Store) (model rt/State)] (-> bool)
+  (if (not (file/missing? (.handle store)))
+      false
+      (let [(mut views) (staging store model)
+            size (encode! store model (slice views))]
+        (defer (release! (mut views)))
+        (and (> size 0)
+             (or (not (append-backed? model))
+                 (journal/initialize! (.handle store)))
+             (= (file/publish! (.handle store)
+                               (subslice (.buffer store) 0 size)
+                               (primitive/fnptr-of file/ignore))
+                file/COMMITTED)))))
+
+(defn view-index [(views (slice View)) (id i64)] (-> i64)
+  (block :find
+    (for i (range 0 (len views))
+      (when (= (.id (get views i)) id) (return-from :find i)))
+    (assert false)
+    0))
+
+;; Exact deletes have set semantics and run before the batch's keyed upserts.
+;; Every view remains private until the complete image is published.
+(defn delete! [(model rt/State) (views (mut (ArrayList View)))] (-> void)
+  (for effect (.relations model)
+    (when (and (rt/delete-effect? (.kind effect))
+               (not (empty? (.outgoing effect))))
+      (let [width (.width effect)
+            index (view-index (slice views) (.destination effect))
+            (mut view) (get views index)]
+        (for j (range 0 (/ (len (.outgoing effect)) width))
+          (let [offset (* j width)
+                tuple
+                  (subslice (slice (.outgoing effect))
+                            (+ offset 1)
+                            (+ offset width))]
+            (rt/remove! (mut (.rows view)) (- width 1) tuple (- width 1))))
+        (set! (mut views) index view)))))
+
+(defn gather-upserts! [(model rt/State) (views (mut (ArrayList View)))]
+  (-> bool)
+  (block :prepare
+    (for i (range 0 (len (.relations model)))
+      (let [effect (get (.relations model) i)]
+        (when (and (rt/upsert-effect? (.kind effect))
+                   (not (empty? (.outgoing effect))))
+          (let [width (.width effect)
+                target (get (.relations model) (.destination effect))
+                index (view-index (slice views) (.destination effect))
+                (mut view) (get views index)]
+            (for j (range 0 (/ (len (.outgoing effect)) width))
+              (let [offset (* j width)
+                    tuple
+                      (subslice (slice (.outgoing effect))
+                                (+ offset 1)
+                                (+ offset width))
+                    result
+                      (rt/insert-row! (mut (.edits view))
+                                      (.width target)
+                                      (.keys target)
+                                      tuple)]
+                (set! (mut views) index view)
+                (when (< result 0) (return-from :prepare false))))))))
+    true))
+
+(defn prepare! [(model rt/State) (views (mut (ArrayList View)))] (-> bool)
+  (block :prepare
+    (delete! model (mut views))
+    (unless (gather-upserts! model (mut views)) (return-from :prepare false))
+    (for i (range 0 (len views))
+      (let [(mut view) (get views i)
+            target (get (.relations model) (.id view))
+            width (.width target)
+            keys (.keys target)
+            edits (slice (.edits view))]
+        (rt/remove! (mut (.rows view)) width edits keys)
+        (assert (>= (rt/merge! (mut (.rows view)) edits width keys) 0))
+        (set! (mut views) i view)))
+    true))
+
+(defn exact-row? [(target rt/Relation) (row (slice val/Value)) (indexed bool)]
+  (-> bool)
+  (if (and indexed (.indexed target))
+      (let [at (rt/indexed-position target (get row 0))
+            width (.width target)]
+        (and (>= at 0)
+             (= (rt/find-row (subslice (slice (.visible target))
+                                       (* at width)
+                                       (* (+ at 1) width))
+                             width
+                             row)
+                0)))
+      (>= (rt/find-row (slice (.visible target)) (.width target) row) 0)))
+
+;; Untouched relations can use any schema. All changed relations must have
+;; an active dense single-integer-key index, and each new key must fit it.
+(defn delta-eligible? [(model rt/State)] (-> bool)
+  (block :choice
+    (unless (.optimized model) (return-from :choice false))
+    (for effect (.relations model)
+      (when (and (rt/persistent-effect? (.kind effect))
+                 (not (empty? (.outgoing effect))))
+        (let [target (get (.relations model) (.destination effect))
+              width (.width effect)]
+          (unless (.indexed target) (return-from :choice false))
+          (for j (range 0 (/ (len (.outgoing effect)) width))
+            (unless (rt/fits-index? target
+                                    (get (.outgoing effect) (+ (* j width) 1)))
+              (return-from :choice false))))))
+    true))
+
+(defn plan-cuts! [(model rt/State) (views (mut (ArrayList View)))] (-> void)
+  (for effect (.relations model)
+    (when (and (rt/delete-effect? (.kind effect))
+               (not (empty? (.outgoing effect))))
+      (let [target (get (.relations model) (.destination effect))
+            width (.width effect)
+            index (view-index (slice views) (.destination effect))
+            (mut view) (get views index)]
+        (for j (range 0 (/ (len (.outgoing effect)) width))
+          (let [start (+ (* j width) 1)
+                row
+                  (subslice (slice (.outgoing effect))
+                            start
+                            (+ start (.width target)))]
+            (when (exact-row? target row true)
+              (assert (>= (rt/insert-row! (mut (.cuts view)) 1 1 [(get row 0)])
+                          0)))))
+        (set! (mut views) index view)))))
+
+(defn prepare-delta! [(model rt/State) (views (mut (ArrayList View)))] (-> bool)
+  (and (gather-upserts! model (mut views))
+       (do (plan-cuts! model (mut views)) true)))
+
+(defn install-delta! [(model (mut rt/State))
+                      (views (slice View))
+                      (sequential bool)] (-> void)
+  (for view views
+    (unless (and (empty? (.edits view)) (empty? (.cuts view)))
+      (let [(mut target) (get (.relations model) (.id view))
+            width (.width target)
+            edits (slice (.edits view))
+            count (/ (len edits) width)]
+        (for key (.cuts view) (rt/erase-indexed! (mut model) (mut target) key))
+        (unless sequential
+          (for j (range 0 count)
+            (rt/erase-indexed! (mut model) (mut target) (get edits (* j width)))))
+        (for j (range 0 count)
+          (let [start (* j width)]
+            (when sequential
+              (rt/erase-indexed! (mut model) (mut target) (get edits start)))
+            (rt/append-indexed! (mut model)
+                                (mut target)
+                                (subslice edits start (+ start width)))))
+        (set! (mut (.relations model)) (.id view) target)))))
+
+(defn note-stage! [(model (mut rt/State))] (-> void)
+  (when (.profile_work model)
+    (for id (range 0 (len (.relations model)))
+      (let [(mut target) (get (.relations model) id)]
+        (when (= (.kind target) rt/DURABLE)
+          (set! (.stage_copies target)
+                (+ (.stage_copies target)
+                   (/ (len (.visible target)) (.width target))))
+          (set! (mut (.relations model)) id target))))))
+
+(defn append-backed? [(model rt/State)] (-> bool)
+  (block :found
+    (for relation (.relations model)
+      (when (= (.kind relation) rt/DURABLE)
+        (for kind (.types relation)
+          (when (= kind val/BYTES) (return-from :found true)))))
+    false))
+
+;; Durable schema identities are checked in the base image. A transaction
+;; encodes exact deletions first, then replacements, in that same schema.
+(defn encode-changes! [(store Store) (model rt/State) (views (slice View))]
+  (-> i64)
+  (let [buffer (subslice (.buffer store) 0 WAL_FRAME_LIMIT)
+        (mut w)
+          (codec/Writer
+            :bytes buffer
+            :at 16
+            :ok true)]
+    (for kind [rt/PERSIST_DELETE rt/PERSIST_DELETE_CACHED rt/PERSIST
+               rt/PERSIST_CACHED]
+      (for effect (.relations model)
+        (when (= (.kind effect) kind)
+          (let [target (get (.relations model) (.destination effect))
+                width (.width effect)
+                deleting (rt/delete-effect? kind)
+                durable-id (view-index views (.destination effect))
+                values (slice (.outgoing effect))]
+            (for j (range 0 (/ (len values) width))
+              (let [start (+ (* j width) 1)
+                    row (subslice values start (+ start (.width target)))]
+                ;; A delete is exact at the guest boundary. After checking the
+                ;; old tuple, the log need only carry its key to replay the cut.
+                (when (or (not deleting)
+                          (exact-row? target row (.optimized model)))
+                  (codec/put-word! (mut w) durable-id)
+                  (codec/put! (mut w) (if deleting 0 1))
+                  (for col (range 0
+                                  (if deleting (.keys target) (.width target)))
+                    (codec/put-value-limit! (mut w)
+                                            (get row col)
+                                            WAL_VALUE_LIMIT)))))))))
+    (if (and (.ok w) (<= (.at w) (- WAL_FRAME_LIMIT 8)))
+        (let [size (- (.at w) 16)
+              crc (codec/crc32c (subslice buffer 16 (.at w)))
+              total (+ (.at w) 8)]
+          (codec/put-word! (mut w) crc)
+          (set! (.at w) 0)
+          (codec/put-word! (mut w) size)
+          (codec/put-word! (mut w) (primitive/ixor size -1))
+          total)
+        0)))
+
+(defn row-bounds? [(model rt/State) (views (slice View))] (-> bool)
+  (block :check
+    (for view views
+      (let [relation (get (.relations model) (.id view))
+            limit ROW_LIMIT]
+        (when (> (/ (len (.rows view)) (.width relation)) limit)
+          (return-from :check false))))
+    true))
+
+(defn read-wal-value! [(store Store)
+                       (model (mut rt/State))
+                       (r (mut codec/Reader))
+                       (segment i64)
+                       (frame i64)] (-> (Option val/Value))
+  (match (codec/value-limit! (mut r) WAL_VALUE_LIMIT)
+    (None [] (None))
+    (Some [value]
+          (Some (if (and (= (.kind value) val/BYTES)
+                         (>= (.size value) 8192)
+                         (not (empty? (.refs store))))
+                    (let [source
+                            (slice::new (field (data (.refs store)) source) 1)]
+                      (rt/external-bytes! (mut model)
+                                          source
+                                          segment
+                                          frame
+                                          (- (.at r) (.size value))
+                                          (.size value)))
+                    value)))))
+
+(defn decode-reference! [(store Store)
+                         (model (mut rt/State))
+                         (body (slice u8))
+                         (segment i64)
+                         (frame i64)
+                         (reclaim bool)] (-> bool)
+  (block
+    :decode
+      (let [(mut views) (staging store model)
+            (mut r) (codec/Reader :bytes body :at 0)
+            scratch
+              (primitive/cast (ptr val/Value)
+                              (primitive/alloc-stack (array val/Value
+                                                            RECEIPT_LIMIT)))]
+        (defer (release! (mut views)))
+        (while (< (.at r) (len body))
+          (let [id (match (codec/word! (mut r)) (Some [n] n) (None [] -1))
+                operation (codec/next! (mut r))]
+            (unless (and (>= id 0)
+                         (< id (len views))
+                         (or (= operation 0) (= operation 1)))
+              (return-from :decode false))
+            (let [(mut view) (get views id)
+                  relation (get (.relations model) (.id view))
+                  width (.width relation)
+                  keys (.keys relation)
+                  columns (if (= operation 0) keys width)]
+              (unless (= (.kind relation) rt/DURABLE)
+                (return-from :decode false))
+              (for col (range 0 columns)
+                (match (read-wal-value! store (mut model) (mut r) segment frame)
+                  (None [] (return-from :decode false))
+                  (Some [value]
+                        (store! (primitive/index scratch col)
+                                (if (= (.kind value) val/BYTES)
+                                    (rt/own-bytes! (mut model) value)
+                                    value)))))
+              (let [row (slice::new scratch columns)
+                    types (subslice (slice (.types relation)) 0 columns)]
+                (unless (rt/types-match? types row) (return-from :decode false))
+                (rt/remove-key! (mut (.rows view)) width (subslice row 0 keys))
+                (when (= operation 1)
+                  (assert (= (rt/insert-row! (mut (.rows view)) width keys row)
+                             1)))
+                (set! (mut views) id view)))))
+
+        (install! (mut model) (mut views))
+        (when reclaim (rt/collect! (mut model)))
+        true)))
+
+;; A frame is fully validated before changing any relation. Older or less
+;; regular frames use the sequential reference decoder.
+(defn decode-delta! [(store Store)
+                     (model (mut rt/State))
+                     (body (slice u8))
+                     (segment i64)
+                     (frame i64)
+                     (reclaim bool)]
+  (-> i64)
+  (block
+    :decode
+      (let [(mut views) (make-views store model false)
+            (mut r) (codec/Reader :bytes body :at 0)
+            (mut seen-put) false
+            scratch
+              (primitive/cast (ptr val/Value)
+                              (primitive/alloc-stack (array val/Value
+                                                            RECEIPT_LIMIT)))]
+        (defer (release! (mut views)))
+        (while (< (.at r) (len body))
+          (let [id (match (codec/word! (mut r)) (Some [n] n) (None [] -1))
+                op (codec/next! (mut r))]
+            (unless (and (>= id 0) (< id (len views)) (or (= op 0) (= op 1)))
+              (return-from :decode 0))
+            (let [(mut view) (get views id)
+                  target (get (.relations model) (.id view))
+                  width (if (= op 0) (.keys target) (.width target))]
+              (unless (.indexed target) (return-from :decode -1))
+              (when (and (= op 0) seen-put) (return-from :decode -1))
+              (for col (range 0 width)
+                (match (read-wal-value! store (mut model) (mut r) segment frame)
+                  (None [] (return-from :decode 0))
+                  (Some [value] (store! (primitive/index scratch col) value))))
+              (let [row (slice::new scratch width)
+                    key (get row 0)]
+                (unless (rt/types-match? (subslice (slice (.types target))
+                                                   0
+                                                   width)
+                                         row)
+                  (return-from :decode 0))
+                (unless (rt/fits-index? target key) (return-from :decode -1))
+                (if (= op 0)
+                    (when (>= (rt/indexed-position target key) 0)
+                      (assert (>= (rt/insert-row! (mut (.cuts view)) 1 1 [key])
+                                  0)))
+                    (do
+                      (set! seen-put true)
+                      ;; Preserve sequential WAL semantics even for a frame
+                      ;; with an unusual second replacement of the same key.
+                      (when (>= (rt/find-row (slice (.edits view)) width [key])
+                                0)
+                        (return-from :decode -1))
+                      (for cell row
+                        (push! (mut (.edits view))
+                               (if (= (.kind cell) val/BYTES)
+                                   (rt/own-bytes! (mut model) cell)
+                                   cell))))))
+              (set! (mut views) id view))))
+
+        (install-delta! (mut model) (slice views) true)
+        (when reclaim (rt/collect! (mut model)))
+        1)))
+
+(defn decode-changes! [(store Store)
+                       (model (mut rt/State))
+                       (body (slice u8))
+                       (segment i64)
+                       (frame i64)
+                       (reclaim bool)]
+  (-> bool)
+  (let [result
+          (if (.optimized model)
+              (decode-delta! store (mut model) body segment frame reclaim)
+              -1)]
+    (if (< result 0)
+        (decode-reference! store (mut model) body segment frame reclaim)
+        (= result 1))))
+
+(defn read-frame! [(handle file/Handle)
+                   (segment i64)
+                   (offset i64)
+                   (buffer (slice u8))] (-> i64)
+  (journal/read-frame! handle segment offset buffer))
+
+(defn recover-segment! [(store Store)
+                        (model (mut rt/State))
+                        (fd i32)
+                        (segment i64)
+                        (last bool)] (-> bool)
+  (block :recover
+    (let [(mut end) 0
+          buffer (.buffer store)
+          header (subslice buffer 0 16)]
+      (loop (let [count (journal/read! fd header)]
+              (when (< count 0) (return-from :recover false))
+              (when (= count 0) (return-from :recover (journal/sync! fd)))
+              (when (< count 16)
+                (return-from :recover (and last (journal/trim! fd end)))))
+        (let [(mut r) (codec/Reader :bytes header :at 0)
+              size (match (codec/word! (mut r)) (Some [n] n) (None [] 0))
+              check (match (codec/word! (mut r)) (Some [n] n) (None [] 0))]
+          (unless (and (>= size 0)
+                       (<= size (- WAL_FRAME_LIMIT 24))
+                       (= check (primitive/ixor size -1))
+                       (<= (+ end size 24) journal/FILE_LIMIT))
+            (return-from :recover false))
+          (let [count (journal/read! fd (subslice buffer 16 (+ size 24)))]
+            (when (< count 0) (return-from :recover false))
+            (when (< count (+ size 8))
+              (return-from :recover (and last (journal/trim! fd end)))))
+          (let [body (subslice buffer 16 (+ 16 size))
+                (mut check-reader)
+                  (codec/Reader
+                    :bytes (subslice buffer (+ size 16) (+ size 24))
+                    :at 0)
+                crc
+                  (match (codec/word! (mut check-reader))
+                    (Some [n] n)
+                    (None [] -1))]
+            (unless (and (= crc (codec/crc32c body))
+                         (decode-changes! store
+                                          (mut model)
+                                          body
+                                          segment
+                                          end
+                                          true))
+              (return-from :recover false)))
+          (refs/advance! (.refs store))
+          (set! end (+ end size 24)))))
+    false))
+
+(defn recover! [(store Store) (model (mut rt/State))] (-> bool)
+  (block
+    :read
+      (let [handle (.handle store)
+            last (journal/last-segment handle)]
+        (when (< last 0) (return-from :read false))
+        (for segment (range 0 (+ last 1))
+          (let [fd (journal/open! handle segment false)]
+            (when (< fd 0) (return-from :read false))
+            (defer (os/close fd))
+            (unless (recover-segment! store
+                                      (mut model)
+                                      fd
+                                      segment
+                                      (= segment last))
+              (return-from :read false))
+            (set! (.wal_segment model) segment)))
+        true)))
+
+(defn load! [(store Store) (model (mut rt/State))] (-> bool)
+  (unless (empty? (.writer store))
+    (journal/close-append! (data (.writer store))))
+  (let [fence (journal/cache-fence (.handle store))]
+    (set! (.cache_fenced model) (= fence 1))
+    (and (>= fence 0)
+         (load-base! store (mut model))
+         (or (not (append-backed? model)) (recover! store (mut model))))))
+
+(defn pending-kind? [(model rt/State) (cached bool)] (-> bool)
+  (block :present
+    (for relation (.relations model)
+      (when (and (rt/persistent-effect? (.kind relation))
+                 (= (rt/cached-effect? (.kind relation)) cached)
+                 (not (empty? (.outgoing relation))))
+        (return-from :present true)))
+    false))
+
+(defn receipts! [(model (mut rt/State)) (ok i64)] (-> void)
+  (let [tmp
+          (primitive/cast (ptr val/Value)
+                          (primitive/alloc-stack (array val/Value RECEIPT_LIMIT)))]
+    (for i (range 0 (len (.relations model)))
+      (let [effect (get (.relations model) i)]
+        (when (rt/persistent-effect? (.kind effect))
+          (let [width (.width effect)]
+            (for j (range 0 (/ (len (.outgoing effect)) width))
+              (for k (range 0 width)
+                (store! (primitive/index tmp k)
+                        (get (.outgoing effect) (+ (* j width) k))))
+              (store! (primitive/index tmp width) (val/integer ok))
+              (rt/deliver! (mut model)
+                           (.completion effect)
+                           (slice::new tmp (+ width 1))))))))))
+
+(defn outstanding? [(model rt/State)] (-> bool)
+  (block :pending
+    (for relation (.relations model)
+      (when (and (rt/persistent-effect? (.kind relation))
+                 (not (empty? (.outgoing relation))))
+        (return-from :pending true)))
+    false))
+
+;; Return 0 if idle, 1 if completion facts were queued, -1 on uncertain disk
+;; state. Only an unambiguously successful image is installed/published.
+(defn append! [(store Store)
+               (segment i64)
+               (bytes (slice u8))
+               (force bool)
+               (observe (fnptr (cc/C) [i64] i64))] (-> journal/Publication)
+  (if (empty? (.writer store))
+      (journal/publish! (.handle store) segment bytes force observe)
+      (journal/publish-retained! (data (.writer store))
+                                 (.handle store)
+                                 segment
+                                 bytes
+                                 force
+                                 observe)))
+
+(defn commit! [(store Store)
+               (model (mut rt/State))
+               (observe (fnptr (cc/C) [i64] i64))] (-> i64)
+  (block :commit
+    (unless (outstanding? model) (return-from :commit 0))
+    (let [cached (pending-kind? model true)
+          force (pending-kind? model false)]
+      (when (and cached (not (.cache_fenced model)))
+        (unless (journal/fence-cache! (.handle store)) (return-from :commit -1))
+        (set! (.cache_fenced model) true))
+      (let [append-mode (append-backed? model)
+            delta (and append-mode (delta-eligible? model))
+            (mut views) (make-views store model (not delta))]
+        (defer (release! (mut views)))
+        (unless delta (note-stage! (mut model)))
+        (let [valid
+                (if delta
+                    (prepare-delta! model (mut views))
+                    (and (prepare! model (mut views))
+                         (or append-mode (row-bounds? model (slice views)))))
+              size
+                (if valid
+                    (if append-mode
+                        (encode-changes! store model (slice views))
+                        (encode! store model (slice views)))
+                    0)
+              (mut installed) false
+              result
+                (if (> size 0)
+                    (let [bytes (subslice (.buffer store) 0 size)]
+                      (if append-mode
+                          (let [published
+                                  (append! store
+                                           (.wal_segment model)
+                                           bytes
+                                           force
+                                           observe)]
+                            (when (= (.status published) file/COMMITTED)
+                              (set! (.wal_segment model) (.segment published))
+                              (unless (empty? (.refs store))
+                                (unless (decode-changes! store
+                                                         (mut model)
+                                                         (subslice bytes
+                                                                   16
+                                                                   (- size 8))
+                                                         (.segment published)
+                                                         (.offset published)
+                                                         false)
+                                  (return-from :commit -1))
+                                (set! installed true)))
+                            (.status published))
+                          (file/publish! (.handle store) bytes observe)))
+                    file/REJECTED)]
+          (when (= result file/UNCERTAIN) (return-from :commit -1))
+          (when (and (= result file/COMMITTED) (not installed))
+            (if delta
+                (install-delta! (mut model) (slice views) false)
+                (install! (mut model) (mut views))))
+          (receipts! (mut model) result)
+          1)))))
+
+(defn report-refs! [(store Store) (model rt/State)] (-> void)
+  (unless (empty? (.refs store))
+    (let [view (data (.refs store))
+          (mut owned) 0
+          (mut count) 0
+          (mut index) 0
+          (mut rows) 0
+          (mut keys) 0
+          (mut wide_owned) 0]
+      (for bytes (.blobs model)
+        (let [owner (primitive/cast (ptr val/Blob) (data bytes))]
+          (if (empty? (.source owner))
+              (let [capacity (- (len bytes) (sizeof val/Blob))]
+                (set! owned (+ owned capacity))
+                (when (>= capacity 8192)
+                  (set! wide_owned (+ wide_owned capacity))))
+              (set! count (+ count 1)))))
+      (for relation (.relations model)
+        (unless (empty? (.byte_index relation))
+          (set! keys
+                (+ keys
+                   (* (.cap (get (.byte_index relation) 0))
+                      (sizeof (hash/Entry (slice u8) i64))))))
+        (when (= (.kind relation) rt/DURABLE)
+          (set! index (+ index (* (.cap (.index relation)) 8)))
+          (set! rows (+ rows (* (.cap (.visible relation)) (sizeof val/Value))))))
+      (println "walrefs owned_payload={} ref_count={} ref_metadata={} dense_index={} key_index={} durable_rows={} cache_reserved={} cache_live={} arena_reserved={} arena_peak={} hits={} misses={} wide_owned={}"
+               owned
+               count
+               (* count (sizeof val/Blob))
+               index
+               keys
+               rows
+               (len (.memory (.cache view)))
+               (cache/resident-bytes (.cache view))
+               (len (.arena view))
+               (.peak view)
+               (.hits (.cache view))
+               (.misses (.cache view))
+               wide_owned))))

@@ -1,0 +1,22 @@
+(module bloom.quorum-experiment)
+
+;; Fixed leader (0), followers (1, 2), exactly one append and no retained log.
+;; A mask has one bit per addressed voter. The start event includes the local vote.
+(defn replica-targets [(send-both i64)] (-> i64)
+  (if (= send-both 1) 6 2))
+
+(defn accepts-append [(sender i64) (receiver i64)] (-> i64)
+  (if (and (= sender 0) (or (= receiver 1) (= receiver 2))) 1 0))
+
+(defn accept-ack [(seen i64) (sender i64) (receiver i64)] (-> i64)
+  (if (and (= receiver 0) (= (accepts-append receiver sender) 1))
+      (| seen (if (= sender 1) 2 4))
+      seen))
+
+(defn reply-ready [(seen i64)] (-> i64)
+  (if (and (= (& seen 1) 1) (!= (& seen 6) 0)) 1 0))
+
+(export-c [replica-targets :as "replica_targets"]
+          [accepts-append :as "accepts_append"]
+          [accept-ack :as "accept_ack"]
+          [reply-ready :as "reply_ready"])

@@ -1,0 +1,11 @@
+system,window_start_s,records,records_per_s
+bloom,0,16296,958.588
+bloom,17,16743,984.882
+bloom,34,16539,972.882
+bloom,51,14337,843.353
+bloom,68,14553,856.059
+apache,0,12399,729.353
+apache,17,15342,902.471
+apache,34,20031,1178.294
+apache,51,24156,1420.941
+apache,68,31212,1836.000

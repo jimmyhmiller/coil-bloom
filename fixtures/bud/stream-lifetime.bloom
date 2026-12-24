@@ -1,0 +1,42 @@
+class StreamLifetime
+  include Bud
+
+  state do
+    stream_input :received
+    stream_output :transmit
+    stream_await :hold
+    stream_reply :later
+    stream_end :ended
+
+    table :heads, [:kind] => [:connection, :ticket]
+    table :closed_tickets, [:connection, :ticket]
+    scratch :command, [:code, :connection, :ticket]
+    scratch :old, heads.schema
+    scratch :newer, heads.schema
+    scratch :old_closed, [:code]
+    scratch :waiting, [:code]
+    scratch :old_open, command.schema
+  end
+
+  bloom do
+    command <= received { |r| [u8_at(r.data, 0), r.connection, r.ticket] if bytes_size(r.data) > 0 }
+    old <= heads { |h| [h.kind, h.connection, h.ticket] if h.kind == 'old' }
+    newer <= heads { |h| [h.kind, h.connection, h.ticket] if h.kind == 'new' }
+    closed_tickets <+ ended
+    old_closed <= (old * closed_tickets).pairs(:connection => :connection, :ticket => :ticket) { |h, e| [81] }
+    waiting <= old { |h| [80] }
+    old_open <= command.notin(old_closed, :code => :code)
+
+    heads <+- command { |r| ['old', r.connection, r.ticket] if r.code == 68 }
+    heads <+- command { |r| ['new', r.connection, r.ticket] if r.code == 78 }
+    hold <~ command { |r| [1, 3000] if r.code == 68 || r.code == 78 }
+    hold <~ command { |r| [1, 100] if r.code == 84 }
+    transmit <~ command { |r| [1, concat_bytes('E'), 0] if r.code == 69 }
+    transmit <~ (command * waiting).pairs(:code => :code) { |r, q| [1, concat_bytes('P'), 0] }
+    transmit <~ (command * old_closed).pairs(:code => :code) { |r, q| [1, concat_bytes('C'), 0] }
+    transmit <~ old_open { |r| [1, concat_bytes('?'), 0] if r.code == 81 }
+    transmit <~ command { |r| [1, concat_bytes('!'), 0] if r.code == 82 || r.code == 83 }
+    later <~ (command * old).pairs() { |r, h| [h.connection, h.ticket, concat_bytes('O'), 0] if r.code == 82 }
+    later <~ (command * newer).pairs() { |r, h| [h.connection, h.ticket, concat_bytes('N'), 0] if r.code == 83 }
+  end
+end

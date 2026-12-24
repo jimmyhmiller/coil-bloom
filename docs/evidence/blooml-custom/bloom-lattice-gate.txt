@@ -1,0 +1,19 @@
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ZJRcDxda/bloom-lattice-debug
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ZJRcDxda/bloom-lattice
+upstream hash j=20 k=15
+upstream pending initial=empty next=5:10
+missing map key stayed at nominal bottom; same-carrier min and max stayed distinct
+upstream recursive a=12 b=12 c=12 integer=7 other=-9223372036854775808 size=5
+three update schedules agreed on all lanes; recursion over runtime keys produced 5 entries and final-only size 5
+257 distinct runtime keys retained exact values; 20 quiescent ticks retained no extra structural nodes
+upstream nested group=15 another=202 integer=33
+nested region and account maps dispatch guest joins at both levels
+AOT source spans and ranks identify the positive recursive component and the reveal barrier
+Pinned Bud and native Coil agree on the same guest source
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ZJRcDxda/lattice-negative.p67fSh8a/fixtures/bud/custom-lattice.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ZJRcDxda/lattice-negative.p67fSh8a/fixtures/bud/custom-lattice.bloom:90:16: cannot merge different lattice types
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ZJRcDxda/lattice-negative.p67fSh8a/fixtures/bud/custom-lattice.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ZJRcDxda/lattice-negative.p67fSh8a/fixtures/bud/custom-lattice.bloom:94:25: wrong number of lattice method arguments
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ZJRcDxda/lattice-negative.p67fSh8a/fixtures/bud/custom-lattice.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ZJRcDxda/lattice-negative.p67fSh8a/fixtures/bud/custom-lattice.bloom:94:25: unknown method on this lattice type
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ZJRcDxda/lattice-negative.p67fSh8a/fixtures/bud/custom-lattice.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ZJRcDxda/lattice-negative.p67fSh8a/fixtures/bud/custom-lattice.bloom:93:16: same-tick dependency cycle through negation or aggregation or value generation or lattice reveal
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ZJRcDxda/lattice-negative.p67fSh8a/fixtures/bud/custom-lattice.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ZJRcDxda/lattice-negative.p67fSh8a/fixtures/bud/custom-lattice.bloom:10:5: method returns a different lattice type
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ZJRcDxda/bloom-lattice-mixed-key
+different nominal classes under the same map key rejected the merge

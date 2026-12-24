@@ -1,0 +1,8 @@
+records=3 bad_header=false trailing=false disconnect=false ticks_after_admission=3
+records=6 bad_header=false trailing=false disconnect=false ticks_after_admission=6
+records=64 bad_header=false trailing=false disconnect=false ticks_after_admission=64
+records=6 bad_header=true trailing=false disconnect=false ticks_after_admission=6
+records=6 bad_header=false trailing=true disconnect=false ticks_after_admission=6
+records=65 bad_header=false trailing=false disconnect=false ticks_after_admission=0
+records=6 bad_header=false trailing=false disconnect=true ticks_after_admission=1
+Bloom bounded scratch fixpoint exceeded 1024 changing rounds

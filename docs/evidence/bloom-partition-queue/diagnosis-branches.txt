@@ -1,0 +1,8 @@
+sequence_saturated      283
+sequence_scoped_gap      460
+sequence_in_progress        0
+sequence_retry        0
+sequence_no_authority        0
+timeouts        0
+client_denied        0
+     743

@@ -1,0 +1,529 @@
+(module native.kafka-runtime)
+(import "native.kafka" :as policy)
+(import "native.kafka-frames" :as frames)
+(import "native.kafka-records" :as records)
+(import "native.kafka-wire" :as w)
+(import "native.kafka-backend" :as backend)
+(import "native.buffers" :as buf)
+(import "native.clock" :as clock)
+(import "native.cli" :use [number])
+(import "native.cluster-net" :as net)
+(import "native.wire" :as transport)
+(import "coil.alloc" :as alloc :use [malloc-allocator])
+(import "coil.arraylist" :use [ArrayList])
+(import "coil.atomic" :as atomic)
+(import "coil.cc" :as cc)
+(import "coil.os" :as os)
+(import "coil.io" :as io)
+(import "coil.primitive" :as primitive)
+(import "coil.socket" :use [TcpConnection TcpListener])
+(import "coil.str" :as str)
+(import "coil.thread" :use [Thread])
+(import "coil.time" :as time)
+(import "coil.slice" :use [subslice])
+
+(extern pthread_detach :cc (cc/C) [(ptr i8)] (-> i32))
+
+(const MAX_FRAME 98304)
+
+(const MAX_WORKERS 24)
+
+(defstruct ProduceStats
+  [(probes i64)
+   (probe_ns i64)
+   (submits i64)
+   (submit_ns i64)
+   (wire_bytes i64)
+   (records i64)])
+
+(defstruct Config
+  [(id i64)
+   (raft (array i64 3))
+   (kafka (array i64 3))
+   (topic (slice u8))
+   (client_opens (ptr i64))
+   (raft_opens (ptr i64))
+   (reuse bool)
+   (produce (ptr ProduceStats))])
+
+(defstruct Worker
+  [(config (ptr Config)) (connection TcpConnection) (active (ptr i64))])
+
+(defstruct Scratch
+  [(input (slice u8))
+   (output (slice u8))
+   (native (slice u8))
+   (batch (slice u8))])
+
+(deftrait Evaluator [Self]
+  (run-policy [(engine Self)
+               (request policy/request)
+               (states (slice policy/status))
+               (matches (slice policy/progress))
+               (completed (slice policy/completion))] (-> policy/Effects)))
+
+(defstruct Plain [])
+
+(defstruct Traced [])
+
+(defn members [] (-> (array policy/member 3))
+  [(policy/member :id 0) (policy/member :id 1) (policy/member :id 2)])
+
+(impl Evaluator Plain
+  (run-policy [(engine Plain)
+               (request policy/request)
+               (states (slice policy/status))
+               (matches (slice policy/progress))
+               (completed (slice policy/completion))] (-> policy/Effects)
+    (policy/evaluate (malloc-allocator)
+                     [request]
+                     (members)
+                     states
+                     matches
+                     completed)))
+
+(impl Evaluator Traced
+  (run-policy [(engine Traced)
+               (request policy/request)
+               (states (slice policy/status))
+               (matches (slice policy/progress))
+               (completed (slice policy/completion))] (-> policy/Effects)
+    (policy/evaluate-trace (malloc-allocator)
+                           [request]
+                           (members)
+                           states
+                           matches
+                           completed)))
+
+(defn probe! [(cfg Config)
+              (pool (ptr backend/Channels))
+              (statuses (mut (ArrayList policy/status)))
+              (matches (mut (ArrayList policy/progress)))] (-> void)
+  (for id (range 0 3)
+    (let [r
+            (backend/call pool
+                          id
+                          (.raft_opens cfg)
+                          (get (.raft cfg) id)
+                          6
+                          0
+                          0
+                          0
+                          0
+                          []
+                          []
+                          100)]
+      (when (and (.ok r) (= (.code r) 0))
+        (push! (mut statuses)
+               (policy/status
+                 :id id
+                 :term (.term r)
+                 :role (.i2 r)
+                 :leader (.i3 r)
+                 :committed (.i4 r)
+                 :last (.i5 r))))))
+  (for state statuses
+    (when (= (.role state) 2)
+      (for peer (range 0 3)
+        (when (!= peer (.id state))
+          (let [r
+                  (backend/call pool
+                                (.id state)
+                                (.raft_opens cfg)
+                                (get (.raft cfg) (.id state))
+                                6
+                                (+ peer 1)
+                                0
+                                0
+                                0
+                                []
+                                []
+                                100)]
+            (when (and (.ok r) (= (.code r) 6))
+              (push! (mut matches)
+                     (policy/progress
+                       :id (.id state)
+                       :term (.term r)
+                       :peer peer
+                       :matched (.i5 r))))))))))
+
+(defn complete [(phase i64) (r backend/Reply)] (-> policy/completion)
+  (policy/completion
+    :phase phase
+    :code (if (.ok r) (.code r) 0)
+    :first (.i3 r)))
+
+(defn stable-call [(cfg Config)
+                   (pool (ptr backend/Channels))
+                   (effects policy/Effects)
+                   (id i64)
+                   (term i64)
+                   (op i64)
+                   (bytes (slice u8))
+                   (timeout i64)] (-> backend/Reply)
+  (let [(mut first) 0
+        (mut second) 0]
+    (for replica (.isr effects)
+      (when (!= (.id replica) id)
+        (let [encoded (+ (.id replica) 1)]
+          (if (= first 0) (set! first encoded) (set! second encoded)))))
+    (assert (> first 0))
+    (backend/call pool
+                  id
+                  (.raft_opens cfg)
+                  (get (.raft cfg) id)
+                  op
+                  0
+                  first
+                  second
+                  term
+                  bytes
+                  []
+                  timeout)))
+
+(defn opens! [(cfg Config)] (-> void)
+  (when (!= (primitive/cast i64 (.client_opens cfg)) 0)
+    (let [(mut line) (str/StrBuf::new (malloc-allocator))]
+      (str/format! (mut line)
+                   "tcp_opens broker={} client={} raft={}\n"
+                   (.id cfg)
+                   (atomic/read (.client_opens cfg))
+                   (atomic/read (.raft_opens cfg)))
+      (let [stats (.produce cfg)]
+        (str/format! (mut line)
+                     "produce_profile broker={} probes={} probe_ns={} submits={} submit_ns={} wire_bytes={} records={}\n"
+                     (.id cfg)
+                     (atomic/read (field stats probes))
+                     (atomic/read (field stats probe_ns))
+                     (atomic/read (field stats submits))
+                     (atomic/read (field stats submit_ns))
+                     (atomic/read (field stats wire_bytes))
+                     (atomic/read (field stats records))))
+      (let [bytes (str line)]
+        (io/write 1
+                  (primitive/cast (ptr i8) (data bytes))
+                  (primitive/cast isize (len bytes))))
+      (free! (mut line)))))
+
+(defn respond! [(E Evaluator) (const Cut bool)] [(engine E)
+                                                 (cfg Config)
+                                                 (pool (ptr backend/Channels))
+                                                 (memory Scratch)
+                                                 (input frames/Request)
+                                                 (out (mut w/Writer))] (-> bool)
+  (let [(mut facts) (.facts input)
+        a (malloc-allocator)
+        (mut statuses) (ArrayList::new [policy/status] a)
+        (mut matches) (ArrayList::new [policy/progress] a)
+        (mut done) (ArrayList::new [policy/completion] a)
+        (mut body) (w/writer (.native memory))
+        api (.api facts)
+        stats (.produce cfg)
+        sample (and (= api 0) (!= (primitive/cast i64 stats) 0))
+        (mut size) 0]
+    (defer (do (free! (mut statuses)) (free! (mut matches)) (free! (mut done))))
+    (when (and (= api 0) (= (.version facts) 3) (= (.format facts) 0))
+      (set! (.format facts) (records/frame! (.records input) (mut body) true))
+      (when (= (.format facts) 0)
+        (set! (.producer facts) (.producer (buf/describe (w/contents body))))))
+    (unless (= api 18)
+      (let [started (if sample (clock/nanos) 0)]
+        (probe! cfg pool (mut statuses) (mut matches))
+        (when sample
+          (atomic/add (field stats probes) 1)
+          (atomic/add (field stats probe_ns) (- (clock/nanos) started)))))
+    (let [(mut effects)
+            (run-policy engine
+                        facts
+                        (slice statuses)
+                        (slice matches)
+                        (slice done))]
+      (defer (policy/release! (mut effects)))
+      (assert (and (empty? (.violation effects))
+                   (<= (len (.submit effects)) 1)
+                   (<= (len (.watermark effects)) 1)))
+      (block :responded
+        (unless (empty? (.close effects)) (return-from :responded false))
+        (w/put! (mut out) (.correlation input) 4)
+        (cond
+          (= api 18) (do (frames/api! (mut out) (.version facts) effects) true)
+          (= api 3)
+          (do
+            (assert (<= (len (.describe effects)) 1))
+            (frames/metadata! (mut out) input effects (.kafka cfg))
+            true)
+          :else
+          (do
+            (for intent (.fence effects)
+              (push! (mut done)
+                     (complete 4
+                               (stable-call cfg
+                                            pool
+                                            effects
+                                            (.id intent)
+                                            (.term intent)
+                                            15
+                                            []
+                                            3000))))
+            (when (!= (len done) 0)
+              (policy/release! (mut effects))
+              (set! effects
+                    (run-policy engine
+                                facts
+                                (slice statuses)
+                                (slice matches)
+                                (slice done))))
+            (for intent (.allocate effects)
+              (let [reply
+                      (stable-call cfg
+                                   pool
+                                   effects
+                                   (.id intent)
+                                   (.term intent)
+                                   16
+                                   []
+                                   3000)]
+                (push! (mut done)
+                       (policy/completion
+                         :phase 5
+                         :code (if (.ok reply) (.code reply) 0)
+                         :first (.i2 reply)))))
+            (for intent (.submit effects)
+              (let [started (if sample (clock/nanos) 0)
+                    reply
+                      (stable-call cfg
+                                   pool
+                                   effects
+                                   (.id intent)
+                                   (.term intent)
+                                   9
+                                   (w/contents body)
+                                   (min 3000 (.timeout facts)))]
+                (when sample
+                  (atomic/add (field stats submits) 1)
+                  (atomic/add (field stats submit_ns) (- (clock/nanos) started))
+                  (atomic/add (field stats wire_bytes) (len (.records input)))
+                  (atomic/add (field stats records)
+                              (.records (buf/describe (w/contents body)))))
+                (push! (mut done) (complete 1 reply))))
+            (for intent (.watermark effects)
+              (push! (mut done)
+                     (complete 2
+                               (backend/call pool
+                                             (.id intent)
+                                             (.raft_opens cfg)
+                                             (get (.raft cfg) (.id intent))
+                                             14
+                                             0
+                                             (.term intent)
+                                             (.committed intent)
+                                             0
+                                             []
+                                             []
+                                             500))))
+            (when (!= (len done) 0)
+              (policy/release! (mut effects))
+              (set! effects
+                    (run-policy engine
+                                facts
+                                (slice statuses)
+                                (slice matches)
+                                (slice done))))
+            (assert (<= (len (.seek effects)) 1))
+            (when (!= (len (.seek effects)) 0)
+              (let [intent (get (.seek effects) 0)
+                    r
+                      (backend/call pool
+                                    (.id intent)
+                                    (.raft_opens cfg)
+                                    (get (.raft cfg) (.id intent))
+                                    13
+                                    (.offset intent)
+                                    (.term intent)
+                                    (.committed intent)
+                                    0
+                                    []
+                                    (.native memory)
+                                    500)]
+                (when (and (.ok r) (= (.code r) 24))
+                  (set! size
+                        (records/restore! (subslice (.native memory) 0 (.i5 r))
+                                          (.batch memory)
+                                          (.i4 r)
+                                          (.i3 r))))
+                (push! (mut done)
+                       (if (and (.ok r) (= (.code r) 24) (= size 0))
+                           (policy/completion
+                             :phase 3
+                             :code 56
+                             :first 0)
+                           (complete 3 r)))
+                (policy/release! (mut effects))
+                (set! effects
+                      (run-policy engine
+                                  facts
+                                  (slice statuses)
+                                  (slice matches)
+                                  (slice done)))))
+            (assert (empty? (.violation effects)))
+            (unless (= (len (.outcome effects)) 1)
+              (return-from :responded false))
+            (let [result (get (.outcome effects) 0)]
+              (when (and Cut
+                         (= api 0)
+                         (> (.producer facts) 0)
+                         (= (.code result) 0))
+                (opens! cfg)
+                (let [metadata (buf/describe (w/contents body))]
+                  (println "withheld {} {} {}"
+                           (.producer metadata)
+                           (.sequence metadata)
+                           (.offset result)))
+                (loop (time/sleep (net/duration 1000))))
+              (frames/reply! (mut out)
+                             input
+                             result
+                             (subslice (.batch memory)
+                                       0
+                                       (if (= (.code result) 0) size 0))))
+            true))))))
+
+(defn session! [(E Evaluator) (const Cut bool)] [(engine E)
+                                                 (worker (ptr Worker))]
+  (-> void)
+  (let [cfg (load (.config worker))
+        conn (field worker connection)
+        a (malloc-allocator)
+        pool (primitive/alloc-stack backend/Channels)
+        scratch
+          (Scratch
+            :input (buf/allocate MAX_FRAME)
+            :output (buf/allocate MAX_FRAME)
+            :native (buf/allocate buf/MAX_BODY)
+            :batch (buf/allocate MAX_FRAME))
+        head (primitive/alloc-stack (array u8 4))
+        prefix (slice::new (primitive/cast (ptr u8) head) 4)]
+    (store! pool (backend/channels (.reuse cfg)))
+    (defer (do
+             (backend/close! pool)
+             (TcpConnection::close! conn)
+             (opens! cfg)
+             (alloc/free-bytes a (.input scratch) 1)
+             (alloc/free-bytes a (.output scratch) 1)
+             (alloc/free-bytes a (.native scratch) 1)
+             (alloc/free-bytes a (.batch scratch) 1)
+             (let [active (.active worker)]
+               (alloc/destroy [Worker] a worker)
+               (atomic/sub active 1))))
+    (loop (unless (net/read-bytes! conn
+                                   (primitive/cast (ptr i8) (data prefix))
+                                   4
+                                   30000)
+            (break))
+      (let [(mut header) (w/reader prefix)
+            size (w/number! (mut header) 4)]
+        (unless (and (>= size 10)
+                     (<= size MAX_FRAME)
+                     (net/read-bytes! conn
+                                      (primitive/cast (ptr i8)
+                                                      (data (.input scratch)))
+                                      size
+                                      3000))
+          (break))
+        (let [request
+                (frames/decode (subslice (.input scratch) 0 size)
+                               (.topic cfg)
+                               (.id cfg))
+              (mut out) (w/writer (subslice (.output scratch) 4 MAX_FRAME))]
+          (unless (and (.ok request)
+                       (respond! [E Cut]
+                                 engine
+                                 cfg
+                                 pool
+                                 scratch
+                                 request
+                                 (mut out)))
+            (break))
+          (let [(mut header-out) (w/writer (.output scratch))]
+            (w/put! (mut header-out) (.at out) 4))
+          (unless (transport/transfer-bytes! conn
+                                             true
+                                             (primitive/cast (ptr i8)
+                                                             (data (.output scratch)))
+                                             (+ 4 (.at out)))
+            (break)))))))
+
+(defn serve [(argc i32)
+             (argv (ptr (ptr i8)))
+             (entry (fnptr (cc/C) [(ptr i8)] (ptr i8)))] (-> i64)
+  (unless (= argc 9)
+    (println "usage: native-kafka ID RAFT0 RAFT1 RAFT2 KAFKA0 KAFKA1 KAFKA2 TOPIC")
+    (os/exit 64))
+  (let [id (number argv 1)
+        flag (os/getenv c"KAFKA_TCP_COUNTS")
+        profiling
+          (and (!= (primitive/cast i64 flag) 0) (= (str/from-cstr flag) "1"))
+        fresh (os/getenv c"KAFKA_FRESH_BACKEND")
+        clients (primitive/alloc-stack i64)
+        raft (primitive/alloc-stack i64)
+        produce (primitive/alloc-stack ProduceStats)
+        absent (primitive/cast (ptr i64) 0)
+        (mut cfg)
+          (Config
+            :id id
+            :raft [(number argv 2) (number argv 3) (number argv 4)]
+            :kafka [(number argv 5) (number argv 6) (number argv 7)]
+            :topic (str/from-cstr (load (primitive/index argv 8)))
+            :client_opens (if profiling clients absent)
+            :raft_opens (if profiling raft absent)
+            :produce
+              (if profiling produce (primitive/cast (ptr ProduceStats) 0))
+            :reuse
+              (or (= (primitive/cast i64 fresh) 0)
+                  (!= (str/from-cstr fresh) "1")))
+        a (malloc-allocator)
+        listener (primitive/alloc-stack TcpListener)
+        conn (primitive/alloc-stack TcpConnection)
+        thread (primitive/alloc-stack Thread)
+        active (primitive/alloc-stack i64)]
+    (atomic/store active 0)
+    (atomic/store clients 0)
+    (atomic/store raft 0)
+    (store! produce (zeroed ProduceStats))
+    (unless (and (>= id 0)
+                 (< id 3)
+                 (> (len (.topic cfg)) 0)
+                 (<= (len (.topic cfg)) 249))
+      (os/exit 64))
+    (for i (range 0 3)
+      (unless (and (> (get (.raft cfg) i) 0)
+                   (< (get (.raft cfg) i) 65536)
+                   (> (get (.kafka cfg) i) 0)
+                   (< (get (.kafka cfg) i) 65536))
+        (os/exit 64)))
+    (let [port (get (.kafka cfg) id)]
+      (match (TcpListener::listen a listener "127.0.0.1" port true MAX_WORKERS)
+        (Err [_] (os/exit 71))
+        (Ok [_] (println "kafka listening {} {}" id port))))
+    (loop (match (TcpListener::accept listener conn)
+            (Err [_] (os/exit 71))
+            (Ok [_]
+                (when profiling (atomic/add clients 1))
+                (if (>= (atomic/add active 1) MAX_WORKERS)
+                    (do (atomic/sub active 1) (TcpConnection::close! conn))
+                    (let [worker (alloc/unwrap-ptr (alloc/create [Worker] a))]
+                      (store! worker
+                              (Worker
+                                :config (primitive/cast (ptr Config) (mut cfg))
+                                :connection (load conn)
+                                :active active))
+                      (if (= (Thread::spawn thread
+                                            entry
+                                            (primitive/cast (ptr i8) worker))
+                             0)
+                          (assert (= (pthread_detach (.handle thread)) 0))
+                          (do
+                            (alloc/destroy [Worker] a worker)
+                            (atomic/sub active 1)
+                            (TcpConnection::close! conn)))))))))
+  0)

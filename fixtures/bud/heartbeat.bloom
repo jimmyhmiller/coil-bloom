@@ -1,0 +1,32 @@
+module EchoWire
+  state do
+    channel :ping, [:@addr, :reply_to, :event, :value]
+    channel :pong, [:event] => [:@addr, :value]
+  end
+
+  bloom :reply do
+    pong <~ ping { |p| [p.event, p.reply_to, p.value] }
+  end
+end
+
+class Heartbeat
+  include Bud
+  include EchoWire
+
+  state do
+    periodic :pulse, 0.025
+    scratch :targets, [:peer]
+    table :peers, targets.schema
+    scratch :echoes, [:event, :value]
+    table :seen, echoes.schema
+    table :issued, pulse.schema
+  end
+
+  bloom :heartbeat do
+    peers <= targets
+    ping <~ (pulse * peers).pairs() { |t, p| [p.peer, ip_port, t.key, t.val] }
+    echoes <= pong.payloads
+    seen <= echoes
+    issued <= pulse
+  end
+end

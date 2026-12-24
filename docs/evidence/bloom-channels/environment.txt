@@ -1,0 +1,6 @@
+ProductName:		macOS
+ProductVersion:		27.2.1
+BuildVersion:		26B131
+coil 0.1.0 (commit b08251abc693, 2026-12-01, dirty)
+PYTHON=/no-python ./dev bloom
+coil run --debug-checks

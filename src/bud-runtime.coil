@@ -1,0 +1,1165 @@
+(module bloom.bud-runtime)
+(import "bloom.bud-lattice" :as lat)
+(import "bloom.bud-value" :as val)
+(import "coil.alloc" :as alloc :use [Allocator])
+(import "coil.primitive" :as primitive)
+(import "coil.os" :as os)
+(import "coil.str" :as str)
+(import "coil.hashmap" :use [HashMap])
+(import "coil.arraylist" :use [ArrayList])
+(import "coil.slice" :use [subslice])
+(import "coil.cc" :as cc)
+
+;; All rows have the declared width. Keys occupy the first columns, as in Bud.
+(defstruct Relation
+  [(name (slice u8))
+   (location i64)
+   (period i64)
+   (schema (slice u8))
+   (types (ArrayList i64))
+   (lattice_fields (ArrayList i64))
+   (destination i64)
+   (completion i64)
+   (width i64)
+   (keys i64)
+   (kind i64)
+   (visible (ArrayList val/Value))
+   (round (ArrayList val/Value))
+   (pending (ArrayList val/Value))
+   (deletes (ArrayList val/Value))
+   (replaces (ArrayList val/Value))
+   (incoming (ArrayList val/Value))
+   (outgoing (ArrayList val/Value))
+   (index (ArrayList i64))
+   (indexed bool)
+   (byte_index (slice (HashMap (slice u8) i64)))
+   (first_key i64)
+   (descents (ArrayList i64))
+   (scan_start i64)
+   (gc_visits i64)
+   (stage_copies i64)])
+
+(const TABLE 0)
+
+(const SCRATCH 1)
+
+(const CHANNEL 2)
+
+(const LMAX 3)
+
+(const PERIODIC 4)
+
+(const ADDRESSED 5)
+
+(const DURABLE 6)
+
+(const PERSIST 7)
+
+(const COMPLETION 8)
+
+(const PERSIST_DELETE 9)
+
+(const STREAM_INPUT 10)
+
+(const STREAM_OUTPUT 11)
+
+(const STREAM_AWAIT 12)
+
+(const STREAM_REPLY 13)
+
+(const STREAM_END 14)
+
+(const STREAM_CONTINUE 18)
+
+(defn stream-effect? [(kind i64)] (-> bool)
+  (or (= kind STREAM_OUTPUT)
+      (= kind STREAM_AWAIT)
+      (= kind STREAM_CONTINUE)
+      (= kind STREAM_REPLY)))
+
+(const PERSIST_CACHED 15)
+
+(const PERSIST_DELETE_CACHED 16)
+
+(const CUSTOM_LATTICE 17)
+
+(defn lattice? [(kind i64)] (-> bool)
+  (or (= kind LMAX) (= kind CUSTOM_LATTICE)))
+
+(defn cached-effect? [(kind i64)] (-> bool)
+  (or (= kind PERSIST_CACHED) (= kind PERSIST_DELETE_CACHED)))
+
+(defn delete-effect? [(kind i64)] (-> bool)
+  (or (= kind PERSIST_DELETE) (= kind PERSIST_DELETE_CACHED)))
+
+(defn upsert-effect? [(kind i64)] (-> bool)
+  (or (= kind PERSIST) (= kind PERSIST_CACHED)))
+
+(defn persistent-effect? [(kind i64)] (-> bool)
+  (or (upsert-effect? kind) (delete-effect? kind)))
+
+(const IMMEDIATE 0)
+
+(const INSERT 1)
+
+(const DELETE 2)
+
+(const UPSERT 3)
+
+(const SEND 4)
+
+(defstruct RuleSite [(start i64) (end i64) (target i64) (operator i64)])
+
+(defstruct Probe [(site i64) (head i64) (right i64) (visits i64)])
+
+(defstruct State
+  [(relations (ArrayList Relation))
+   (self val/Value)
+   (mono_ms i64)
+   (entropy i64)
+   (time i64)
+   (error i64)
+   (byte_arena (slice u8))
+   (byte_at i64)
+   (allocator (dyn Allocator))
+   (blobs (ArrayList (slice u8)))
+   (sweep (ArrayList (ptr val/Blob)))
+   (optimized bool)
+   (delta_round i64)
+   (profile_work bool)
+   (probes (ArrayList Probe))
+   (cache_fenced bool)
+   (wal_segment i64)
+   (lattices (slice lat/Store))])
+
+(defn switch? [(key (ptr i8))] (-> bool)
+  (let [value (os/getenv key)]
+    (and (!= (primitive/cast i64 value) 0) (= (str/from-cstr value) "1"))))
+
+(defn create [(allocator (dyn Allocator))] (-> State)
+  (State
+    :relations (ArrayList::new [Relation] allocator)
+    :self (val/text "")
+    :mono_ms 0
+    :entropy 0
+    :time 0
+    :error -1
+    :byte_arena []
+    :byte_at 0
+    :allocator allocator
+    :blobs (ArrayList::new [(slice u8)] allocator)
+    :sweep (ArrayList::new [(ptr val/Blob)] allocator)
+    :optimized (not (switch? c"BLOOM_REFERENCE"))
+    :delta_round -1
+    :profile_work (switch? c"BLOOM_WORK_PROFILE")
+    :probes (ArrayList::new [Probe] allocator)
+    :cache_fenced false
+    :wal_segment 0
+    :lattices []))
+
+(defn install-lattices! [(state (mut State))] (-> void)
+  (assert (empty? (.lattices state)))
+  (let [(mut memory)
+          (match (alloc/alloc [lat/Store] (.allocator state) 1)
+            (Some [region] region)
+            (None [] (assert false) []))]
+    (set! (mut memory) 0 (lat/create (.allocator state)))
+    (set! (.lattices state) memory)))
+
+(defn lattice-store [(state State)] (-> (ptr lat/Store))
+  (assert (not (empty? (.lattices state))))
+  (data (.lattices state)))
+
+(defn lattice-value [(state State) (relation i64)] (-> lat/Value)
+  (let [r (get (.relations state) relation)]
+    (assert (= (.kind r) CUSTOM_LATTICE))
+    (lat/current (lattice-store state) (.destination r))))
+
+(defn emit-lattice! [(state (mut State))
+                     (relation i64)
+                     (op i64)
+                     (value lat/Value)] (-> void)
+  (let [r (get (.relations state) relation)]
+    (unless (lat/stage! (lattice-store state)
+                        (.destination r)
+                        (= op INSERT)
+                        value)
+      (set! (.error state) relation))))
+
+(defn emit-lattice-atom! [(state (mut State))
+                          (relation i64)
+                          (op i64)
+                          (value lat/Value)] (-> void)
+  (match (lat/atom value)
+    (Some [item]
+          (if (and (= (.kind (get (.relations state) relation)) LMAX)
+                   (!= (.kind item) val/INTEGER))
+              (set! (.error state) relation)
+              (emit! (mut state) relation op [item])))
+    (None [] (set! (.error state) relation))))
+
+(defn mark-tuple-cells! [(rows (slice val/Value))] (-> void)
+  (for cell rows
+    (when (= (.kind cell) val/LATTICE)
+      (lat/mark! (lat/from-cell cell)))))
+
+(defn collect-lattices! [(state State)] (-> void)
+  (for relation (.relations state)
+    (unless (empty? (.lattice_fields relation))
+      (mark-tuple-cells! (slice (.visible relation)))
+      (mark-tuple-cells! (slice (.pending relation)))
+      (mark-tuple-cells! (slice (.incoming relation)))
+      (mark-tuple-cells! (slice (.outgoing relation)))
+      (mark-tuple-cells! (slice (.round relation)))))
+  (lat/collect! (lattice-store state)))
+
+(defn watch-blob! [(state (mut State)) (owner (ptr val/Blob))] (-> void)
+  (set! (.sweep owner) (len (.sweep state)))
+  (push! (mut (.sweep state)) owner))
+
+(defn unwatch-blob! [(state (mut State)) (owner (ptr val/Blob))] (-> void)
+  (let [slot (.sweep owner)
+        last (get (.sweep state) (- (len (.sweep state)) 1))]
+    (assert (>= slot 0))
+    (set! (mut (.sweep state)) slot last)
+    (set! (.sweep last) slot)
+    (pop! (mut (.sweep state)))
+    (set! (.sweep owner) -1)))
+
+;; Each stored durable cell pins its blob. Tick-scoped rows still share it
+;; by value and are reclaimed only at a later tick boundary.
+(defn roots! [(state (mut State)) (values (slice val/Value)) (delta i64)]
+  (-> void)
+  (when (.optimized state)
+    (for value values
+      (when (and (= (.kind value) val/OWNED_BYTES) (> (.size value) 0))
+        (let [owner (val/blob value)
+              before (.roots owner)
+              after (+ before delta)]
+          (assert (>= after 0))
+          (set! (.roots owner) after)
+          (when (and (= before 0) (> after 0))
+            (unwatch-blob! (mut state) owner))
+          (when (= after 0) (watch-blob! (mut state) owner)))))))
+
+(defn release-blob! [(state (mut State)) (owner (ptr val/Blob))] (-> void)
+  (let [index (.allocation owner)
+        memory (get (.blobs state) index)
+        last (get (.blobs state) (- (len (.blobs state)) 1))
+        next (primitive/cast (ptr val/Blob) (data last))]
+    (set! (mut (.blobs state)) index last)
+    (set! (.allocation next) index)
+    (pop! (mut (.blobs state)))
+    (alloc/free-bytes (.allocator state) memory 8)))
+
+(defn own-bytes! [(state (mut State)) (value val/Value)] (-> val/Value)
+  (if (= (.kind value) val/OWNED_BYTES)
+      value
+      (let [bytes (val/byte-view value)
+            length (len bytes)
+            header (sizeof val/Blob)]
+        (if (= length 0)
+            (val/owned-bytes (primitive/cast (ptr val/Blob) 0) 0)
+            (let [memory
+                    (match (alloc/alloc-bytes (.allocator state)
+                                              (+ header length)
+                                              8)
+                      (Some [bytes] bytes)
+                      (None [] (assert false) []))
+                  owner (primitive/cast (ptr val/Blob) (data memory))
+                  (mut payload) (subslice memory header (+ header length))]
+              (for i (range 0 length) (set! (mut payload) i (get bytes i)))
+              (store! owner
+                      (val/Blob
+                        :seen -1
+                        :bytes payload
+                        :roots 0
+                        :allocation (len (.blobs state))
+                        :sweep -1
+                        :source []
+                        :segment 0
+                        :frame 0
+                        :offset 0
+                        :epoch -1))
+              (when (.optimized state) (watch-blob! (mut state) owner))
+              (push! (mut (.blobs state)) memory)
+              (val/owned-bytes owner length))))))
+
+(defn external-bytes! [(state (mut State))
+                       (source (slice val/ByteSource))
+                       (segment i64)
+                       (frame i64)
+                       (offset i64)
+                       (size i64)] (-> val/Value)
+  (let [memory
+          (match (alloc/alloc-bytes (.allocator state) (sizeof val/Blob) 8)
+            (Some [bytes] bytes)
+            (None [] (assert false) []))
+        owner (primitive/cast (ptr val/Blob) (data memory))]
+    (store! owner
+            (val/Blob
+              :seen -1
+              :bytes []
+              :roots 0
+              :allocation (len (.blobs state))
+              :sweep -1
+              :source source
+              :segment segment
+              :frame frame
+              :offset offset
+              :epoch -1))
+    (when (.optimized state) (watch-blob! (mut state) owner))
+    (push! (mut (.blobs state)) memory)
+    (val/owned-bytes owner size)))
+
+;; At begin!, transient survivors are in visible rows. Durable cells pin
+;; their blobs when published, so steady-state sweeps only visit candidates.
+(defn collect! [(state (mut State))] (-> void)
+  (when (if (.optimized state)
+            (not (empty? (.sweep state)))
+            (not (empty? (.blobs state))))
+    (let [epoch (.time state)]
+      (for id (range 0 (len (.relations state)))
+        (let [(mut r) (get (.relations state) id)]
+          (when (or (not (.optimized state))
+                    (and (!= (.kind r) DURABLE) (empty? (.byte_index r))))
+            (when (.profile_work state)
+              (set! (.gc_visits r)
+                    (+ (.gc_visits r) (/ (len (.visible r)) (.width r))))
+              (set! (mut (.relations state)) id r))
+            (for value (.visible r)
+              (when (and (= (.kind value) val/OWNED_BYTES) (> (.size value) 0))
+                (set! (.seen (val/blob value)) epoch))))))
+      (let [(mut i) 0]
+        (while (< i
+                  (if (.optimized state)
+                      (len (.sweep state))
+                      (len (.blobs state))))
+          (let [owner
+                  (if (.optimized state)
+                      (get (.sweep state) i)
+                      (primitive/cast (ptr val/Blob)
+                                      (data (get (.blobs state) i))))]
+            (if (= (.seen owner) epoch)
+                (do (set! (.seen owner) -1) (set! i (+ i 1)))
+                (do
+                  (when (.optimized state) (unwatch-blob! (mut state) owner))
+                  (release-blob! (mut state) owner)))))))))
+
+(defn note-probe! [(state (mut State))
+                   (site i64)
+                   (head i64)
+                   (right i64)
+                   (visits i64)] (-> void)
+  (block :probe
+    (unless (.profile_work state) (return-from :probe 0))
+    (for i (range 0 (len (.probes state)))
+      (let [(mut probe) (get (.probes state) i)]
+        (when (= (.site probe) site)
+          (set! (.visits probe) (+ (.visits probe) visits))
+          (set! (mut (.probes state)) i probe)
+          (return-from :probe 0))))
+    (push! (mut (.probes state))
+           (Probe
+             :site site
+             :head head
+             :right right
+             :visits visits))
+    0)
+  0)
+
+(defn report-work! [(state State)] (-> void)
+  (when (.profile_work state)
+    (for r (.relations state)
+      (when (or (> (.gc_visits r) 0) (> (.stage_copies r) 0))
+        (println "relation {} gc_rows={} staged_rows={}"
+                 (.name r)
+                 (.gc_visits r)
+                 (.stage_copies r))))
+    (for probe (.probes state)
+      (println "rule byte={} head={} source={} examined={}"
+               (.site probe)
+               (.name (get (.relations state) (.head probe)))
+               (.name (get (.relations state) (.right probe)))
+               (.visits probe)))))
+
+(defn declare! [(state (mut State))
+                (allocator (dyn Allocator))
+                (name (slice u8))
+                (location i64)
+                (period i64)
+                (kind i64)
+                (schema (slice u8))
+                (types (slice i64))
+                (destination i64)
+                (completion i64)
+                (width i64)
+                (keys i64)] (-> void)
+  (let [(mut owned) (ArrayList::new [i64] allocator)]
+    (for kind types (push! (mut owned) kind))
+    (push! (mut (.relations state))
+           (Relation
+             :name name
+             :location location
+             :period period
+             :width width
+             :keys keys
+             :kind kind
+             :schema schema
+             :types owned
+             :lattice_fields (ArrayList::new [i64] allocator)
+             :destination destination
+             :completion completion
+             :visible (ArrayList::new [val/Value] allocator)
+             :round (ArrayList::new [val/Value] allocator)
+             :pending (ArrayList::new [val/Value] allocator)
+             :deletes (ArrayList::new [val/Value] allocator)
+             :replaces (ArrayList::new [val/Value] allocator)
+             :incoming (ArrayList::new [val/Value] allocator)
+             :outgoing (ArrayList::new [val/Value] allocator)
+             :index (ArrayList::new [i64] allocator)
+             :indexed false
+             :byte_index []
+             :scan_start 0
+             :first_key -1
+             :descents (ArrayList::new [i64] allocator)
+             :gc_visits 0
+             :stage_copies 0))))
+
+(defn enable-byte-key! [(state (mut State))] (-> void)
+  (let [id (- (len (.relations state)) 1)
+        (mut r) (get (.relations state) id)
+        allocator (.allocator state)
+        memory
+          (match (alloc/alloc [(HashMap (slice u8) i64)] allocator 1)
+            (Some [region] region)
+            (None [] (assert false) []))]
+    (store! (data memory)
+            (HashMap::new [(slice u8) i64] allocator (str/keyops)))
+    (set! (.byte_index r) memory)
+    (set! (mut (.relations state)) id r)))
+
+(defn declare-lattice-fields! [(state (mut State)) (fields (slice i64))]
+  (-> void)
+  (let [id (- (len (.relations state)) 1)
+        (mut relation) (get (.relations state) id)]
+    (for expected fields (push! (mut (.lattice_fields relation)) expected))
+    (set! (mut (.relations state)) id relation)))
+
+(defn release! [(state (mut State))] (-> void)
+  (unless (empty? (.lattices state))
+    (lat/release! (lattice-store state))
+    (alloc/free (.allocator state) (.lattices state)))
+  (for index (range 0 (len (.relations state)))
+    (let [(mut r) (get (.relations state) index)]
+      (unless (empty? (.byte_index r))
+        (free! (mut (data (.byte_index r))))
+        (alloc/free (.allocator state) (.byte_index r)))
+      (free! (mut (.types r)))
+      (free! (mut (.lattice_fields r)))
+      (free! (mut (.visible r)))
+      (free! (mut (.round r)))
+      (free! (mut (.pending r)))
+      (free! (mut (.deletes r)))
+      (free! (mut (.replaces r)))
+      (free! (mut (.incoming r)))
+      (free! (mut (.outgoing r)))
+      (free! (mut (.index r)))
+      (free! (mut (.descents r)))))
+  (free! (mut (.relations state)))
+  (for memory (.blobs state) (alloc/free-bytes (.allocator state) memory 8))
+  (free! (mut (.blobs state)))
+  (free! (mut (.sweep state)))
+  (free! (mut (.probes state))))
+
+(defn values [(state State) (relation i64)] (-> (slice val/Value))
+  (assert (= (.error state) -1))
+  (slice (.visible (get (.relations state) relation))))
+
+(defn outgoing [(state State) (relation i64)] (-> (slice val/Value))
+  (assert (= (.error state) -1))
+  (slice (.outgoing (get (.relations state) relation))))
+
+;; Full relation visibility is preserved. Only eligible rule scans opt into
+;; the contiguous suffix inserted by the previous fixed-point round.
+(defn scan-start [(state State) (relation i64)] (-> i64)
+  (.scan_start (get (.relations state) relation)))
+
+(defn end-delta! [(state (mut State)) (targets (slice i64))] (-> void)
+  (for id targets
+    (let [(mut r) (get (.relations state) id)]
+      (set! (.scan_start r) 0)
+      (set! (mut (.relations state)) id r)))
+  (set! (.delta_round state) -1))
+
+(defn row-count [(state State) (relation i64)] (-> i64)
+  (let [r (get (.relations state) relation)]
+    (/ (len (.visible r)) (.width r))))
+
+(defn row [(state State) (relation i64) (index i64)] (-> (slice val/Value))
+  (let [r (get (.relations state) relation)
+        start (* index (.width r))]
+    (subslice (slice (.visible r)) start (+ start (.width r)))))
+
+(defn find-row [(rows (slice val/Value)) (width i64) (key (slice val/Value))]
+  (-> i64)
+  (block :found
+    (for index (range 0 (/ (len rows) width))
+      (let [start (* index width)
+            (mut same) true]
+        (for column (range 0 (len key))
+          (unless (val/same? (get rows (+ start column)) (get key column))
+            (set! same false)
+            (break)))
+        (when same (return-from :found start))))
+    -1))
+
+;; A dense index grows with the represented relation. A sparse outlier can
+;; force the reference path, but never an allocation proportional to its key.
+(defn dense-key? [(value val/Value)] (-> bool)
+  (and (= (.kind value) val/INTEGER) (>= (.number value) 0)))
+
+(defn fits-index? [(r Relation) (value val/Value)] (-> bool)
+  (and (dense-key? value)
+       (<= (/ (.number value) 8) (+ 128 (/ (len (.visible r)) (.width r))))))
+
+(defn key-position [(r Relation) (key i64)] (-> i64)
+  (if (and (>= key 0) (< key (len (.index r))))
+      (- (get (.index r) key) 1)
+      -1))
+
+(defn indexed-position [(r Relation) (key val/Value)] (-> i64)
+  (if (dense-key? key) (key-position r (.number key)) -1))
+
+(defn set-index-slot! [(r (mut Relation)) (key i64) (row i64)] (-> void)
+  (while (<= (len (.index r)) key) (push! (mut (.index r)) 0))
+  (set! (mut (.index r)) key (+ row 1)))
+
+;; Only adjacent keys matter when the range is contiguous. Holes suspend
+;; binary searches. Maintaining the incident pairs also handles hole fills.
+(defn adjust-edge! [(r (mut Relation)) (left i64) (right i64) (delta i64)]
+  (-> void)
+  (when (and (>= left 0) (>= right 0))
+    (let [lo (* left (.width r))
+          hi (* right (.width r))]
+      (for col (range 1 (.width r))
+        (when (and (= (get (.types r) col) val/INTEGER)
+                   (> (.number (get (.visible r) (+ lo col)))
+                      (.number (get (.visible r) (+ hi col)))))
+          (set! (mut (.descents r)) col (+ (get (.descents r) col) delta)))))))
+
+(defn reindex! [(r (mut Relation))] (-> void)
+  (clear! (mut (.index r)))
+  (clear! (mut (.descents r)))
+  (set! (.first_key r) -1)
+  (set! (.indexed r) false)
+  (block :index
+    (unless (and (= (.kind r) DURABLE)
+                 (= (.keys r) 1)
+                 (= (get (.types r) 0) val/INTEGER))
+      (return-from :index 0))
+    (for row (range 0 (/ (len (.visible r)) (.width r)))
+      (let [value (get (.visible r) (* row (.width r)))
+            key (.number value)]
+        (unless (fits-index? (load r) value) (return-from :index 0))
+        (set-index-slot! (mut r) key row)
+        (when (or (< (.first_key r) 0) (< key (.first_key r)))
+          (set! (.first_key r) key))))
+    (for _ (range 0 (.width r)) (push! (mut (.descents r)) 0))
+    (for key (range 1 (len (.index r)))
+      (adjust-edge! (mut r)
+                    (key-position (load r) (- key 1))
+                    (key-position (load r) key)
+                    1))
+    (set! (.indexed r) true)
+    0)
+  0)
+
+(defn erase-indexed! [(state (mut State)) (r (mut Relation)) (key val/Value)]
+  (-> void)
+  (let [row (indexed-position (load r) key)
+        number (.number key)]
+    (when (>= row 0)
+      (let [width (.width r)
+            at (* row width)
+            last (- (len (.visible r)) width)
+            rows (slice (.visible r))]
+        (adjust-edge! (mut r) (key-position (load r) (- number 1)) row -1)
+        (adjust-edge! (mut r) row (key-position (load r) (+ number 1)) -1)
+        (roots! (mut state) (subslice rows at (+ at width)) -1)
+        (set-index-slot! (mut r) number -1)
+        (when (!= at last)
+          (set-index-slot! (mut r) (.number (get rows last)) row)
+          (for col (range 0 width)
+            (set! (mut (.visible r)) (+ at col) (get rows (+ last col)))))
+        (for _ (range 0 width) (pop! (mut (.visible r))))
+        (while (and (not (empty? (.index r)))
+                    (= (get (.index r) (- (len (.index r)) 1)) 0))
+          (pop! (mut (.index r))))
+        (cond
+          (empty? (.index r)) (set! (.first_key r) -1)
+          (= number (.first_key r))
+          (while (= (get (.index r) (.first_key r)) 0)
+            (set! (.first_key r) (+ (.first_key r) 1)))
+          :else 0)))))
+
+(defn append-indexed! [(state (mut State))
+                       (r (mut Relation))
+                       (row (slice val/Value))] (-> void)
+  (let [key (get row 0)
+        number (.number key)
+        slot (/ (len (.visible r)) (.width r))]
+    (assert (< (indexed-position (load r) key) 0))
+    (set-index-slot! (mut r) number slot)
+    (when (or (< (.first_key r) 0) (< number (.first_key r)))
+      (set! (.first_key r) number))
+    (roots! (mut state) row 1)
+    (append! (mut (.visible r)) row)
+    (adjust-edge! (mut r) (key-position (load r) (- number 1)) slot 1)
+    (adjust-edge! (mut r) slot (key-position (load r) (+ number 1)) 1)))
+
+(defstruct KeyRange [(first i64) (end i64)])
+
+(defn key-range [(state State) (id i64)] (-> KeyRange)
+  (let [r (get (.relations state) id)
+        end (len (.index r))
+        first (.first_key r)
+        rows (/ (len (.visible r)) (.width r))]
+    (cond
+      (or (not (.optimized state)) (not (.indexed r)))
+      (KeyRange :first -1 :end 0)
+      (= rows 0) (KeyRange :first 0 :end 0)
+      (= rows (- end first)) (KeyRange :first first :end end)
+      :else (KeyRange :first -1 :end 0))))
+
+;; direction is +1 for lower bounds and -1 for upper bounds. The
+;; after-equal flag chooses upper_bound instead of lower_bound.
+(defn narrow-range [(state State)
+                    (id i64)
+                    (keys KeyRange)
+                    (col i64)
+                    (needle val/Value)
+                    (direction i64)
+                    (after-equal bool)] (-> KeyRange)
+  (let [r (get (.relations state) id)]
+    (cond
+      (< (.first keys) 0) keys
+      (or (!= (.kind needle) val/INTEGER) (!= (get (.descents r) col) 0))
+      (KeyRange :first -1 :end 0)
+      :else
+      (let [(mut lo) (.first keys)
+            (mut hi) (.end keys)
+            value (.number needle)]
+        (while (< lo hi)
+          (let [middle (+ lo (/ (- hi lo) 2))
+                slot (key-position r middle)
+                item (.number (get (.visible r) (+ (* slot (.width r)) col)))]
+            (if (or (< item value) (and after-equal (= item value)))
+                (set! lo (+ middle 1))
+                (set! hi middle))))
+        (if (> direction 0)
+            (KeyRange :first lo :end (.end keys))
+            (KeyRange :first (.first keys) :end lo))))))
+
+(defn range-slot [(state State) (id i64) (key i64)] (-> i64)
+  (key-position (get (.relations state) id) key))
+
+(extern qsort
+        :cc
+        (cc/C)
+        [(ptr i64) u64 u64 (fnptr (cc/C) [(ptr i64) (ptr i64)] i32)]
+        (-> void))
+
+(defn slot-order [(a (ptr i64)) (b (ptr i64))] (-> i32)
+  (if (< (load a) (load b)) -1 (if (> (load a) (load b)) 1 0)))
+
+;; A repaired relation can have a different physical row order from key
+;; order. Retain reference evaluation order for observable effect frames.
+(defn range-slots [(state State) (id i64) (keys KeyRange)] (-> (ArrayList i64))
+  (let [r (get (.relations state) id)
+        (mut slots) (ArrayList::new [i64] (.allocator state))
+        (mut previous) -1
+        (mut sorted) true]
+    (for key (range (.first keys) (.end keys))
+      (let [slot (key-position r key)]
+        (when (<= slot previous) (set! sorted false))
+        (push! (mut slots) slot)
+        (set! previous slot)))
+    (unless sorted
+      (qsort (data (slice slots))
+             (primitive/cast u64 (len slots))
+             8
+             (primitive/fnptr-of slot-order)))
+    slots))
+
+(defn byte-key-row [(r Relation) (key val/Value)] (-> i64)
+  (if (val/bytes-kind? (.kind key))
+      (match (get (load (data (.byte_index r))) (val/byte-view key))
+        (Some [row] row)
+        (None [] -1))
+      -1))
+
+(defn ready-index? [(state State) (id i64)] (-> bool)
+  (let [r (get (.relations state) id)]
+    (and (.optimized state) (or (.indexed r) (not (empty? (.byte_index r)))))))
+
+(defn keyed-row [(state State) (relation i64) (key val/Value)] (-> i64)
+  (let [r (get (.relations state) relation)]
+    (cond
+      (.indexed r) (indexed-position r key)
+      (not (empty? (.byte_index r))) (byte-key-row r key)
+      :else
+      (let [at (find-row (slice (.visible r)) (.width r) [key])]
+        (if (< at 0) -1 (/ at (.width r)))))))
+
+(defn append! [(rows (mut (ArrayList val/Value))) (values (slice val/Value))]
+  (-> void)
+  (for value values (push! (mut rows) value)))
+
+(defn insert-row! [(rows (mut (ArrayList val/Value)))
+                   (width i64)
+                   (keys i64)
+                   (value (slice val/Value))] (-> i64)
+  (let [index (find-row (slice rows) width (subslice value 0 keys))]
+    (if (< index 0)
+        (do (append! (mut rows) value) 1)
+        (if (= (find-row (subslice (slice rows) index (+ index width))
+                         width
+                         value)
+               0)
+            0
+            -1))))
+
+(defn merge! [(rows (mut (ArrayList val/Value)))
+              (batch (slice val/Value))
+              (width i64)
+              (keys i64)] (-> i64)
+  (block
+    :merged
+      (let [(mut changed) 0]
+        (for index (range 0 (/ (len batch) width))
+          (let [start (* index width)
+                result
+                  (insert-row! (mut rows)
+                               width
+                               keys
+                               (subslice batch start (+ start width)))]
+            (when (< result 0) (return-from :merged -1))
+            (when (> result 0) (set! changed 1))))
+        changed)))
+
+(defn merge-lattice-row! [(store (ptr lat/Store))
+                          (r Relation)
+                          (rows (mut (ArrayList val/Value)))
+                          (incoming (slice val/Value))
+                          (install bool)] (-> i64)
+  (block
+    :merge
+      (let [width (.width r)
+            prior
+              (find-row (slice rows)
+                        width
+                        (subslice incoming 0 (.keys r)))]
+        (when (< prior 0)
+          (when install (append! (mut rows) incoming))
+          (return-from :merge 1))
+        (let [(mut replacement) (ArrayList::new [val/Value] (.allocator store))
+              (mut changed) false]
+          (defer (free! (mut replacement)))
+          (for col (range 0 width)
+            (let [old (get rows (+ prior col))
+                  next (get incoming col)]
+              (if (< (get (.lattice_fields r) col) 0)
+                  (do
+                    (unless (val/same? old next) (return-from :merge -1))
+                    (push! (mut replacement) old))
+                  (let [a (lat/from-cell old)
+                        b (lat/from-cell next)
+                        result (if (lat/same? a b) a (lat/join! store a b))]
+                    (when (= (.kind result) lat/ERROR) (return-from :merge -1))
+                    (if (lat/same? a result)
+                        (push! (mut replacement) old)
+                        (do
+                          (set! changed true)
+                          (push! (mut replacement) (lat/tuple-cell result))))))))
+          (when (and changed install)
+            (for col (range 0 width)
+              (set! (mut rows) (+ prior col) (get replacement col))))
+          (if changed 1 0)))))
+
+(defn merge-lattice-batch! [(store (ptr lat/Store))
+                            (r (mut Relation))
+                            (batch (slice val/Value))] (-> i64)
+  (block
+    :merge
+      (let [width (.width r)
+            (mut changed) 0]
+        (for start (range 0 (/ (len batch) width))
+          (let [at (* start width)
+                result
+                  (merge-lattice-row! store
+                                      r
+                                      (mut (.visible r))
+                                      (subslice batch at (+ at width))
+                                      true)]
+            (when (< result 0) (return-from :merge -1))
+            (when (> result 0) (set! changed 1))))
+        changed)))
+
+(defn merge-byte-keys! [(state (mut State))
+                        (r (mut Relation))
+                        (batch (slice val/Value))] (-> i64)
+  (block
+    :merged
+      (let [width (.width r)
+            (mut changed) 0
+            index (data (.byte_index r))]
+        (for i (range 0 (/ (len batch) width))
+          (let [start (* i width)
+                value (subslice batch start (+ start width))
+                key (get value 0)
+                prior (byte-key-row (load r) key)]
+            (unless (val/bytes-kind? (.kind key)) (return-from :merged -1))
+            (if (< prior 0)
+                (do
+                  (set! (mut index)
+                        (val/byte-view key)
+                        (/ (len (.visible r)) width))
+                  (roots! (mut state) value 1)
+                  (append! (mut (.visible r)) value)
+                  (set! changed 1))
+                (let [at (* prior width)]
+                  (when (< (find-row (subslice (slice (.visible r))
+                                               at
+                                               (+ at width))
+                                     width
+                                     value)
+                           0)
+                    (return-from :merged -1))))))
+        changed)))
+
+(defn remove-byte-keys! [(state (mut State))
+                         (r (mut Relation))
+                         (batch (slice val/Value))
+                         (exact bool)]
+  (-> void)
+  (let [width (.width r)
+        index (data (.byte_index r))]
+    (for i (range 0 (/ (len batch) width))
+      (let [start (* i width)
+            key (get batch start)
+            prior (byte-key-row (load r) key)]
+        (when (>= prior 0)
+          (let [rows (slice (.visible r))
+                at (* prior width)
+                last (- (len rows) width)]
+            (when (or (not exact)
+                      (= (find-row (subslice rows at (+ at width))
+                                   width
+                                   (subslice batch start (+ start width)))
+                         0))
+              (roots! (mut state) (subslice rows at (+ at width)) -1)
+              (HashMap::remove! (mut index) (val/byte-view key))
+              (when (!= at last)
+                (set! (mut index) (val/byte-view (get rows last)) prior)
+                (for col (range 0 width)
+                  (set! (mut (.visible r)) (+ at col) (get rows (+ last col)))))
+              (for _ (range 0 width) (pop! (mut (.visible r)))))))))))
+
+;; Empty denotes bottom, distinct from every concrete integer.
+(defn merge-values! [(state (mut State))
+                     (r (mut Relation))
+                     (batch (slice val/Value))]
+  (-> i64)
+  (cond
+    (not (empty? (.lattice_fields r)))
+    (merge-lattice-batch! (lattice-store state) (mut r) batch)
+    (= (.kind r) LMAX)
+    (let [(mut changed) 0]
+      (for value batch
+        (assert (= (.kind value) val/INTEGER))
+        (cond
+          (empty? (.visible r))
+          (do (push! (mut (.visible r)) value) (set! changed 1))
+          (val/less? (get (.visible r) 0) value)
+          (do (set! (mut (.visible r)) 0 value) (set! changed 1))))
+      changed)
+    (not (empty? (.byte_index r))) (merge-byte-keys! (mut state) (mut r) batch)
+    :else (merge! (mut (.visible r)) batch (.width r) (.keys r))))
+
+(defn remove-key! [(rows (mut (ArrayList val/Value)))
+                   (width i64)
+                   (key (slice val/Value))] (-> void)
+  (let [at (find-row (slice rows) width key)]
+    (when (>= at 0)
+      (let [last (- (len rows) width)]
+        (for col (range 0 width)
+          (set! (mut rows) (+ at col) (get rows (+ last col))))
+        (for _ (range 0 width) (pop! (mut rows)))))))
+
+(defn remove! [(rows (mut (ArrayList val/Value)))
+               (width i64)
+               (batch (slice val/Value))
+               (keys i64)] (-> void)
+  (for row (range 0 (/ (len batch) width))
+    (let [start (* row width)]
+      (remove-key! (mut rows) width (subslice batch start (+ start keys))))))
+
+(defn types-match? [(schema (slice i64)) (value (slice val/Value))] (-> bool)
+  (block :types
+    (when (empty? schema) (return-from :types true))
+    (unless (= (len schema) (len value)) (return-from :types false))
+    (for i (range 0 (len schema))
+      (let [expected (get schema i)
+            actual (.kind (get value i))]
+        (unless (or (= expected actual)
+                    (and (= expected val/BYTES) (= actual val/OWNED_BYTES)))
+          (return-from :types false))))
+    true))
+
+(defn deliver! [(state (mut State)) (relation i64) (value (slice val/Value))]
+  (-> void)
+  (assert (= (.error state) -1))
+  (let [(mut r) (get (.relations state) relation)]
+    (assert (and (or (= (.kind r) CHANNEL)
+                     (= (.kind r) ADDRESSED)
+                     (= (.kind r) PERIODIC)
+                     (= (.kind r) COMPLETION)
+                     (= (.kind r) STREAM_INPUT)
+                     (= (.kind r) STREAM_END))
+                 (or (= (.kind r) STREAM_INPUT)
+                     (and (= (.kind r) ADDRESSED) (not (empty? (.types r))))
+                     (not (val/has-borrowed? value)))
+                 (= (len value) (.width r))
+                 (types-match? (slice (.types r)) value)
+                 (lattice-row-shape? r value)))
+    (for item value
+      (push! (mut (.incoming r))
+             (if (and (= (.kind r) ADDRESSED) (= (.kind item) val/BYTES))
+                 (own-bytes! (mut state) item)
+                 item)))
+    (set! (mut (.relations state)) relation r)))
+
+(defn lattice-row-shape? [(r Relation) (row (slice val/Value))] (-> bool)
+  (block :shape
+    (unless (empty? (.lattice_fields r))
+      (for i (range 0 (len row))
+        (let [expected (get (.lattice_fields r) i)
+              item (get row i)]
+          (when (if (>= expected 0)
+                    (!= (lat/nominal (lat/from-cell item)) expected)
+                    (= (.kind item) val/LATTICE))
+            (return-from :shape false)))))
+    true))
+
+;; Host insertion at a tick boundary, corresponding to Bud's external <+.
+(defn enqueue! [(state (mut State)) (relation i64) (value (slice val/Value))]
+  (-> void)
+  (assert (= (.error state) -1))
+  (let [(mut r) (get (.relations state) relation)]
+    (assert (empty? (.lattice_fields r)))
+    (assert (and (or (= (.kind r) TABLE) (= (.kind r) SCRATCH))
+                 (not (val/has-borrowed? value))
+                 (= (len value) (.width r))))
+    (append! (mut (.pending r)) value)
+    (set! (mut (.relations state)) relation r)))
+
+(defn lookup [(state State) (name (slice u8))] (-> i64)
+  (block :lookup
+    (for i (range 0 (len (.relations state)))
+      (when (= (.name (get (.relations state) i)) name)
+        (return-from :lookup i)))
+    -1))
+
+(defn emit! [(state (mut State))
+             (relation i64)
+             (op i64)
+             (value (slice val/Value))]
+  (-> void)
+  (let [(mut r) (get (.relations state) relation)]
+    (assert (= (len value) (.width r)))
+    (cond
+      (or (not (types-match? (slice (.types r)) value))
+          (not (lattice-row-shape? r value))
+          (and (val/has-borrowed? value)
+               (not (or (and (= (.kind r) SCRATCH) (= op IMMEDIATE))
+                        (and (stream-effect? (.kind r)) (= op SEND))))))
+      (set! (.error state) relation)
+      (= op IMMEDIATE) (append! (mut (.round r)) value)
+      (= op INSERT)
+      (unless (and (= (.kind r) TABLE)
+                   (not (empty? (.lattice_fields r)))
+                   (= (merge-lattice-row! (lattice-store state)
+                                          r
+                                          (mut (.visible r))
+                                          value
+                                          false)
+                      0))
+        (append! (mut (.pending r)) value))
+      (= op DELETE) (append! (mut (.deletes r)) value)
+      (= op UPSERT)
+      (do
+        (append! (mut (.replaces r)) value)
+        (append! (mut (.pending r)) value))
+      (not (empty? (.lattice_fields r)))
+      (when (< (merge-lattice-row! (lattice-store state)
+                                   r
+                                   (mut (.outgoing r))
+                                   value
+                                   true)
+               0)
+        (set! (.error state) relation))
+      :else
+      (when (< (insert-row! (mut (.outgoing r)) (.width r) (.keys r) value) 0)
+        (set! (.error state) relation)))
+    (set! (mut (.relations state)) relation r)))
+
+;; Only a potential change should request an implicit tick. Explicit ticks
+;; still apply all staged writes and report key conflicts normally.
+(defn deferred-change? [(r Relation)] (-> bool)
+  (block :ready
+    (let [pending (slice (.pending r))
+          current (slice (.visible r))
+          width (.width r)
+          keys (.keys r)]
+      (when (and (!= (.kind r) TABLE) (!= (.kind r) LMAX))
+        (return-from :ready (not (empty? pending))))
+      (for i (range 0 (/ (len pending) width))
+        (let [at (* i width)
+              row (subslice pending at (+ at width))]
+          (if (= (.kind r) LMAX)
+              (when (or (empty? current)
+                        (> (val/int! (get row 0)) (val/int! (get current 0))))
+                (return-from :ready true))
+              (when (if (empty? (.byte_index r))
+                        (< (find-row current width row) 0)
+                        (let [prior (byte-key-row r (get row 0))]
+                          (or (< prior 0)
+                              (< (find-row (subslice current
+                                                     (* prior width)
+                                                     (* (+ prior 1) width))
+                                           width
+                                           row)
+                                 0))))
+                (return-from :ready true)))))
+      (unless (and (empty? (.deletes r)) (empty? (.replaces r)))
+        (for i (range 0 (/ (len current) width))
+          (let [at (* i width)
+                row (subslice current at (+ at width))]
+            (when (and (or (>= (find-row (slice (.deletes r)) width row) 0)
+                           (>= (find-row (slice (.replaces r))
+                                         width
+                                         (subslice row 0 keys))
+                               0))
+                       (< (find-row pending width row) 0))
+              (return-from :ready true))))))
+    false))
+
+(defn runnable? [(state State)] (-> bool)
+  (block :ready
+    (for r (.relations state)
+      (when (or (not (empty? (.incoming r)))
+                (and (= (.kind r) CUSTOM_LATTICE)
+                     (lat/pending? (lattice-store state) (.destination r)))
+                (and (or (not (empty? (.pending r)))
+                         (not (empty? (.deletes r)))
+                         (not (empty? (.replaces r))))
+                     (deferred-change? r)))
+        (return-from :ready true)))
+    false))
+
+(defn begin! [(state (mut State))] (-> bool)
+  (block :begin
+    (when (>= (.error state) 0) (return-from :begin false))
+    (set! (.byte_at state) 0)
+    (for index (range 0 (len (.relations state)))
+      (let [(mut r) (get (.relations state) index)
+            width (.width r)
+            keys (.keys r)]
+        (when (= (.kind r) CUSTOM_LATTICE)
+          (lat/advance! (lattice-store state) (.destination r) true))
+        (unless (or (= (.kind r) TABLE)
+                    (= (.kind r) LMAX)
+                    (= (.kind r) DURABLE))
+          (clear! (mut (.visible r))))
+        (clear! (mut (.outgoing r)))
+        (if (empty? (.byte_index r))
+            (do
+              (remove! (mut (.visible r)) width (slice (.deletes r)) width)
+              (remove! (mut (.visible r)) width (slice (.replaces r)) keys))
+            (do
+              (remove-byte-keys! (mut state) (mut r) (slice (.deletes r)) true)
+              (remove-byte-keys! (mut state)
+                                 (mut r)
+                                 (slice (.replaces r))
+                                 false)))
+        (let [ok
+                (and (>= (merge-values! (mut state)
+                                        (mut r)
+                                        (slice (.pending r)))
+                         0)
+                     (>= (merge-values! (mut state)
+                                        (mut r)
+                                        (slice (.incoming r)))
+                         0))]
+          (clear! (mut (.deletes r)))
+          (clear! (mut (.replaces r)))
+          (clear! (mut (.pending r)))
+          (clear! (mut (.incoming r)))
+          (set! (mut (.relations state)) index r)
+          (unless ok
+            (set! (.error state) index)
+            (return-from :begin false)))))
+    (collect! (mut state))
+    true))
+
+;; One delta round. Rules read a stable snapshot until this merge. A single
+;; set-insertion result drives termination for the finite positive fragment.
+(defn merge-round! [(state (mut State))] (-> bool)
+  (block
+    :merge
+      (let [(mut changed) false]
+        (for index (range 0 (len (.relations state)))
+          (let [(mut r) (get (.relations state) index)
+                result (merge-values! (mut state) (mut r) (slice (.round r)))]
+            (when (and (= (.kind r) CUSTOM_LATTICE)
+                       (lat/advance! (lattice-store state)
+                                     (.destination r)
+                                     false))
+              (set! changed true))
+            (clear! (mut (.round r)))
+            (set! (mut (.relations state)) index r)
+            (when (< result 0)
+              (set! (.error state) index)
+              (return-from :merge false))
+            (when (> result 0) (set! changed true))))
+        changed)))
+
+(defn merge-targets! [(state (mut State)) (targets (slice i64))] (-> bool)
+  (block
+    :merge
+      (let [(mut changed) false]
+        (for index targets
+          (let [(mut r) (get (.relations state) index)]
+            (when (>= (.delta_round state) 0)
+              (set! (.scan_start r) (/ (len (.visible r)) (.width r)))
+              (set! (mut (.relations state)) index r))
+            (when (and (= (.kind r) CUSTOM_LATTICE)
+                       (lat/advance! (lattice-store state)
+                                     (.destination r)
+                                     false))
+              (set! changed true))
+            (unless (empty? (.round r))
+              (let [result
+                      (merge-values! (mut state) (mut r) (slice (.round r)))]
+                (clear! (mut (.round r)))
+                (set! (mut (.relations state)) index r)
+                (when (< result 0)
+                  (set! (.error state) index)
+                  (return-from :merge false))
+                (when (> result 0) (set! changed true))))))
+        changed)))
+
+(defn end! [(state (mut State))] (-> bool)
+  (when (= (.error state) -1) (set! (.time state) (+ (.time state) 1)))
+  (= (.error state) -1))

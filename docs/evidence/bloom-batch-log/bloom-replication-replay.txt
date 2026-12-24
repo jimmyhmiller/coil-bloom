@@ -1,0 +1,5 @@
+160-200: term 1 entry (1,1,101) synced on A and B; no delivered replica reply, commit or client success
+400-450: term 2 leader B confirmed index 1 on C; duplicate success, delayed rejection and stale term 1 append preserved match=1, next=2, commit=0, apply=0
+451-500: stale result could not certify index 2; real term 2 response let B durably commit the prefix through index 2
+525-625: B and C applied indices 1 and 2 in order; B emitted success only after application 2 synced
+640: B reopened the synced commit and applied prefix without reissuing client success

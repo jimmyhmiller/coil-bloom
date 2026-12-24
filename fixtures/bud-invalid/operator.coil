@@ -1,0 +1,5 @@
+(module bud_invalid.operator)
+(import "bud_invalid.bad_operator")
+
+(defn main [] (-> i64)
+  0)

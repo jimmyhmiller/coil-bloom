@@ -1,0 +1,22 @@
+{
+  "events": [
+    {
+      "action": "deliver",
+      "packet": "append:1",
+      "tick": 1
+    },
+    {
+      "action": "drop",
+      "packet": "ack:1",
+      "tick": 2
+    }
+  ],
+  "observable": {
+    "reply_tick": null,
+    "seen_mask": 1
+  },
+  "omissions": [
+    "ack:1"
+  ],
+  "replica_fanout": false
+}

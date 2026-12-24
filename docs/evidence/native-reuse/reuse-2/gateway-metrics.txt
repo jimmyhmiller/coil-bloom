@@ -1,0 +1,6 @@
+tcp_opens broker=0 client=4 raft=6
+produce_profile broker=0 probes=672 probe_ns=354263000 submits=672 submit_ns=8252213000 wire_bytes=22254624 records=21504
+tcp_opens broker=1 client=1 raft=3
+produce_profile broker=1 probes=0 probe_ns=0 submits=0 submit_ns=0 wire_bytes=0 records=0
+tcp_opens broker=2 client=3 raft=9
+produce_profile broker=2 probes=0 probe_ns=0 submits=0 submit_ns=0 wire_bytes=0 records=0

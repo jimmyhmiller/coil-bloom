@@ -1,0 +1,10 @@
+mode=apache producers=4 warmup_records=14247 warmup_seconds=5.002 measurement_records=702594 measurement_seconds=85.001
+records_per_s=8265.702 MiB_per_s=8.0720 p50_ms=0.541 p99_ms=19.259 server_cpu_s=75.200 client_cpu_s=16.379
+producer=0 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.056 producer_queue_max_ms=14.000
+producer=1 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.073 producer_queue_max_ms=45.000
+producer=2 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.073 producer_queue_max_ms=37.000
+producer=3 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.069 producer_queue_max_ms=18.000
+warmup_sync_counters=[5, 35, 0, 5, 2, 0, 0, 0, 0, 0]
+measurement_sync_counters=[63, 570, 0, 63, 0, 0, 0, 0, 0, 0]
+sync_counter_order=fsync,F_FULLFSYNC,dir_fsync,dir_F_FULLFSYNC,matched_fsync,matched_F_FULLFSYNC,wal_openat,wal_close,wal_write,wal_lseek
+full_stock_fetch_exact_records=716841 exact_payload_bytes=734045184 offsets=[0,716841)

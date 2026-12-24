@@ -1,0 +1,152 @@
+(module bloom.bud-net-cli)
+(import "bloom.bud-live" :as live)
+(import "bloom.bud-codec" :as codec)
+(import "bloom.bud-udp" :as udp)
+(import "bloom.bud-value" :as val)
+(import "bloom.bud-wire" :as wire)
+(import "coil.alloc" :use [malloc-allocator])
+(import "coil.os" :as os)
+(import "coil.primitive" :as primitive)
+(import "coil.slice" :use [subslice])
+(import "coil.str" :as str)
+
+(defn arg [(argv (ptr (ptr i8))) (at i64)] (-> (slice u8))
+  (str/from-cstr (load (primitive/index argv at))))
+
+(defn integer [(s (slice u8))] (-> i64)
+  (match (str/parse-int s) (Some [n] n) (None [] (os/exit 64) 0)))
+
+(const BYTE_ARGUMENTS (* codec/BYTE_VALUE_LIMIT wire/ROW_LIMIT))
+
+(defn digit [(byte u8)] (-> i64)
+  (cond
+    (and (>= byte 48) (<= byte 57)) (- (primitive/cast i64 byte) 48)
+    (and (>= byte 97) (<= byte 102)) (- (primitive/cast i64 byte) 87)
+    :else (do (os/exit 64) 0)))
+
+(defn unhex! [(input (slice u8)) (buffer (slice u8))] (-> val/Value)
+  (unless (and (= (% (len input) 2) 0) (<= (/ (len input) 2) (len buffer)))
+    (os/exit 64))
+  (let [(mut out) buffer
+        count (/ (len input) 2)]
+    (for i (range 0 count)
+      (set! (mut out)
+            i
+            (primitive/cast u8
+                            (+ (* 16 (digit (get input (* 2 i))))
+                               (digit (get input (+ (* 2 i) 1)))))))
+    (val/borrowed-bytes (subslice out 0 count))))
+
+(defn report-value! [(out (mut str/StrBuf)) (value val/Value)] (-> void)
+  (cond
+    (= (.kind value) val/TEXT)
+    (let [p (primitive/alloc-stack val/Value)]
+      (store! p value)
+      (str/format! (mut out) " s={}" (val/text-view p)))
+    (val/bytes-kind? (.kind value))
+    (do
+      (str/StrBuf::push-str! (mut out) " x=")
+      (for byte (val/byte-view value)
+        (let [n (primitive/cast i64 byte)
+              digits "0123456789abcdef"]
+          (push! (mut out) (get digits (>> n 4)))
+          (push! (mut out) (get digits (& n 15))))))
+    :else
+    (str/format! (mut out)
+                 " {}={}"
+                 (if (= (.kind value) val/INTEGER) "i" "t")
+                 (.number value)))
+  0)
+
+(defn value [(arg (slice u8)) (scratch (slice u8))] (-> val/Value)
+  (unless (and (>= (len arg) 2) (= (get arg 1) 61)) (os/exit 64))
+  (let [payload (subslice arg 2 (len arg))]
+    (cond
+      (= (get arg 0) 115)
+      (do
+        (when (> (len payload) val/TEXT_LIMIT) (os/exit 64))
+        (val/text payload))
+      (= (get arg 0) 105) (val/integer (integer payload))
+      (= (get arg 0) 116) (val/timestamp (integer payload))
+      (= (get arg 0) 120) (unhex! payload scratch)
+      :else (do (os/exit 64) (val/integer 0)))))
+
+(defn report! [(packet (slice u8)) (expected (slice u8)) (local (slice u8))]
+  (-> bool)
+  (block :report
+    (unless (and (>= (len packet) 7) (= (subslice packet 0 4) "BLM1"))
+      (return-from :report false))
+    (let [(mut r) (codec/Reader :bytes packet :at 4)
+          name (match (codec/string! (mut r)) (Some [s] s) (None [] []))
+          count (codec/next! (mut r))
+          first
+            (match (codec/value! (mut r))
+              (Some [v] v)
+              (None [] (val/integer 0)))
+          (mut out) (str/StrBuf::new (malloc-allocator))]
+      (defer (free! (mut out)))
+      (unless (and (= name expected)
+                   (> count 0)
+                   (<= count wire/ROW_LIMIT)
+                   (val/same? first (val/text local)))
+        (return-from :report false))
+      (str/format! (mut out) "{}" name)
+      (for _ (range 1 count)
+        (match (codec/value! (mut r))
+          (Some [v] (report-value! (mut out) v))
+          (None [] (return-from :report false))))
+      (unless (= (.at r) (len packet)) (return-from :report false))
+      (println "{}" (str out))
+      true)))
+
+(defn main [(argc i32) (argv (ptr (ptr i8)))] (-> i64)
+  (unless (and (>= argc 6) (<= (- argc 5) wire/ROW_LIMIT)) (os/exit 64))
+  (let [local (arg argv 1)
+        remote (arg argv 2)
+        listen (udp/port local)
+        destination (udp/port remote)
+        deadline (+ (live/mono) (integer (arg argv 5)))
+        row
+          (primitive/cast (ptr val/Value)
+                          (primitive/alloc-stack (array val/Value
+                                                        wire/ROW_LIMIT)))
+        byte-scratch
+          (slice::new (primitive/cast (ptr u8)
+                                      (primitive/alloc-stack (array u8
+                                                                    BYTE_ARGUMENTS)))
+                      BYTE_ARGUMENTS)
+        buffer
+          (slice::new (primitive/cast (ptr u8)
+                                      (primitive/alloc-stack (array u8
+                                                                    wire/PACKET_LIMIT)))
+                      wire/PACKET_LIMIT)]
+    (unless (and (> listen 0) (> destination 0)) (os/exit 64))
+    (let [fd (udp/open! listen)]
+      (unless (>= fd 0) (os/exit 71))
+      (defer (os/close fd))
+      (store! row (val/text remote))
+      (for i (range 6 (primitive/cast i64 argc))
+        (let [start (* (- i 6) codec/BYTE_VALUE_LIMIT)]
+          (store! (primitive/index row (- i 5))
+                  (value (arg argv i)
+                         (subslice byte-scratch
+                                   start
+                                   (+ start codec/BYTE_VALUE_LIMIT))))))
+      (let [size
+              (wire/encode! buffer
+                            (arg argv 3)
+                            (slice::new row (- (primitive/cast i64 argc) 5)))]
+        (unless (and (> size 0)
+                     (udp/send! fd destination (subslice buffer 0 size)))
+          (os/exit 71)))
+      (block
+        :reply
+          (loop (let [remaining (- deadline (live/mono))]
+                  (when (<= remaining 0) (return-from :reply 75))
+                  (when (udp/wait! fd remaining)
+                    (let [received (udp/receive! fd buffer)]
+                      (when (and (> received 0)
+                                 (report! (subslice buffer 0 received)
+                                          (arg argv 4)
+                                          local))
+                        (return-from :reply 0))))))))))

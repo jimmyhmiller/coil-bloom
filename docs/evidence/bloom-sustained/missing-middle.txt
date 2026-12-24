@@ -1,0 +1,2 @@
+missing or invalid durable image
+startup rejected a missing middle segment with status 74

@@ -1,0 +1,2 @@
+160-200: term 1 entry (1,1,101) synced on A and B; no delivered replica reply, commit or client success
+current-term guard failed: an older-term majority proposed a commit

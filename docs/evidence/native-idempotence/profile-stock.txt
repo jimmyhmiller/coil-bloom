@@ -1,0 +1,9 @@
+withheld committed response: producer 2 sequence 0 original base offset 0
+original futures retained offsets 0 through 11
+default-idempotent stock Kafka 4.0.0 verified 147 exact records
+leader 1 killed at term 1, automatic retry reached leader 2 at term 2
+transaction, epoch, sequence gap, conflicting repeat, and unknown ID rejected
+retained bytes returned original base offset 0
+retained bytes returned original base offset 0
+cold restart in term 3 rebuilt duplicate history from the journal
+producer 9 started its own sequence zero at offset 147

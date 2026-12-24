@@ -1,0 +1,4 @@
+Split length and split request body stayed pending; ApiVersions v4 received v0-format UNSUPPORTED_VERSION
+Five coalesced frames kept descending correlations 76,75,74,73,-72; broker-only, all-topic, known and unknown Metadata v4 decoded exactly
+Correlation 99 on two connections produced separate ApiVersions and Metadata replies
+Malformed lengths, header, boolean, version and out-of-scope batches closed only their own connections

@@ -1,0 +1,4 @@
+upstream hash j=20 k=15
+upstream pending initial=empty next=5:10
+upstream recursive a=12 b=12 c=12 integer=7 other=-9223372036854775808 size=5
+upstream nested group=15 another=202 integer=33

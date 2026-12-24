@@ -1,0 +1,5 @@
+(module bud_invalid.readonly)
+(import "bud_invalid.bad_readonly")
+
+(defn main [] (-> i64)
+  0)

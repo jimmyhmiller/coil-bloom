@@ -1,0 +1,63 @@
+Check output: /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ZvEBNREU
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ZvEBNREU/bloom-debug
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ZvEBNREU/bloom-release
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ZvEBNREU/bloom-node
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ZvEBNREU/bloom-replay-debug
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ZvEBNREU/bloom-replay
+bound 127.0.0.1:42984
+ticks 81 timers 60 sent 20 received 20 rejected 0 dropped 0 echoes 0
+bound 127.0.0.1:42985
+ticks 40 timers 20 sent 20 received 19 rejected 0 dropped 0 echoes 19
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ZvEBNREU/bloom-net
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ZvEBNREU/bloom-durable-node
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ZvEBNREU/bloom-vote-node
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ZvEBNREU/bloom-receipts-debug
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ZvEBNREU/bloom-receipts
+a wrong token, wrong value, or missing paired receipt withheld the positive reply
+missing or invalid durable image
+answer i=1 i=1 s=original i=10
+answer i=3 i=2 s=original i=10
+answer i=5 i=2 s=published i=40
+answer i=6 i=0 s=refused i=60
+answer i=7 i=2 s=published i=40
+answer i=15 i=0 s=left i=90
+answer i=17 i=2 s=published i=40
+answer i=8 i=1 s=retried i=80
+missing or invalid durable image
+missing or invalid durable image
+both SIGKILL cuts withheld replies; the two durable relations reloaded atomically
+vote_answer i=3 i=2 i=0
+vote_answer i=4 i=3 i=0
+vote_answer i=5 i=3 i=0
+vote_answer i=6 i=3 i=0
+vote_answer i=8 i=3 i=1
+vote_answer i=9 i=3 i=0
+vote_answer i=10 i=3 i=1
+vote_answer i=11 i=4 i=1
+vote_answer i=12 i=4 i=0
+vote_answer i=13 i=4 i=0
+vote_answer i=14 i=4 i=1
+compiled RequestVote preserved term and candidate across restarts and withheld a grant on storage failure
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/binding.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/binding.bloom:6:29: unbound tuple variable
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/operator.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/operator.bloom:5:10: asynchronous merge requires a channel target or persistence effect, and both require <~
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/width.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/width.bloom:5:12: tuple width does not match collection
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/schema.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/schema.bloom:2:28: duplicate column
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/negation.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/negation.bloom:7:23: same-tick dependency cycle through negation or aggregation or value generation
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/aggregate.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/aggregate.bloom:5:13: same-tick dependency cycle through negation or aggregation or value generation
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/parse.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/parse.bloom:5:7: expected one of character in class, '<+-', '<-+', '<=', '<+', '<-', '<~'
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/location.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/location.bloom:2:3: addressed channel requires one @ column
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/readonly.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/readonly.bloom:5:3: periodic collection is read-only
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/duration.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/duration.bloom:2:21: period requires whole milliseconds
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/include.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/include.bloom:3:11: include requires an earlier module in this file
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/growth.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/growth.bloom:5:14: same-tick dependency cycle through negation or aggregation or value generation
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/direct-write.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/direct-write.bloom:5:3: durable collection requires a persist effect
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/fake-receipt.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/fake-receipt.bloom:6:3: persistence completion is read-only
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/persist-target.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/persist-target.bloom:3:20: persist requires a durable target
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/persist-type.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/persist-type.bloom:2:29: expected i64, text, or time
+Bud syntax: recursive closure, tick isolation, deferred updates, asynchronous boundary, stratified notin/argmin, upstream RescanNotInMix and TemporalBudTest, keyed conflicts and BloomL lmax passed
+A mono=25 wall=1000 timer=0 ping=sent
+B mono=75 ping=held malformed_and_wrong_destination=rejected
+B mono=125 timer_events=1 delayed_input_copies=2 visible_pings=1 outgoing_pongs=1
+B mono=150 cross_tick_duplicate=visible outgoing_pongs=1
+A mono=175 wall=900 delayed_echo=1 original_timestamp=1000
+A replayed_echo=1 persistent_seen=1

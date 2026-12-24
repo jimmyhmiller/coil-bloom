@@ -1,0 +1,95 @@
+(module bloom.bud-udp)
+(import "coil.cc" :as cc)
+(import "coil.os" :as os)
+(import "coil.primitive" :as primitive)
+(import "coil.selectors" :as select)
+(import "coil.slice" :use [subslice])
+
+(defstruct Address [(bytes (array u8 16))])
+
+(extern socket :cc (cc/C) [i32 i32 i32] (-> i32))
+
+(extern bind :cc (cc/C) [i32 (ptr u8) u32] (-> i32))
+
+(extern sendto :cc (cc/C) [i32 (ptr u8) isize i32 (ptr u8) u32] (-> isize))
+
+(extern recv :cc (cc/C) [i32 (ptr u8) isize i32] (-> isize))
+
+(defn port [(endpoint (slice u8))] (-> i64)
+  (block :port
+    (unless (and (> (len endpoint) 10)
+                 (<= (len endpoint) 15)
+                 (!= (get endpoint 10) 48)
+                 (= (subslice endpoint 0 10) "127.0.0.1:"))
+      (return-from :port -1))
+    (let [(mut result) 0]
+      (for i (range 10 (len endpoint))
+        (let [digit (- (primitive/cast i64 (get endpoint i)) 48)]
+          (unless (and (>= digit 0) (<= digit 9)) (return-from :port -1))
+          (set! result (+ (* result 10) digit))))
+      (if (and (> result 0) (<= result 65535)) result -1))))
+
+(defn address [(port i64)] (-> Address)
+  (Address
+    :bytes
+      [(os/os-pick 2 16 16)
+       (os/os-pick 0 2 2)
+       (primitive/cast u8 (>> port 8))
+       (primitive/cast u8 port)
+       127
+       0
+       0
+       1
+       0
+       0
+       0
+       0
+       0
+       0
+       0
+       0]))
+
+(defn open! [(local i64)] (-> i32)
+  (assert (and (> local 0) (<= local 65535)))
+  (let [fd (socket 2 2 0)
+        addr (primitive/alloc-stack Address)]
+    (if (< fd 0)
+        -1
+        (do
+          (store! addr (address local))
+          (if (and (= (os/fcntl fd 2 1) 0)
+                   (= (os/fcntl fd 4 (os/os-pick 2048 4 4)) 0)
+                   (= (bind fd (primitive/cast (ptr u8) addr) 16) 0))
+              fd
+              (do (os/close fd) -1))))))
+
+(defn wait! [(fd i32) (milliseconds i64)] (-> bool)
+  (let [watch (primitive/alloc-stack select/PollFd)]
+    (store! watch
+            (select/PollFd
+              :fd fd
+              :events 1
+              :revents 0))
+    (let [rc (select/poll-fds watch 1 (primitive/cast i32 milliseconds))]
+      (assert (or (>= rc 0) (= (os/errno) 4)))
+      (and (> rc 0) (!= (& (.revents (load watch)) 1) 0)))))
+
+(defn receive! [(fd i32) (buffer (slice u8))] (-> i64)
+  (primitive/cast i64
+                  (recv fd (data buffer) (primitive/cast isize (len buffer)) 0)))
+
+(defn peek! [(fd i32) (buffer (slice u8))] (-> i64)
+  (primitive/cast i64
+                  (recv fd (data buffer) (primitive/cast isize (len buffer)) 2)))
+
+(defn send! [(fd i32) (destination i64) (packet (slice u8))] (-> bool)
+  (let [addr (primitive/alloc-stack Address)]
+    (store! addr (address destination))
+    (= (primitive/cast i64
+                       (sendto fd
+                               (data packet)
+                               (primitive/cast isize (len packet))
+                               0
+                               (primitive/cast (ptr u8) addr)
+                               16))
+       (len packet))))

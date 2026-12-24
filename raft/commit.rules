@@ -1,0 +1,13 @@
+# Grounded for one candidate index in one leader term.
+fact candidate(index);
+input matched(a) at 0;
+input matched(b) at 0;
+input matched(c) at 0;
+input current(index) at 0;
+
+majority(index) :- matched(a), matched(b).
+majority(index) :- matched(a), matched(c).
+majority(index) :- matched(b), matched(c).
+eligible(index) :- candidate(index), majority(index), current(index).
+
+require eligible(index) when candidate(index) at 0;

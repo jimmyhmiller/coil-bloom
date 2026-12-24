@@ -1,0 +1,29 @@
+Check output: /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ImTolyRk
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ImTolyRk/bloom-debug
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ImTolyRk/bloom-release
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ImTolyRk/bloom-node
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ImTolyRk/bloom-replay-debug
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.ImTolyRk/bloom-replay
+bound 127.0.0.1:44887
+ticks 81 timers 60 sent 20 received 20 rejected 0 dropped 0 echoes 0
+bound 127.0.0.1:44888
+ticks 40 timers 20 sent 20 received 19 rejected 0 dropped 0 echoes 19
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/binding.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/binding.bloom:6:29: unbound tuple variable
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/operator.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/operator.bloom:5:10: asynchronous merge requires a channel target, and channels require <~
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/width.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/width.bloom:5:12: tuple width does not match collection
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/schema.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/schema.bloom:2:28: duplicate column
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/negation.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/negation.bloom:7:23: same-tick dependency cycle through negation or aggregation or value generation
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/aggregate.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/aggregate.bloom:5:13: same-tick dependency cycle through negation or aggregation or value generation
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/parse.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/parse.bloom:5:7: expected one of character in class, '<+-', '<-+', '<=', '<+', '<-', '<~'
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/location.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/location.bloom:2:3: addressed channel requires one @ column
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/readonly.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/readonly.bloom:5:3: periodic collection is read-only
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/duration.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/duration.bloom:2:21: period requires whole milliseconds
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/include.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/include.bloom:3:11: include requires an earlier module in this file
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/growth.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/growth.bloom:5:14: same-tick dependency cycle through negation or aggregation or value generation
+Bud syntax: recursive closure, tick isolation, deferred updates, asynchronous boundary, stratified notin/argmin, upstream RescanNotInMix and TemporalBudTest, keyed conflicts and BloomL lmax passed
+A mono=25 wall=1000 timer=0 ping=sent
+B mono=75 ping=held malformed_and_wrong_destination=rejected
+B mono=125 timer_events=1 delayed_input_copies=2 visible_pings=1 outgoing_pongs=1
+B mono=150 cross_tick_duplicate=visible outgoing_pongs=1
+A mono=175 wall=900 delayed_echo=1 original_timestamp=1000
+A replayed_echo=1 persistent_seen=1

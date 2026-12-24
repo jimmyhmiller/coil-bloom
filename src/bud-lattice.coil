@@ -1,0 +1,370 @@
+(module bloom.bud-lattice)
+(import "bloom.bud-value" :as val)
+(import "coil.alloc" :as alloc :use [Allocator])
+(import "coil.arraylist" :use [ArrayList])
+(import "coil.cc" :as cc)
+(import "coil.primitive" :as primitive)
+
+(const NIL 0)
+
+(const INTEGER 1)
+
+(const TEXT 2)
+
+(const MAP 3)
+
+(const WRAPPED 4)
+
+(const ERROR 5)
+
+(defstruct Value [(kind i64) (bits i64)])
+
+(defstruct Node
+  [(marked bool)
+   (nominal i64)
+   (text val/Value)
+   (cells (ArrayList Value))])
+
+(defstruct Lattice
+  [(name (slice u8))
+   (bottom Value)
+   (carrier i64)
+   (merge (fnptr (cc/C) [(ptr u8) Value Value] Value))])
+
+(defstruct Slot [(nominal i64) (current Value) (round Value) (pending Value)])
+
+(defstruct Store
+  [(allocator (dyn Allocator))
+   (nodes (ArrayList (slice Node)))
+   (classes (ArrayList Lattice))
+   (slots (ArrayList Slot))])
+
+(defn create [(allocator (dyn Allocator))] (-> Store)
+  (Store
+    :allocator allocator
+    :nodes (ArrayList::new [(slice Node)] allocator)
+    :classes (ArrayList::new [Lattice] allocator)
+    :slots (ArrayList::new [Slot] allocator)))
+
+(defn nil-value [] (-> Value)
+  (Value :kind NIL :bits 0))
+
+(defn invalid [] (-> Value)
+  (Value :kind ERROR :bits 0))
+
+(defn integer [(n i64)] (-> Value)
+  (Value :kind INTEGER :bits n))
+
+(defn heap-value? [(value Value)] (-> bool)
+  (or (= (.kind value) TEXT) (= (.kind value) MAP) (= (.kind value) WRAPPED)))
+
+(defn node [(value Value)] (-> (ptr Node))
+  (assert (heap-value? value))
+  (primitive/cast (ptr Node) (.bits value)))
+
+(defn fresh! [(store (ptr Store))
+              (kind i64)
+              (nominal i64)
+              (text val/Value)
+              (cells (ArrayList Value))] (-> Value)
+  (let [(mut memory)
+          (match (alloc/alloc [Node] (.allocator store) 1)
+            (Some [item] item)
+            (None [] (assert false) []))]
+    (set! (mut memory)
+          0
+          (Node
+            :marked false
+            :nominal nominal
+            :text text
+            :cells cells))
+    (push! (mut (.nodes store)) memory)
+    (Value :kind kind :bits (primitive/cast i64 (data memory)))))
+
+(defn from-atom! [(store (ptr Store)) (item val/Value)] (-> Value)
+  (cond
+    (= (.kind item) val/INTEGER) (integer (val/int! item))
+    (= (.kind item) val/TEXT)
+    (fresh! store TEXT -1 item (ArrayList::new [Value] (.allocator store)))
+    :else (invalid)))
+
+(defn atom [(item Value)] (-> (Option val/Value))
+  (cond
+    (= (.kind item) INTEGER) (Some (val/integer (.bits item)))
+    (= (.kind item) TEXT) (Some (.text (node item)))
+    :else (None)))
+
+(defn nominal [(item Value)] (-> i64)
+  (if (= (.kind item) WRAPPED) (.nominal (node item)) -1))
+
+(defn tuple-cell [(item Value)] (-> val/Value)
+  ;; Preserve invalid lifts as null handles so the row validator can reject
+  ;; them before publication.
+  (let [(mut cell) (zeroed val/Value)]
+    (set! (.kind cell) val/LATTICE)
+    (when (= (.kind item) WRAPPED) (set! (.number cell) (.bits item)))
+    cell))
+
+(defn from-cell [(item val/Value)] (-> Value)
+  (if (and (= (.kind item) val/LATTICE) (!= (.number item) 0))
+      (Value :kind WRAPPED :bits (.number item))
+      (invalid)))
+
+(defn reveal [(item Value)] (-> Value)
+  (if (= (.kind item) WRAPPED) (get (.cells (node item)) 0) (invalid)))
+
+(defn key? [(key Value)] (-> bool)
+  (or (= (.kind key) INTEGER) (= (.kind key) TEXT)))
+
+(defn same-key? [(a Value) (b Value)] (-> bool)
+  (and (= (.kind a) (.kind b))
+       (if (= (.kind a) TEXT)
+           (val/same? (.text (node a)) (.text (node b)))
+           (= (.bits a) (.bits b)))))
+
+(defn find-key [(cells (slice Value)) (key Value)] (-> i64)
+  (block :find
+    (for i (range 0 (/ (len cells) 2))
+      (when (same-key? (get cells (* i 2)) key)
+        (return-from :find (* i 2))))
+    -1))
+
+(defn at [(map Value) (key Value)] (-> Value)
+  (if (and (= (.kind map) MAP) (key? key))
+      (let [cells (slice (.cells (node map)))
+            at (find-key cells key)]
+        (if (< at 0) (nil-value) (get cells (+ at 1))))
+      (invalid)))
+
+(defn size [(map Value)] (-> Value)
+  (if (= (.kind map) MAP)
+      (integer (/ (len (.cells (node map))) 2))
+      (invalid)))
+
+(defn same? [(left Value) (right Value)] (-> bool)
+  (cond
+    (!= (.kind left) (.kind right)) false
+    (= (.bits left) (.bits right)) true
+    (= (.kind left) TEXT) (same-key? left right)
+    (= (.kind left) WRAPPED)
+    (and (= (nominal left) (nominal right))
+         (same? (reveal left) (reveal right)))
+    (= (.kind left) MAP)
+    (block :map
+      (let [a (slice (.cells (node left)))
+            b (slice (.cells (node right)))]
+        (unless (= (len a) (len b)) (return-from :map false))
+        (for i (range 0 (/ (len a) 2))
+          (let [at (find-key b (get a (* i 2)))]
+            (unless (and (>= at 0)
+                         (same? (get a (+ (* i 2) 1)) (get b (+ at 1))))
+              (return-from :map false)))))
+      true)
+    :else false))
+
+(defn put! [(cells (mut (ArrayList Value))) (key Value) (value Value)] (-> void)
+  (let [at (find-key (slice cells) key)]
+    (if (>= at 0)
+        (set! (mut cells) (+ at 1) value)
+        (do (push! (mut cells) key) (push! (mut cells) value)))))
+
+(defn map! [(store (ptr Store)) (pairs (slice Value))] (-> Value)
+  (assert (= (% (len pairs) 2) 0))
+  (block
+    :map
+      (let [(mut cells) (ArrayList::new [Value] (.allocator store))]
+        (for i (range 0 (/ (len pairs) 2))
+          (let [key (get pairs (* i 2))
+                value (get pairs (+ (* i 2) 1))]
+            (unless (and (key? key) (!= (.kind value) ERROR))
+              (free! (mut cells))
+              (return-from :map (invalid)))
+            (put! (mut cells) key value)))
+        (fresh! store MAP -1 (val/integer 0) cells))))
+
+(defn merge-map! [(store (ptr Store))
+                  (a Value)
+                  (b Value)
+                  (collision (fnptr (cc/C) [(ptr u8) Value Value Value] Value))]
+  (-> Value)
+  (block :union
+    (unless (and (= (.kind a) MAP) (= (.kind b) MAP))
+      (return-from :union (invalid)))
+    (let [(mut cells) (ArrayList::new [Value] (.allocator store))
+          right (slice (.cells (node b)))]
+      (for v (.cells (node a)) (push! (mut cells) v))
+      (for i (range 0 (/ (len right) 2))
+        (let [key (get right (* i 2))
+              value (get right (+ (* i 2) 1))
+              found (find-key (slice cells) key)]
+          (if (< found 0)
+              (do (push! (mut cells) key) (push! (mut cells) value))
+              (let [merged
+                      (primitive/call-ptr collision
+                                          (primitive/cast (ptr u8) store)
+                                          key
+                                          (get cells (+ found 1))
+                                          value)]
+                (when (= (.kind merged) ERROR)
+                  (free! (mut cells))
+                  (return-from :union merged))
+                (set! (mut cells) (+ found 1) merged)))))
+      (fresh! store MAP -1 (val/integer 0) cells))))
+
+(defn extremum [(values (slice Value)) (maximum bool)] (-> Value)
+  (block
+    :extrema
+      (let [(mut best) (nil-value)]
+        (for candidate values
+          (unless (= (.kind candidate) NIL)
+            (unless (= (.kind candidate) INTEGER)
+              (return-from :extrema (invalid)))
+            (when (or (= (.kind best) NIL)
+                      (if maximum
+                          (> (.bits candidate) (.bits best))
+                          (< (.bits candidate) (.bits best))))
+              (set! best candidate))))
+        best)))
+
+(defn wrap! [(store (ptr Store)) (type i64) (raw Value)] (-> Value)
+  (let [(mut cells) (ArrayList::new [Value] (.allocator store))]
+    (push! (mut cells) raw)
+    (fresh! store WRAPPED type (val/integer 0) cells)))
+
+(defn register! [(store (ptr Store))
+                 (name (slice u8))
+                 (raw Value)
+                 (carrier i64)
+                 (merge (fnptr (cc/C) [(ptr u8) Value Value] Value))] (-> void)
+  (let [bottom (wrap! store (len (.classes store)) raw)]
+    (push! (mut (.classes store))
+           (Lattice
+             :name name
+             :bottom bottom
+             :carrier carrier
+             :merge merge))))
+
+(defn wire-name [(store (ptr Store)) (type i64)] (-> (slice u8))
+  (.name (get (.classes store) type)))
+
+(defn wire-type [(store (ptr Store)) (name (slice u8))] (-> i64)
+  (block :find
+    (for i (range 0 (len (.classes store)))
+      (when (= (wire-name store i) name) (return-from :find i)))
+    -1))
+
+(defn discard-since! [(store (ptr Store)) (checkpoint i64)] (-> void)
+  (while (> (len (.nodes store)) checkpoint)
+    (let [last (get (.nodes store) (- (len (.nodes store)) 1))]
+      (pop! (mut (.nodes store)))
+      (release-node! store last))))
+
+(defn bottom [(store (ptr Store))
+              (type i64)] (-> Value)
+  (.bottom (get (.classes store) type)))
+
+(defn lift! [(store (ptr Store)) (type i64) (raw Value)] (-> Value)
+  (let [class (get (.classes store) type)]
+    (cond
+      (= (.kind raw) NIL) (.bottom class)
+      (= (.kind raw) WRAPPED) (if (= (nominal raw) type) raw (invalid))
+      (or (= (.kind raw) ERROR)
+          (and (>= (.carrier class) 0) (!= (.kind raw) (.carrier class))))
+      (invalid)
+      :else (wrap! store type raw))))
+
+(defn join! [(store (ptr Store)) (a Value) (b Value)] (-> Value)
+  (let [type (nominal a)]
+    (if (and (>= type 0) (= type (nominal b)))
+        (let [merged
+                (primitive/call-ptr (.merge (get (.classes store) type))
+                                    (primitive/cast (ptr u8) store)
+                                    a
+                                    b)]
+          (if (= (nominal merged) type) merged (invalid)))
+        (invalid))))
+
+(defn declare! [(store (ptr Store)) (type i64)] (-> i64)
+  (let [id (len (.slots store))]
+    (push! (mut (.slots store))
+           (Slot
+             :nominal type
+             :current (bottom store type)
+             :round (nil-value)
+             :pending (nil-value)))
+    id))
+
+(defn current [(store (ptr Store)) (id i64)] (-> Value)
+  (.current (get (.slots store) id)))
+
+(defn stage! [(store (ptr Store)) (id i64) (deferred bool) (raw Value)]
+  (-> bool)
+  (let [(mut slot) (get (.slots store) id)
+        value (lift! store (.nominal slot) raw)
+        prior (if deferred (.pending slot) (.round slot))
+        joined
+          (if (= (.kind prior) NIL)
+              (join! store (.current slot) value)
+              (join! store prior value))]
+    (if (= (.kind joined) ERROR)
+        false
+        (do
+          (if deferred
+              (set! (.pending slot) joined)
+              (set! (.round slot) joined))
+          (set! (mut (.slots store)) id slot)
+          true))))
+
+(defn pending? [(store (ptr Store)) (id i64)] (-> bool)
+  (let [slot (get (.slots store) id)]
+    (and (!= (.kind (.pending slot)) NIL)
+         (not (same? (.pending slot) (.current slot))))))
+
+(defn advance! [(store (ptr Store)) (id i64) (deferred bool)] (-> bool)
+  (let [(mut slot) (get (.slots store) id)
+        staged (if deferred (.pending slot) (.round slot))]
+    (if (= (.kind staged) NIL)
+        false
+        (let [changed (not (same? staged (.current slot)))]
+          (when changed (set! (.current slot) staged))
+          (if deferred
+              (set! (.pending slot) (nil-value))
+              (set! (.round slot) (nil-value)))
+          (set! (mut (.slots store)) id slot)
+          changed))))
+
+(defn mark! [(value Value)] (-> void)
+  (when (heap-value? value)
+    (let [n (node value)]
+      (unless (.marked n)
+        (set! (.marked n) true)
+        (for child (.cells n) (mark! child))))))
+
+(defn release-node! [(store (ptr Store)) (memory (slice Node))] (-> void)
+  (free! (mut (.cells (data memory))))
+  (alloc/free (.allocator store) memory))
+
+;; Only run at compiled rule boundaries, with generated temporaries dead.
+(defn collect! [(store (ptr Store))] (-> void)
+  (for class (.classes store) (mark! (.bottom class)))
+  (for slot (.slots store)
+    (mark! (.current slot))
+    (mark! (.round slot))
+    (mark! (.pending slot)))
+  (let [(mut kept) 0]
+    (for i (range 0 (len (.nodes store)))
+      (let [memory (get (.nodes store) i)
+            n (data memory)]
+        (if (.marked n)
+            (do
+              (set! (.marked n) false)
+              (set! (mut (.nodes store)) kept memory)
+              (set! kept (+ kept 1)))
+            (release-node! store memory))))
+    (while (> (len (.nodes store)) kept) (pop! (mut (.nodes store))))))
+
+(defn release! [(store (ptr Store))] (-> void)
+  (for memory (.nodes store) (release-node! store memory))
+  (free! (mut (.nodes store)))
+  (free! (mut (.classes store)))
+  (free! (mut (.slots store))))

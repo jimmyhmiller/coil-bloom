@@ -1,0 +1,6 @@
+160-171: two persisted self-votes, cross-requests denied, third member unreachable, no leader
+350-363: later request overtook term 1; duplicate self, duplicate refusals and stale grants made no quorum
+365-367: one distinct remote grant elected the leader; replayed copies added no votes
+374-375: reopened the third member's synced store and refused a different same-term candidate
+550-575: a higher-term candidate forced the old leader to persist term 3 and stop heartbeats
+560-575: a rejected heartbeat carrying term 4 also forced a leader to persist and step down

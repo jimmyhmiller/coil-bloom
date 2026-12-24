@@ -1,0 +1,2 @@
+ 9:10  up 11 days,  7:38, 3 users, load averages: 91.22 93.08 99.51
+ 9:10  up 11 days,  7:38, 3 users, load averages: 100.35 95.13 100.04

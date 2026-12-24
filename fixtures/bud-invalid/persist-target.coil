@@ -1,0 +1,5 @@
+(module bud_invalid.persist_target)
+(import "bud_invalid.bad_persist_target")
+
+(defn main [] (-> i64)
+  0)

@@ -1,0 +1,6 @@
+node-0 segments=41 bytes=20999979 max_segment=520922
+node-1 segments=41 bytes=20997735 max_segment=520754
+node-2 segments=41 bytes=21058935 max_segment=521876
+node-3 segments=41 bytes=21045079 max_segment=521922
+node-4 segments=41 bytes=20987347 max_segment=520958
+node-5 segments=41 bytes=20984389 max_segment=524271

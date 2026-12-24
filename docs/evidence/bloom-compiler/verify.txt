@@ -1,0 +1,61 @@
+Check output: /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.jwkOXBYM
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.jwkOXBYM/native-raft
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.jwkOXBYM/native-raftctl
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.jwkOXBYM/native-bytes
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.jwkOXBYM/native-raft-cut
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.jwkOXBYM/native-raft-replay
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.jwkOXBYM/native-raft-trace
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.jwkOXBYM/native-raft-mutation
+./cluster-check.sh: line 87: 32127 Abort trap: 6           ( cd "$scratch/$id"; exec /usr/bin/env -i PATH=/nonexistent "$binary" "$id" "${ports[@]}" ) >> "$scratch/node-$id.log" 2>&1
+Native Raft byte commit/recovery, strict-sync cut, replay, provenance equivalence and mutation passed
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.jwkOXBYM/native-kafka
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.jwkOXBYM/native-kafka-trace
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.jwkOXBYM/native-kafka-cut
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.jwkOXBYM/native-kafka-channel-check
+./kafka-check.sh: line 29: 33058 Killed: 9               ( cd "$scratch/$id"; exec /usr/bin/env -i PATH=/nonexistent "$raft" "$id" "${raft_ports[@]}" ) >> "$scratch/raft-$id" 2>&1
+Raft leader 2 killed at term 1 and replaced by 0 at term 2
+Raft leader 1 killed at term 1 and replaced by 0 at term 2
+Raft leader 0 killed at term 1 and replaced by 1 at term 2
+Native Kafka 4.0.0 produce, fetch, late-reply reconnect, lost-reply idempotence, cold restart, captured ISR and fresh/reuse/trace equivalence passed
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.jwkOXBYM/bloom-debug
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.jwkOXBYM/bloom-release
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/binding.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/binding.bloom:6:29: unbound tuple variable
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/operator.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/operator.bloom:5:10: asynchronous merge requires a channel target, and channels require <~
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/width.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/width.bloom:5:12: tuple width does not match collection
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/schema.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/schema.bloom:2:28: duplicate column
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/negation.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/negation.bloom:7:23: same-tick dependency cycle through negation or aggregation
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/aggregate.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/aggregate.bloom:5:13: same-tick dependency cycle through negation or aggregation
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/parse.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/bud-invalid/parse.bloom:5:7: expected one of character in class, '<+-', '<-+', '<=', '<+', '<-', '<~'
+Bud syntax: recursive closure, tick isolation, deferred updates, asynchronous boundary, stratified notin/argmin, keyed conflicts and BloomL lmax passed
+Validated 234 observations and exhaustive bottom/ACI across Permissions, Diamond
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/invalid/bad.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/invalid/bad.bloom:5:10: join entry is outside the carrier
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/invalid/not-associative.bloom' with reader 'bloom.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/fixtures/invalid/not-associative.bloom:1:9: join must be associative
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.jwkOXBYM/rules-plain
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.jwkOXBYM/rules-trace
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/rules/fixtures/cycle.rules' with reader 'ground.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/rules/fixtures/cycle.rules:2:1: recursive rules are outside this fragment
+broken budget 1: 4/7 violations
+broken budget 2: 18/22 violations
+fixed budget 1: 0/7 violations
+fixed budget 2: 12/22 violations
+Guest rules: AND/OR search, exhaustive cross-check, replay and plain/trace equivalence passed
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.jwkOXBYM/quorum
+Hand-fed transport experiment and replay passed
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.jwkOXBYM/native-node
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.jwkOXBYM/native-seeded
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.jwkOXBYM/native-crash
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.jwkOXBYM/native-inspect
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/native/invalid.flow' with reader 'native.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/native/invalid.flow:3:10: unbound variable
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.jwkOXBYM/native-mutant
+Native guest RequestVote, effect ordering, lineage and restart passed
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.jwkOXBYM/vote
+4116 native vote comparisons, three localhost voters, and process crash/restart passed
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.jwkOXBYM/raft-core
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.jwkOXBYM/raft-mutant
+16 guest decision cases, heartbeat commit cap, and trace monitor rejection passed
+section-5.4.2.json: 24 steps, matching normal and traced replies
+conflict.json: 14 steps, matching normal and traced replies
+guest mutation rejected: old-term entry must stay pending after majority: expected {'status': 'pending'}, observed {'status': 'applied', 'value': 11}
+27 deterministic steps, including message loss, reply delay and rejoin
+live election, heartbeat, append, leader kill, failover and catch-up passed
+Byte batches: strict acceptance, majority apply, exact collision rejection, restart, and partition offsets passed
+Stock Kafka 4.0.0 produce, fetch, failover and wire rejection passed

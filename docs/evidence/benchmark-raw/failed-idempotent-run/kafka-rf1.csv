@@ -1,0 +1,2 @@
+workload,record_bytes,1024,topics,10,partitions_per_topic,12,producers,4,consumers,4,warmup_records,32768,measured_records,262144
+schema,phase,name,records,record_bytes,wall_ns,client_cpu_ns,data_io_calls,user_copy_calls,heap_allocations,sync_calls,broker_cpu_ns

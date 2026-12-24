@@ -1,0 +1,19 @@
+state do
+  table :store, [:key] => [:val]
+  scratch :observed, [:key] => [:val]
+  loopback :updates, [:key] => [:val]
+  loopback :removals, [:key] => [:val]
+  loopback :additions, [:key] => [:val]
+end
+
+bootstrap do
+  store <= [[1, 10], [2, 20]]
+end
+
+bloom do
+  store <- removals
+  store <+- updates
+  observed <= store
+  store <+ additions
+  updates <~ [[1, 11]]
+end

@@ -1,0 +1,38 @@
+[package]
+name = "bloom"
+entry = "src/main.coil"
+source-roots = ["src"]
+
+[dependencies]
+lang-kit = { path = "../lang-kit" }
+
+[readers]
+".bloom" = "bloom.reader"
+
+[modules]
+"bloom.wal_capacity" = "fixtures/bud/wal-capacity.bloom"
+"bloom.permissions" = "fixtures/permissions.bloom"
+"bloom.diamond" = "fixtures/diamond.bloom"
+"bloom.paths" = "fixtures/bud/paths.bloom"
+"bloom.bounded_growth" = "fixtures/bud/bounded-growth.bloom"
+"bloom.temporal" = "fixtures/bud/temporal.bloom"
+"bloom.maximum" = "fixtures/bud/max.bloom"
+"bloom.custom_lattice" = "fixtures/bud/custom-lattice.bloom"
+"bloom.lattice_fields" = "fixtures/bud/lattice-fields.bloom"
+"bloom.lattice_field_routing" = "fixtures/bud/lattice-field-routing.bloom"
+"bloom.lattice_channel" = "fixtures/bud/lattice-channel.bloom"
+"bloom.quorum_provenance" = "fixtures/bud/quorum-provenance.bloom"
+"bloom.absence" = "fixtures/bud/absence.bloom"
+"bloom.tickle_count" = "fixtures/bud/tickle.bloom"
+"bloom.minimum" = "fixtures/bud/minimum.bloom"
+"bloom.heartbeat" = "fixtures/bud/heartbeat.bloom"
+"bloom.rescan" = "fixtures/bud/rescan.bloom"
+"bloom.periodic_test" = "fixtures/bud/periodic.bloom"
+"bloom.durable_pairs" = "fixtures/bud/durable.bloom"
+"bloom.request_vote" = "fixtures/bud/request-vote.bloom"
+"bloom.election" = "fixtures/bud/election.bloom"
+"bloom.kafka_wire" = "fixtures/bud/kafka-wire.bloom"
+"bloom.stream_lifetime" = "fixtures/bud/stream-lifetime.bloom"
+"bloom.composite_join" = "fixtures/bud/composite-join.bloom"
+"bloom.three_join" = "fixtures/bud/three-join.bloom"
+"bloom.wide_channel" = "fixtures/bud/wide-channel.bloom"

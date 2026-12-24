@@ -1,0 +1,2 @@
+Opt-in traced pilot. First partition_offer tick to fair_offer tick, keyed by ticket and partition.
+dispatched=2958 waited_at_least_one_tick=2243 unmatched=0 positive_wait_p50_ms=3.593 positive_wait_p99_ms=39.873

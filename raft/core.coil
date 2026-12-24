@@ -1,0 +1,99 @@
+(module raft.core)
+(import "raft.commit" :as commit)
+(import "bloom.segment" :as segment)
+(import "coil.math" :use [min max])
+
+(defstruct Entry [(term i64) (value i64)])
+
+;; status: 1 success; 0 missing/mismatched prefix; -1 stale term;
+;; -2 collision or an attempted overwrite at/below the committed frontier.
+(defstruct AppendPlan
+  [(status i64) (keep i64) (skip i64) (matched i64) (commit i64)])
+
+(defn failure [(status i64)] (-> AppendPlan)
+  (AppendPlan
+    :status status
+    :keep 0
+    :skip 0
+    :matched 0
+    :commit 0))
+
+(defn term-at [(entries (ptr Entry)) (position i64)] (-> i64)
+  (if (= position 0) 0 (.term (index entries (- position 1)))))
+
+(defn merge-after [(entries (ptr Entry))
+                   (length i64)
+                   (incoming (ptr Entry))
+                   (count i64)
+                   (prev i64)
+                   (committed i64)
+                   (leader-commit i64)] (-> AppendPlan)
+  (let [(mut same) 0
+        (mut scan) true
+        matched (+ prev count)]
+    (while (and scan (< (+ prev same) length) (< same count))
+      (let [old (load (index entries (+ prev same)))
+            new (load (index incoming same))]
+        (if (and (= (.term old) (.term new)) (= (.value old) (.value new)))
+            (set! same (+ same 1))
+            (set! scan false))))
+    (let [keep (+ prev same)]
+      (if (and (not scan)
+               (or (< keep committed)
+                   (= (term-at entries (+ keep 1))
+                      (.term (index incoming same)))))
+          (failure -2)
+          (AppendPlan
+            :status 1
+            :keep (if (= same count) length keep)
+            :skip same
+            :matched matched
+            :commit (max committed (min leader-commit matched)))))))
+
+(defn decide-append [(term i64)
+                     (request-term i64)
+                     (entries (ptr Entry))
+                     (length i64)
+                     (prev i64)
+                     (prev-term i64)
+                     (incoming (ptr Entry))
+                     (count i64)
+                     (committed i64)
+                     (leader-commit i64)] (-> AppendPlan)
+  (cond
+    (< request-term term) (failure -1)
+    (or (> prev length) (!= prev-term (term-at entries prev))) (failure 0)
+    :else
+    (merge-after entries length incoming count prev committed leader-commit)))
+
+(defn commit-index [(entries (ptr Entry))
+                    (length i64)
+                    (term i64)
+                    (committed i64)
+                    (a i64)
+                    (b i64)
+                    (c i64)] (-> i64)
+  (let [a-flag (commit/input-flag "matched(a)")
+        b-flag (commit/input-flag "matched(b)")
+        c-flag (commit/input-flag "matched(c)")
+        current-flag (commit/input-flag "current(index)")
+        (mut at) length
+        (mut chosen) committed]
+    (assert (and (!= a-flag 0) (!= b-flag 0) (!= c-flag 0) (!= current-flag 0)))
+    (while (and (> at committed) (= chosen committed))
+      (let [flags
+              (| (if (>= a at) a-flag 0)
+                 (if (>= b at) b-flag 0)
+                 (if (>= c at) c-flag 0)
+                 (if (= (term-at entries at) term) current-flag 0))]
+        (when (commit/target-present? (commit/facts-at flags 0))
+          (set! chosen at)))
+      (set! at (- at 1)))
+    chosen))
+
+(defn write-log [(fd i32) (data (ptr i8)) (size i64) (offset i64)] (-> i64)
+  (.error (segment/transfer true fd data size offset)))
+
+(export-c [decide-append :as "decide_append"]
+          [commit-index :as "commit_index"]
+          [write-log :as "write_log"])

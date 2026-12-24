@@ -1,0 +1,6 @@
+  352363 /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/scheduler-sweep/lanes-1/bloom/node-0/bloom.wal.1
+  523481 /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/scheduler-sweep/lanes-1/bloom/node-0/bloom.wal
+  352363 /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/scheduler-sweep/lanes-1/bloom/node-1/bloom.wal.1
+  523481 /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/scheduler-sweep/lanes-1/bloom/node-1/bloom.wal
+  352363 /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/scheduler-sweep/lanes-1/bloom/node-2/bloom.wal.1
+  523481 /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/scheduler-sweep/lanes-1/bloom/node-2/bloom.wal

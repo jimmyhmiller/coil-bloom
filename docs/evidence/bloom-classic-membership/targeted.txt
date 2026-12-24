@@ -1,0 +1,30 @@
+Configured both elected Raft leaders on Kafka listener 0
+Live ApiVersions advertises Produce v4, Fetch v4, Metadata v4, ApiVersions v0, FindCoordinator v1, OffsetCommit v2, and OffsetFetch v2
+Stock Kafka RangeAssignor serialized both partitions as 0003000000010005626c6f6f6d000000020000000000000001ffffffff
+Membership op=0 member=6d656d6265722d61 requested_generation=1 group_member_result i=92 i=1 i=0 i=1 i=7
+Membership op=2 member=6d656d6265722d61 requested_generation=1 group_member_result i=92 i=1 i=27 i=-1 i=0
+Membership op=1 member=6d656d6265722d61 requested_generation=1 group_member_result i=92 i=1 i=42 i=-1 i=0
+Membership op=1 member=6d656d6265722d62 requested_generation=1 group_member_result i=92 i=1 i=25 i=-1 i=0
+Membership op=1 member=6d656d6265722d61 requested_generation=1 group_member_result i=92 i=1 i=0 i=1 i=8
+Membership op=2 member=6d656d6265722d61 requested_generation=1 group_member_result i=92 i=1 i=0 i=1 i=9
+Membership op=0 member=6d656d6265722d62 requested_generation=2 group_member_result i=92 i=1 i=25 i=-1 i=0
+Membership op=2 member=6d656d6265722d61 requested_generation=2 group_member_result i=92 i=1 i=22 i=-1 i=0
+Membership op=0 member=6d656d6265722d62 requested_generation=1 group_member_result i=92 i=1 i=0 i=1 i=7
+An isolated coordinator did not acknowledge a heartbeat fence
+Membership op=2 member=6d656d6265722d61 requested_generation=1 group_member_result i=92 i=4 i=0 i=1 i=9
+Membership op=1 member=6d656d6265722d61 requested_generation=1 group_member_result i=92 i=4 i=0 i=1 i=8
+Membership op=2 member=6d656d6265722d61 requested_generation=1 group_member_result i=92 i=4 i=16 i=-1 i=0
+Membership op=2 member=6d656d6265722d61 requested_generation=1 group_member_result i=92 i=5 i=0 i=1 i=9
+Membership op=1 member=6d656d6265722d61 requested_generation=1 group_member_result i=92 i=5 i=0 i=1 i=8
+Membership op=0 member=6d656d6265722d61 requested_generation=2 group_member_result i=92 i=5 i=0 i=2 i=7
+Membership op=2 member=6d656d6265722d61 requested_generation=1 group_member_result i=92 i=5 i=22 i=-1 i=0
+Membership op=1 member=6d656d6265722d61 requested_generation=2 group_member_result i=92 i=5 i=0 i=2 i=8
+Membership op=3 member=6d656d6265722d61 requested_generation=2 group_member_result i=92 i=5 i=0 i=2 i=10
+Membership op=0 member=6d656d6265722d62 requested_generation=3 group_member_result i=92 i=5 i=0 i=3 i=7
+Membership op=1 member=6d656d6265722d62 requested_generation=3 group_member_result i=92 i=5 i=0 i=3 i=8
+Membership op=2 member=6d656d6265722d61 requested_generation=2 group_member_result i=92 i=5 i=25 i=-1 i=0
+Stock producer acknowledged offsets [0,1)
+Stock producer acknowledged offsets [0,1)
+Stock manually assigned consumer read exact payloads and offsets [0,1)
+Stock manually assigned consumer read exact payloads and offsets [0,1)
+Internal membership recovered after leader replacement and full restart; stock data offsets remained independent

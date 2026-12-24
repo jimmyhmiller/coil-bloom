@@ -1,0 +1,4 @@
+records=640000 batches=2530 encoded_bytes=661757867
+records_per_batch,batches,encoded_bytes
+163,1,168539
+253,2529,661589328

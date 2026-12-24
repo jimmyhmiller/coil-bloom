@@ -1,0 +1,18 @@
+mode=bloom warmup_records=519 warmup_seconds=4.016 measurement_records=7380 measurement_seconds=35.002
+records_per_s=210.845 MiB_per_s=0.2059 p50_ms=13.131 p99_ms=31.441 server_cpu_s=14.950 client_cpu_s=3.294
+batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 offsets=[519,7899)
+producer_queue_avg_ms=0.452 producer_queue_max_ms=18.000
+warmup_sync_counters=[9, 0, 6, 0, 0, 0]
+measurement_sync_counters=[48, 0, 48, 0, 0, 0]
+sync_counter_order=fsync,F_FULLFSYNC,dir_fsync,dir_F_FULLFSYNC,matched_fsync,matched_F_FULLFSYNC
+sampled_fetch_exact_offsets=[0,3)
+sampled_fetch_exact_offsets=[7896,7899)
+mode=apache warmup_records=1533 warmup_seconds=4.011 measurement_records=16119 measurement_seconds=35.009
+records_per_s=460.425 MiB_per_s=0.4496 p50_ms=5.457 p99_ms=21.096 server_cpu_s=21.060 client_cpu_s=5.170
+batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 offsets=[1533,17652)
+producer_queue_avg_ms=0.322 producer_queue_max_ms=30.000
+warmup_sync_counters=[2, 26, 0, 2, 2, 0]
+measurement_sync_counters=[27, 234, 0, 27, 0, 0]
+sync_counter_order=fsync,F_FULLFSYNC,dir_fsync,dir_F_FULLFSYNC,matched_fsync,matched_F_FULLFSYNC
+sampled_fetch_exact_offsets=[0,3)
+sampled_fetch_exact_offsets=[17649,17652)

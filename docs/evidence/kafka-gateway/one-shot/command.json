@@ -1,0 +1,16 @@
+[
+  "/Users/jimmyhmiller/.jenv/versions/21.0/bin/java",
+  "-Xms1g",
+  "-Xmx1g",
+  "-Dlog4j2.configurationFile=/Users/jimmyhmiller/Documents/Code/projects/bloom-remake/.tools/kafka_2.13-4.0.0/config/tools-log4j2.yaml",
+  "-cp",
+  "/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/kafka-gateway/one-shot:/Users/jimmyhmiller/Documents/Code/projects/bloom-remake/.tools/kafka_2.13-4.0.0/libs/*",
+  "KafkaRaftBytes",
+  "127.0.0.1:54610,127.0.0.1:54611,127.0.0.1:54612",
+  "2.0",
+  "64",
+  "1",
+  "/var/folders/b3/821wsm8x1vgg7xqhxhqgtftc0000gn/T/coil-gateway-benchmark-u0vdw7b9/input.bin",
+  "97426,97428,97453,97487",
+  "gateway"
+]

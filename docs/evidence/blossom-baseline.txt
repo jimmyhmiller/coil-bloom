@@ -1,0 +1,18 @@
+Read-only extraction from Blossom proof/performance notes.
+CPU denominator: all sampled broker user cycles; period weighted
+Weighted samples: 13493; engine share: 90.89%
+Exclusive stack categories (%):
+  other engine store operations: 31.35
+  other engine evaluation/maintenance: 23.12
+  LSM access/maintenance: 19.63
+  other/unknown: 8.62
+  row support: 8.08
+  expression evaluation: 7.54
+  serialization: 1.67
+RF3 physical trials and means (records/s; MiB/s for 1 KiB; broker CPU us/record; block writes B/record):
+  physical-nvme-kafka-1: 43108.00; 42.10; 21.17; 4213.02
+  physical-nvme-bloom-1: 19238.00; 18.79; 167.39; 7039.23
+  physical-nvme-bloom-2: 19049.00; 18.60; 169.01; 7070.04
+  physical-nvme-kafka-2: 42732.00; 41.73; 20.69; 4215.25
+  bloom mean: 19143.50; 18.69; 168.20; 7054.63
+  kafka mean: 42920.00; 41.91; 20.93; 4214.14

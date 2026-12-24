@@ -1,0 +1,20 @@
+timing retained=2048 append_batches=24 elapsed_ms=12
+relation batch_append gc_rows=24 staged_rows=0
+relation empty_payload gc_rows=24 staged_rows=0
+relation zero gc_rows=24 staged_rows=0
+relation origin gc_rows=24 staged_rows=0
+relation replica gc_rows=48 staged_rows=0
+relation members gc_rows=72 staged_rows=0
+relation initial_hard gc_rows=24 staged_rows=0
+relation running gc_rows=24 staged_rows=0
+relation votes gc_rows=48 staged_rows=0
+rule byte=10393 head=initial_tail source=last_entry examined=720
+rule byte=10537 head=committed source=watermark examined=720
+rule byte=10629 head=initial_application source=last_applied examined=720
+rule byte=30388 head=current source=hard examined=720
+rule byte=10260 head=log_rows source=journal examined=840
+rule byte=23625 head=leader_candidate source=journal examined=360
+rule byte=21464 head=with_entry source=journal examined=168
+rule byte=21604 head=append_entries source=journal examined=72
+rule byte=24688 head=apply_row source=journal examined=144
+retained=2048 added=24 verified=2072 durable byte batches; offset zero survived restart

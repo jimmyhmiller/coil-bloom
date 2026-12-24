@@ -1,0 +1,6 @@
+batch reached page cache before fsync and before any receipt
+restart discarded both rows of the torn grouped frame and retained the earlier batch
+restart reloaded every local batch in the group while the requested offset remained invisible
+batch reached fsync before any receipt
+restart discarded both rows of the torn grouped frame and retained the earlier batch
+restart reloaded every local batch in the group while the requested offset remained invisible

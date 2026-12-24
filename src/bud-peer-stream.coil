@@ -1,0 +1,336 @@
+(module bloom.bud-peer-stream)
+(import "bloom.bud-buffer-budget" :as pool)
+(import "bloom.bud-udp" :as address)
+(import "coil.alloc" :as alloc :use [malloc-allocator])
+(import "coil.cc" :as cc)
+(import "coil.os" :as os)
+(import "coil.math" :use [min max])
+(import "coil.primitive" :as primitive)
+(import "coil.selectors" :as select)
+(import "coil.time" :as time)
+(import "coil.socket" :use [TcpListener TcpConnection IoFailed])
+(import "coil.slice" :use [subslice])
+
+;; Each connection carries one length-prefixed frame. A completed output is
+;; a socket write, not a delivery receipt. Retry policy belongs to the guest.
+(const FRAME_LIMIT 131072)
+
+(const EXTENDED_FRAME_LIMIT 278528)
+
+;; Two active client prefixes and two simultaneous framed sends can progress.
+(const EXTENDED_BUFFER_BUDGET (* 4 (+ EXTENDED_FRAME_LIMIT 4)))
+
+(const INPUTS 4)
+
+(const OUTPUTS 8)
+
+(const SLOTS (+ INPUTS OUTPUTS))
+
+(const WATCHES (+ SLOTS 2))
+
+(const FRAME_TIMEOUT 1500)
+
+(extern connect :cc (cc/C) [i32 (ptr u8) u32] (-> i32))
+
+(extern setsockopt :cc (cc/C) [i32 i32 i32 (ptr i32) u32] (-> i32))
+
+(defn no-sigpipe! [(fd i32)] (-> bool)
+  (if (os/os-pick false true true)
+      (let [value (primitive/alloc-stack i32)]
+        (store! value 1)
+        (= (setsockopt fd 65535 4130 value 4) 0))
+      true))
+
+(defstruct Slot
+  [(conn TcpConnection)
+   (bytes (slice u8))
+   (used i64)
+   (end i64)
+   (deadline i64)
+   (ready bool)])
+
+(defstruct Transport
+  [(listener TcpListener)
+   (slots (slice Slot))
+   (budget (ptr pool/Budget))
+   (cap i64)])
+
+(defn disabled [] (-> Transport)
+  (Transport
+    :listener (TcpListener :fd -1 :closed true)
+    :slots []
+    :budget (primitive/cast (ptr pool/Budget) 0)
+    :cap 0))
+
+(defn nonblocking! [(fd i32)] (-> bool)
+  (and (= (os/fcntl fd 2 1) 0)
+       (= (os/fcntl fd 4 (os/os-pick 2048 4 4)) 0)))
+
+(defn open! [(port i64) (cap i64) (trace bool)] (-> Transport)
+  (let [a (malloc-allocator)
+        listener (primitive/alloc-stack TcpListener)]
+    (match (TcpListener::listen a listener "127.0.0.1" port true INPUTS)
+      (Err [e] (println "peer stream listen failed {}" e) (os/exit 71))
+      (Ok [_] 0))
+    (unless (nonblocking! (.fd listener)) (os/exit 71))
+    (let [slots
+            (match (alloc/alloc [Slot] a SLOTS)
+              (Some [buffer] buffer)
+              (None [] (os/exit 71) []))
+          budget
+            (match (alloc/alloc [pool/Budget] a 1)
+              (Some [cells] (data cells))
+              (None [] (os/exit 71) (primitive/cast (ptr pool/Budget) 0)))]
+      (store! budget
+              (pool/Budget
+                :used 0
+                :limit
+                  (if (= cap EXTENDED_FRAME_LIMIT)
+                      EXTENDED_BUFFER_BUDGET
+                      pool/DEFAULT_LIMIT)
+
+                :trace trace))
+      (for i (range 0 SLOTS)
+        (store! (primitive/index (data slots) i)
+                (Slot
+                  :conn (TcpConnection :fd -1 :closed true)
+                  :bytes []
+                  :used 0
+                  :end 0
+                  :deadline 0
+                  :ready false)))
+      (Transport
+        :listener (load listener)
+        :slots slots
+        :budget budget
+        :cap cap))))
+
+(defn discard! [(transport Transport) (slot (ptr Slot))] (-> void)
+  (TcpConnection::close! (field slot conn))
+  (pool/release! (.budget transport) (.bytes slot))
+  (set! (.bytes slot) [])
+  (set! (.ready slot) false))
+
+(defn close! [(transport (mut Transport))] (-> void)
+  (unless (.closed (.listener transport))
+    (TcpListener::close! (field transport listener))
+    (for i (range 0 SLOTS)
+      (let [slot (primitive/index (data (.slots transport)) i)]
+        (discard! transport slot)))
+    (alloc/free [Slot] (malloc-allocator) (.slots transport))
+    (alloc/free [pool/Budget]
+                (malloc-allocator)
+                (slice::new (.budget transport) 1))))
+
+(defn free-slot [(transport Transport) (first i64) (end i64)] (-> i64)
+  (block :search
+    (for i (range first end)
+      (let [slot (primitive/index (data (.slots transport)) i)]
+        (when (and (.closed (.conn slot)) (not (.ready slot)))
+          (return-from :search i))))
+    -1))
+
+(defn accept! [(transport (mut Transport)) (now i64)] (-> void)
+  (let [index (free-slot transport 0 INPUTS)
+        incoming (primitive/alloc-stack TcpConnection)]
+    (match (TcpListener::accept (field transport listener) incoming)
+      (Err [_] 0)
+      (Ok [_]
+          (if (and (>= index 0) (nonblocking! (.fd incoming)))
+              (let [slot (primitive/index (data (.slots transport)) index)
+                    prefix (pool/acquire! (.budget transport) 4)]
+                (if (empty? prefix)
+                    (TcpConnection::close! incoming)
+                    (do
+                      (set! (.bytes slot) prefix)
+                      (set! (.conn slot) (load incoming))
+                      (set! (.used slot) 0)
+                      (set! (.end slot) 4)
+                      (set! (.deadline slot) (+ now FRAME_TIMEOUT))
+                      0)))
+              (TcpConnection::close! incoming)))))
+  0)
+
+;; On success the socket owns the budgeted buffer until write or retirement.
+(defn queue! [(transport Transport)
+              (port i64)
+              (bytes (slice u8))
+              (n i64)
+              (now i64)]
+  (-> bool)
+  (block
+    :queue
+      (let [i (free-slot transport INPUTS SLOTS)]
+        (unless (and (> port 0)
+                     (<= port 65535)
+                     (> n 0)
+                     (<= n (.cap transport))
+                     (<= (+ n 4) (len bytes))
+                     (>= i 0))
+          (return-from :queue false))
+        (let [fd (address/socket 2 1 0)]
+          (when (< fd 0) (return-from :queue false))
+          (unless (and (nonblocking! fd) (no-sigpipe! fd))
+            (os/close fd)
+            (return-from :queue false))
+          (let [target (primitive/alloc-stack address/Address)]
+            (store! target (address/address port))
+            (when (and (< (connect fd (primitive/cast (ptr u8) target) 16) 0)
+                       (!= (os/errno) (os/os-pick 115 36 36)))
+              (os/close fd)
+              (return-from :queue false)))
+          (let [slot (primitive/index (data (.slots transport)) i)]
+            (set! (.bytes slot) bytes)
+            (set! (.conn slot) (TcpConnection :fd fd :closed false))
+            (set! (.used slot) 0)
+            (set! (.end slot) (+ n 4))
+            (set! (.deadline slot) (+ now FRAME_TIMEOUT))
+            (for j (range 0 4)
+              (store! (primitive/index (data (.bytes slot)) j)
+                      (primitive/cast u8 (>> n (* 8 (- 3 j)))))))
+          true))))
+
+(defn send! [(transport Transport) (port i64) (packet (slice u8)) (now i64)]
+  (-> bool)
+  (let [n (len packet)
+        (mut bytes) (pool/acquire! (.budget transport) (+ n 4))]
+    (if (empty? bytes)
+        false
+        (do
+          (for i (range 0 n)
+            (set! (mut bytes) (+ i 4) (get packet i)))
+          (if (queue! transport port bytes n now)
+              true
+              (do (pool/release! (.budget transport) bytes) false))))))
+
+(defn advance-read! [(transport Transport) (slot (ptr Slot))] (-> void)
+  (when (= (.used slot) (.end slot))
+    (if (= (.end slot) 4)
+        (let [(mut size) 0]
+          (for i (range 0 4)
+            (set! size
+                  (+ (<< size 8) (primitive/cast i64 (get (.bytes slot) i)))))
+          (let [bytes
+                  (if (and (> size 0) (<= size (.cap transport)))
+                      (pool/acquire! (.budget transport) (+ 4 size))
+                      [])]
+            (if (empty? bytes)
+                (discard! transport slot)
+                (do
+                  (for i (range 0 4)
+                    (store! (primitive/index (data bytes) i)
+                            (get (.bytes slot) i)))
+                  (pool/release! (.budget transport) (.bytes slot))
+                  (set! (.bytes slot) bytes)
+                  (set! (.end slot) (+ 4 size))))))
+        (do
+          (set! (.ready slot) true)
+          (TcpConnection::close! (field slot conn))
+          0)))
+  0)
+
+(defn service! [(transport Transport)
+                (slot (ptr Slot))
+                (incoming bool)
+                (events i16)] (-> void)
+  (let [conn (field slot conn)
+        ptr-value
+          (primitive/cast (ptr i8)
+                          (primitive/index (data (.bytes slot)) (.used slot)))
+        count (- (.end slot) (.used slot))]
+    (if (!= (& events (if incoming 1 4)) 0)
+        (match (if incoming
+                   (TcpConnection::read conn ptr-value count)
+                   (TcpConnection::write conn ptr-value count))
+          (Ok [n]
+              (if (> n 0)
+                  (do
+                    (set! (.used slot) (+ (.used slot) n))
+                    (if incoming
+                        (advance-read! transport slot)
+                        (when (= (.used slot) (.end slot))
+                          (discard! transport slot)))
+                    0)
+                  (discard! transport slot)))
+          (Err [e]
+               (match e
+                 (IoFailed [code]
+                           (unless (or (= code 4)
+                                       (= code (os/os-pick 11 35 35)))
+                             (discard! transport slot)))
+                 (_ (discard! transport slot)))))
+        (when (!= (& events 56) 0) (discard! transport slot))))
+  0)
+
+(const PEER_WATCHES (+ SLOTS 1))
+
+(defn interests! [(transport Transport)
+                  (watches (ptr select/PollFd))
+                  (now i64)
+                  (timeout i64)]
+  (-> i64)
+  (let [(mut limit) timeout]
+    (store! watches
+            (select/PollFd
+              :fd (.fd (.listener transport))
+              :events 1
+              :revents 0))
+    (for i (range 0 SLOTS)
+      (let [slot (primitive/index (data (.slots transport)) i)]
+        (when (.ready slot) (set! limit 0))
+        (unless (.closed (.conn slot))
+          (if (>= now (.deadline slot))
+              (discard! transport slot)
+              (do (set! limit (min limit (- (.deadline slot) now))) 0)))
+        (store! (primitive/index watches (+ i 1))
+                (select/PollFd
+                  :fd (if (.closed (.conn slot)) -1 (.fd (.conn slot)))
+                  :events (primitive/cast i16 (if (< i INPUTS) 1 4))
+                  :revents 0))))
+    limit))
+
+(defn service-ready! [(transport (mut Transport))
+                      (watches (ptr select/PollFd))
+                      (now i64)]
+  (-> void)
+  (for i (range 0 SLOTS)
+    (let [events (.revents (load (primitive/index watches (+ i 1))))
+          slot (primitive/index (data (.slots transport)) i)]
+      (unless (.closed (.conn slot))
+        (cond
+          (>= now (.deadline slot)) (discard! transport slot)
+          (!= events 0) (service! transport slot (< i INPUTS) events)))))
+  (when (!= (& (.revents (load watches)) 1) 0)
+    (accept! (mut transport) now))
+  0)
+
+(defn poll! [(transport (mut Transport)) (udp-fd i32) (now i64) (timeout i64)]
+  (-> bool)
+  (let [watches
+          (primitive/cast (ptr select/PollFd)
+                          (primitive/alloc-stack (array select/PollFd WATCHES)))
+        peer-watches (primitive/index watches 1)
+        limit (interests! transport peer-watches now timeout)]
+    (store! watches
+            (select/PollFd
+              :fd udp-fd
+              :events 1
+              :revents 0))
+    (let [rc
+            (select/poll-fds watches WATCHES (primitive/cast i32 (max 0 limit)))]
+      (when (and (< rc 0) (!= (os/errno) 4)) (os/exit 71)))
+    (match (time/monotonic-now-ms)
+      (Ok [stamp] (service-ready! (mut transport) peer-watches stamp))
+      (Err [_] (os/exit 71)))
+    (!= (& (.revents (load watches)) 1) 0)))
+
+(defn next-frame! [(transport Transport)] (-> (slice u8))
+  (block :complete
+    (for i (range 0 INPUTS)
+      (let [slot (primitive/index (data (.slots transport)) i)]
+        (when (.ready slot)
+          (set! (.ready slot) false)
+          (let [bytes (.bytes slot)]
+            (set! (.bytes slot) [])
+            (return-from :complete bytes)))))
+    (slice::new (primitive/cast (ptr u8) 0) 0)))

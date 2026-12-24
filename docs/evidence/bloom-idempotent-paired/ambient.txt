@@ -1,0 +1,16 @@
+ 4:25  up 11 days,  2:53, 3 users, load averages: 98.40 99.62 104.89
+ 4:26  up 11 days,  2:54, 3 users, load averages: 96.29 99.06 104.57
+ 4:26  up 11 days,  2:54, 3 users, load averages: 96.29 99.06 104.57
+ 4:26  up 11 days,  2:54, 3 users, load averages: 99.10 99.75 104.59
+ 4:26  up 11 days,  2:54, 3 users, load averages: 99.10 99.75 104.59
+ 4:27  up 11 days,  2:55, 3 users, load averages: 94.60 98.61 103.98
+ 4:27  up 11 days,  2:55, 3 users, load averages: 94.60 98.61 103.98
+ 4:27  up 11 days,  2:55, 3 users, load averages: 95.88 98.60 103.82
+ 4:27  up 11 days,  2:55, 3 users, load averages: 95.88 98.60 103.82
+ 4:28  up 11 days,  2:56, 3 users, load averages: 96.23 98.54 103.68
+ 4:28  up 11 days,  2:56, 3 users, load averages: 96.23 98.54 103.68
+ 4:28  up 11 days,  2:56, 3 users, load averages: 93.97 97.54 103.07
+ 4:28  up 11 days,  2:56, 3 users, load averages: 93.97 97.54 103.07
+ 4:29  up 11 days,  2:57, 3 users, load averages: 91.45 96.43 102.41
+ 4:29  up 11 days,  2:57, 3 users, load averages: 91.45 96.43 102.41
+ 4:30  up 11 days,  2:57, 3 users, load averages: 95.68 97.07 102.47

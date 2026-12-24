@@ -1,0 +1,20 @@
+Tue Dec  1 16:35:45 UTC 2026
+ProductName:		macOS
+ProductVersion:		27.2.1
+BuildVersion:		26B131
+Apple M2 Max
+Filesystem   512-blocks       Used Available Capacity  Mounted on
+/dev/disk3s5 1942638920 1704235696 170414600    91%    /System/Volumes/Data
+Python 3.15.0
+coil 0.1.0 (commit 05b7cb21e4fb, 2026-12-01)
+eb43fbffc16be62ef36837064532ff696196a2a1e1529b102407148566af82df  raft/node.py
+a839070446d8efc50f00c0adf3c40a14c7b2e1e69b24947dad46524880526416  raft/runtime.py
+bee5016a08f0427e34c38014dcba5877803bc40563ed73bc853e4d2ce981ecde  raft/wire.py
+73c60c6f422e30fa4cf7b68da7cf544f37ca7cd26cf3b3846a769b3d3f5e9b66  raft/byte_wire.py
+8c34964065e2edd92bba528bcbdcca3ceef741bc9a4efd7e4e2b05b82ea71e2e  raft/partition.py
+ba10085b8c4c4633b721939e0a9044695f7374958134196a6514721e89db0aad  raft/storage.py
+2aa886a7ba9439cdf5c3766ad7e6d021dd2c413dcb8c1dd407adfd9da84ebe45  raft/core.coil
+25f0db8add38402d0a20ce5de0adcd5c02f4583078df18e3aa6d90f1f5bd4d2f  raft/commit.rules
+a91d8bda1e1a4c228a217801fee06782dc3cac36738a86770493938dbd9b7823  bench/raft_bytes.py
+7ad560f55faebd01bc3e6fe4a11d8943c2715e2a1a4fedb81b8ef653927f3750  bench/raft_kafka.sh
+323608acda44e156ca2d2966311eadf3c6c4d5720169cc7ec58d15a2b9dd1972  bench/KafkaRaftBytes.java

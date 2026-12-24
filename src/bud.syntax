@@ -1,0 +1,124 @@
+syntax start Program;
+space Gap;
+comment Comment;
+
+Program = Gap (Wrapped | Blocks) Gap;
+Wrapped = ("require" !Rest H ("'bud'" | "\"bud\"") Sep)?
+          (LatticeClass Sep)* Wrapper (Sep Wrapper)*;
+LatticeClass = @lat_class("class" !Rest H @lat_name(Class) H "<" H "Bud::Lattice" !Rest Sep
+    "wrapper_name" !Rest H ":" @lat_keyword(Ident) Sep
+    @lat_init("def" !Rest H "initialize" !Rest H "(" Gap @lat_arg(Ident) Gap "=" Gap
+      @lat_bottom(EmptyMap | @lat_nil("nil" !Rest) | Number) Gap ")" Sep
+      "@v" H "=" H @lat_arg(Ident) Sep "end" !Rest) Sep
+    @lat_merge("def" !Rest H "merge" !Rest H "(" Gap @lat_arg(Ident) Gap ")" Sep
+      LatExpr Sep "end" !Rest) Sep
+    (LatticeMethod Sep)* "end" !Rest);
+EmptyMap = @lat_map("{" Gap "}");
+LatticeMethod = @lat_method(@lat_mode(("morph" | "monotone") !Rest) H ":" @lat_name(Ident)
+    H "do" !Rest H LatArgs? Sep LatMethodExpr Sep "end" !Rest);
+LatArgs = "|" Gap @lat_arg(Ident) (Gap "," Gap @lat_arg(Ident))* Gap "|";
+LatMethodExpr = @lat_cond(LatValue H @lat_compare(">=" | "==") H LatValue
+                  H "?" H LatExpr H ":" H LatExpr) | LatExpr;
+LatExpr = @lat_fallback(LatValue H "||" H LatValue) | LatValue;
+LatValue = @lat_union(LatPrimary H ".merge" !Rest H "(" Gap LatExpr Gap ")" H LatBlock)
+         | @lat_join(LatPrimary H ".merge" !Rest H "(" Gap LatExpr Gap ")")
+         | @lat_get(LatPrimary H "[" Gap LatExpr Gap "]")
+         | @lat_size(LatPrimary H ".size" !Rest)
+         | @lat_reveal(LatPrimary H ".reveal" !Rest)
+         | LatPrimary;
+LatBlock = "{" Gap LatArgs Gap LatExpr Gap "}"
+         | "do" !Rest Gap LatArgs Gap LatExpr Gap "end" !Rest;
+LatPrimary = LatConstruct | LatMap | @lat_extrema("[" Gap LatExpr (Gap "," Gap LatExpr)+ Gap "]"
+               H ".compact." @lat_extreme(("min" | "max") !Rest))
+           | "(" Gap LatExpr Gap ")" | Number | String | @lat_carrier("@v" !Rest)
+           | @lat_self("self" !Rest) | @lat_nil("nil" !Rest) | @lat_var(Ident);
+LatConstruct = @lat_construct(@lat_name("self.class" !Rest | Class) H ".new" !Rest
+                 (H "(" Gap LatExpr? Gap ")")?);
+LatMap = @lat_map("{" Gap (LatPair (Gap "," Gap LatPair)*)? Gap "}");
+LatPair = @lat_pair(LatExpr H "=>" Gap LatExpr);
+
+RuleSpecial = RuleConstruct | RuleMap | RuleFieldCall | RuleCall;
+RuleValue = RuleSpecial | @lat_nil("nil" !Rest) | Expr;
+RuleConstruct = @lat_construct(@lat_name(Class) H ".new" !Rest
+                    (H "(" Gap RuleValue? Gap ")")?);
+RuleMap = @lat_map("{" Gap (RulePair (Gap "," Gap RulePair)*)? Gap "}");
+RulePair = @lat_pair(RuleValue H "=>" Gap RuleValue);
+RuleCall = @lat_call(@lat_recv(Ident) (H "." RuleStep)+);
+RuleFieldCall = @lat_field_call(Field (H "." RuleStep)+);
+RuleStep = @lat_step(@lat_name(Ident) H "(" Gap (RuleValue (Gap "," Gap RuleValue)*)? Gap ")")
+         | @lat_step(@lat_name("reveal" !Rest));
+Wrapper = @wrapper(@wrapper_kind("class" | "module") !Rest H @wrapper_name(Class) Sep
+                   Include* @body(Blocks)? "end" !Rest);
+Include = "include" !Rest H @include(Class) Sep;
+Blocks = Block (Sep Block)* Sep?;
+Block = "state" !Rest H "do" !Rest Sep @state(Decl (Sep Decl)* Sep) "end" !Rest
+      | "bootstrap" !Rest H "do" !Rest Sep @bootstrap(Rule (Sep Rule)* Sep) "end" !Rest
+      | "bloom" !Rest (H ":" @block_name(Ident))? H "do" !Rest Sep
+        @bloom(Rule (Sep Rule)* Sep) "end" !Rest;
+Decl = @decl(@kind("channel" !Rest) H ":" @collection(Ident) H "," Gap
+             @typed_keys(TypedColumns) (H "=>" Gap @typed_values(TypedColumns))?)
+     | @decl(@kind(Kind) H ":" @collection(Ident)
+       (H "," Gap (@schema(@schema_ref(Ident) H ".schema") | @keys(Columns) (H "=>" Gap @values(Columns))?))?)
+     | @decl(@kind("periodic" !Rest) H ":" @collection(Ident)
+             (H "," Gap @duration([0-9]+ ("." [0-9]+)?))?)
+     | @decl(@kind(("stream_input" | "stream_output" | "stream_await" | "stream_continue" | "stream_reply" | "stream_end" | "lmax") !Rest) H ":" @collection(Ident))
+     | @decl(@kind(("durable" | "keyed_table") !Rest) H ":" @collection(Ident) H "," Gap
+             @typed_keys(TypedColumns) (H "=>" Gap @typed_values(TypedColumns))?)
+     | @decl(@kind(("persist_delete_cached" | "persist_cached" | "persist_delete" | "persist") !Rest) H ":" @collection(Ident) H "," Gap
+             ":" @destination(Ident) H "=>" Gap ":" @completion(Ident))
+     | @decl(@kind(Ident) H ":" @collection(Ident));
+TypedColumns = "[" Gap (TypedColumn (Gap "," Gap TypedColumn)*)? Gap "]";
+TypedColumn = @typed_column(":" @column("@"? Ident) H "=>" Gap ":" @type(Ident));
+Kind = ("table" | "bounded_scratch" | "scratch" | "loopback" | "channel") !Rest;
+Columns = "[" Gap (Column (Gap "," Gap Column)*)? Gap "]";
+Column = ":" @column("@"? Ident);
+
+Rule = @rule(@target(Ident) H @op(Op) Gap (Join | Anti | Minimum | Project | Enumerate | Payloads | LatticeObservation | Literal | @lat_rule(RuleSpecial) | @scalar(Number) | Copy));
+LatticeObservation = @lat_observation("[" Gap "[" Gap RuleCall Gap "]" Gap "]");
+Op = "<+-" | "<-+" | "<=" | "<+" | "<-" | "<~";
+Join = @join("(" Gap @left(Ident) Gap "*" Gap @right(Ident) Gap
+       ("*" Gap @third(Ident) Gap ")" H (TriplePairs | Natural)
+         | ")" H (BinaryPairs | Natural)) H JoinBlock);
+BinaryPairs = ".pairs" !Rest H "(" Gap (Match (Gap "," Gap Match)*)? Gap ")";
+TriplePairs = ".pairs" !Rest H "(" Gap (TripleMatch (Gap "," Gap TripleMatch)*)? Gap ")";
+TripleMatch = @match(ColumnRef Gap "=>" Gap ColumnRef);
+Natural = @natural(".matches" !Rest);
+Anti = @anti(@left(Ident) H ".notin" !Rest H "(" Gap @right(Ident) Gap ","
+             Gap Match (Gap "," Gap Match)* Gap ")");
+Minimum = @minimum(@source(Ident) H ".argmin" !Rest H "(" Gap "[" Gap
+          (ColumnRef (Gap "," Gap ColumnRef)*)? Gap "]" Gap "," Gap ColumnRef Gap ")");
+ColumnRef = @column_ref(":" @member(Ident) | @owner(Ident) H "." H @member(Ident));
+Match = @match(Column Gap "=>" Gap Column);
+JoinBlock = "{" Gap JoinArgs Gap @tuple(Tuple) (H "if" !Rest H Filter)? Gap "}"
+          | "do" !Rest Gap JoinArgs Gap @tuple(Tuple) (H "if" !Rest H Filter)? Gap "end" !Rest;
+JoinArgs = "|" Gap @arg(Ident) Gap ("," Gap @arg(Ident) Gap)* "|";
+Project = @project(@source(Ident) H ("{" Gap ProjectArgs Gap Projection (H "if" !Rest H Filter)? Gap "}"
+                                 | "do" !Rest Gap ProjectArgs Gap Projection (H "if" !Rest H Filter)? Gap "end" !Rest));
+Projection = @tuple(Tuple) | @lat_rule(RuleSpecial | @lat_nil("nil" !Rest)) | @scalar(Expr);
+ProjectArgs = "|" Gap @arg(Ident) Gap "|";
+Literal = @literal("[" Gap (@tuple(Tuple) (Gap "," Gap @tuple(Tuple))*)? Gap "]");
+Payloads = @payloads(@source(Ident) H ".payloads" !Rest);
+Enumerate = @enumerate(@source(Ident) H ".each_with_index" !Rest);
+Copy = @copy(Ident);
+Tuple = "[" Gap TupleItem (Gap "," Gap TupleItem)* Gap "]";
+TupleItem = RuleConstruct | RuleFieldCall | Expr | @lat_ref(Ident);
+Number = @number("-"? [0-9]+ !Rest);
+Filter = @filter(Disjunction);
+Disjunction = @either(Conjunction (H "||" H Conjunction)+) | Conjunction;
+Conjunction = @both(Predicate (H "&&" H Predicate)+) | Predicate;
+Predicate = "(" Gap Disjunction Gap ")" | @compare(Expr H @comparison("==" | "!=" | "<=" | ">=" | "<" | ">") H Expr);
+Expr = @additive(Product (H @operator("+" | "-") H Product)+) | Product;
+Product = @product(Atom (H @operator("%") H Atom)+) | Atom;
+Atom = Number | String | @self("ip_port" !Rest)
+     | @clock("monotonic_ms" !Rest) | @entropy("tick_entropy" !Rest) | @tick("budtime" !Rest)
+     | @call(@function(Ident) H "(" Gap (Expr (Gap "," Gap Expr)*)? Gap ")")
+     | "(" Gap Expr Gap ")" | Field;
+Field = @field(@var(Ident) H "." H @member(Ident));
+String = @string("\"" [^"\x5c\r\n]* "\"" | "\x27" [^\x27\x5c\r\n]* "\x27");
+Class = [A-Z] Rest*;
+Ident = [a-z_] Rest*;
+Rest = [A-Za-z0-9_];
+Sep = H Comment? (";" | "\r\n" | "\n") Gap;
+H = [ \t]*;
+Gap = ([ \t\r\n] | Comment)*;
+Comment = "#" [^\r\n]*;

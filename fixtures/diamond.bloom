@@ -1,0 +1,10 @@
+# The three incomparable elements 0, 1 and 3 join pairwise to top 4.
+lattice Diamond {
+  values 5;
+  bottom 2;
+  join 0 4 0 4 4;
+  join 4 1 1 4 4;
+  join 0 1 2 3 4;
+  join 4 4 3 3 4;
+  join 4 4 4 4 4;
+}

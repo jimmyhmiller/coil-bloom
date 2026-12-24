@@ -1,0 +1,6 @@
+state do
+  loopback :events, [:key]
+end
+bloom do
+  events <= [[3]]
+end

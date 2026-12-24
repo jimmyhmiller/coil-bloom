@@ -1,0 +1,122 @@
+(module native.edit-journal)
+(import "native.buffers" :as buf)
+(import "native.disk" :as disk)
+(import "native.wire" :as wire)
+(import "bloom.segment" :as segment)
+(import "coil.fs" :as fs)
+(import "coil.os" :as os)
+(import "coil.primitive" :as primitive)
+
+;; Header words are magic, retained entries, entry term, scalar value,
+;; record count, first record offset, body length, body checksum, header checksum.
+(const WORDS 9)
+
+(const MAGIC 1129071169)
+
+(defstruct Edit [(keep i64) (term i64) (scalar i64) (records i64) (first i64)])
+
+(defstruct Append [(end i64) (writes i64) (syncs i64)])
+
+(defstruct Frame [(edit Edit) (body buf/Body) (end i64)])
+
+(defn open-log [(journal disk/Journal) (flags i64)] (-> i32)
+  (fs/openat (.dir journal)
+             c"raft-journal.bin"
+             (primitive/cast i32 (| flags fs/O_NOFOLLOW fs/O_CLOEXEC))
+             384))
+
+(defn create! [(journal disk/Journal)] (-> bool)
+  (let [fd (open-log journal (| fs/O_WRONLY fs/O_CREAT fs/O_EXCL))]
+    (if (< fd 0)
+        false
+        (let [durable (= (disk/fsync fd) 0)
+              closed (= (os/close fd) 0)]
+          (and durable closed (= (disk/fsync (.dir journal)) 0))))))
+
+(defn append! [(fd i32) (start i64) (edit Edit) (body buf/Body)] (-> Append)
+  (let [head
+          (primitive/cast (ptr i64) (primitive/alloc-stack (array i64 WORDS)))
+        raw (primitive/cast (ptr i8) head)
+        length (len (.bytes body))
+        header-bytes
+          (slice::new (primitive/cast (ptr u8) head) (* (- WORDS 1) 8))
+        header-size (* WORDS 8)]
+    (wire/store-word! head 0 MAGIC)
+    (wire/store-word! head 1 (.keep edit))
+    (wire/store-word! head 2 (.term edit))
+    (wire/store-word! head 3 (.scalar edit))
+    (wire/store-word! head 4 (.records edit))
+    (wire/store-word! head 5 (.first edit))
+    (wire/store-word! head 6 length)
+    (wire/store-word! head 7 (.hash body))
+    (wire/network-words! head (- WORDS 1))
+    (wire/store-word! head (- WORDS 1) (buf/checksum header-bytes))
+    (wire/network-words! (primitive/index head (- WORDS 1)) 1)
+    (let [header (segment/transfer true fd raw header-size start)]
+      (unless (= (.error header) 0) (os/exit 74))
+      (let [body-write
+              (segment/transfer true
+                                fd
+                                (primitive/cast (ptr i8) (data (.bytes body)))
+                                length
+                                (+ start header-size))]
+        (unless (and (= (.error body-write) 0) (= (disk/fsync fd) 0))
+          (os/exit 74))
+        (Append
+          :end (+ (+ start header-size) length)
+          :writes (+ (.calls header) (.calls body-write))
+          :syncs 1)))))
+
+;; Recovery fails closed on a torn or corrupt edit, including a partial last
+;; frame. A clean EOF is the only automatic end-of-log marker.
+(defn read-edit [(fd i32) (start i64)] (-> (Option Frame))
+  (let [head
+          (primitive/cast (ptr i64) (primitive/alloc-stack (array i64 WORDS)))
+        raw (primitive/cast (ptr i8) head)
+        header-size (* WORDS 8)
+        read (segment/transfer false fd raw header-size start)]
+    (if (and (= (.error read) -1) (= (.bytes read) 0))
+        (None)
+        (do
+          (unless (= (.error read) 0) (os/exit 65))
+          (let [calculated
+                  (buf/checksum (slice::new (primitive/cast (ptr u8) head)
+                                            (* (- WORDS 1) 8)))]
+            (wire/network-words! head WORDS)
+            (let [length (wire/word head 6)
+                  count (wire/word head 4)]
+              (unless (and (= (wire/word head 0) MAGIC)
+                           (= calculated (wire/word head 8))
+                           (>= length 0)
+                           (<= length buf/MAX_BODY)
+                           (>= count 0)
+                           (<= count buf/MAX_RECORDS))
+                (os/exit 65))
+              (let [body
+                      (if (= length 0)
+                          (buf/empty-body)
+                          (let [bytes (buf/allocate length)
+                                transferred
+                                  (segment/transfer false
+                                                    fd
+                                                    (primitive/cast (ptr i8)
+                                                                    (data bytes))
+                                                    length
+                                                    (+ start header-size))]
+                            (unless (= (.error transferred) 0) (os/exit 65))
+                            (buf/body bytes)))]
+                (let [description (buf/describe (.bytes body))]
+                  (unless (and (= (.hash body) (wire/word head 7))
+                               (.ok description)
+                               (= count (.records description)))
+                    (os/exit 65)))
+                (Some (Frame
+                        :edit
+                          (Edit
+                            :keep (wire/word head 1)
+                            :term (wire/word head 2)
+                            :scalar (wire/word head 3)
+                            :records count
+                            :first (wire/word head 5))
+                        :body body
+                        :end (+ (+ start header-size) length))))))))))

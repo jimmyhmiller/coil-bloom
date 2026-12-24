@@ -1,0 +1,7 @@
+pid fsync F_FULLFSYNC dir_fsync dir_F_FULLFSYNC data_fsync data_F_FULLFSYNC
+42490 7 0 4 0 2 0
+42512 7 0 4 0 2 0
+42522 7 0 4 0 2 0
+42525 0 0 0 0 0 0
+42543 0 0 0 0 0 0
+42546 0 0 0 0 0 0

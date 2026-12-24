@@ -1,0 +1,19 @@
+Stock Metadata reported leader broker 1
+Produce v4 rejected CRC corruption, valid-CRC malformed record length/count, acks=all, wrong leader, acks=0 and transactional identity
+Stock producer acknowledged offsets [0,3)
+Stock manually assigned consumer read exact payloads and offsets [0,3)
+Raft node 0 has exactly 1 applied batch entries
+Raft node 1 has exactly 1 applied batch entries
+Raft node 2 has exactly 1 applied batch entries
+Killed Raft leader and its broker 1; stock Metadata reported new leader 0
+Stock manually assigned consumer read exact payloads and offsets [0,3)
+Stock producer acknowledged offsets [3,6)
+Stock manually assigned consumer read exact payloads and offsets [0,6)
+Raft node 0 has exactly 2 applied batch entries
+Raft node 1 has exactly 2 applied batch entries
+Raft node 2 has exactly 2 applied batch entries
+Stock manually assigned consumer read exact payloads and offsets [1,6)
+Minority Produce timed out and Fetch at offset 6 returned an empty batch with watermark 6
+Raft confirmed the minority write occupied index 3 locally while commit and apply stayed at index 2
+DEBUG org.apache.kafka.clients.NetworkClient - [Producer clientId=producer-1] Sending PRODUCE request with header RequestHeader(apiKey=PRODUCE, apiVersion=4, clientId=producer-1, correlationId=7, headerVersion=1) and timeout 2500 to node 1: {acks=1,timeout=2500,partitionSizes=[bloom-0=1288]}
+DEBUG org.apache.kafka.clients.NetworkClient - [Consumer clientId=consumer-null-1, groupId=null] Sending FETCH request with header RequestHeader(apiKey=FETCH, apiVersion=4, clientId=consumer-null-1, correlationId=5, headerVersion=1) and timeout 2500 to node 0: FetchRequestData(clusterId=null, replicaId=-1, replicaState=ReplicaState(replicaId=-1, replicaEpoch=-1), maxWaitMs=100, minBytes=1, maxBytes=4096, isolationLevel=0, sessionId=0, sessionEpoch=0, topics=[FetchTopic(topic='bloom', topicId=AAAAAAAAAAAAAAAAAAAAAA, partitions=[FetchPartition(partition=0, currentLeaderEpoch=-1, fetchOffset=0, lastFetchedEpoch=-1, logStartOffset=-1, partitionMaxBytes=4096, replicaDirectoryId=AAAAAAAAAAAAAAAAAAAAAA)])], forgottenTopicsData=[], rackId='')

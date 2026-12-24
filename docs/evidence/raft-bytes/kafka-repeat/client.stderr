@@ -1,0 +1,8 @@
+Exception in thread "main" java.util.concurrent.ExecutionException: org.apache.kafka.common.errors.UnknownTopicOrPartitionException: This server does not host this topic-partition.
+	at java.base/java.util.concurrent.CompletableFuture.reportGet(CompletableFuture.java:396)
+	at java.base/java.util.concurrent.CompletableFuture.get(CompletableFuture.java:2096)
+	at org.apache.kafka.common.internals.KafkaFutureImpl.get(KafkaFutureImpl.java:173)
+	at KafkaRaftBytes.isr(KafkaRaftBytes.java:56)
+	at KafkaRaftBytes.waitForIsr(KafkaRaftBytes.java:64)
+	at KafkaRaftBytes.main(KafkaRaftBytes.java:113)
+Caused by: org.apache.kafka.common.errors.UnknownTopicOrPartitionException: This server does not host this topic-partition.

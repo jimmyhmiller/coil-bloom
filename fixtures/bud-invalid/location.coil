@@ -1,0 +1,5 @@
+(module bud_invalid.location)
+(import "bud_invalid.bad_location")
+
+(defn main [] (-> i64)
+  0)

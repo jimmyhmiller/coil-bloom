@@ -1,0 +1,2 @@
+pending append was invisible through Kafka Fetch
+majority committed, captured ISR of three stayed pending and Produce returned timeout 7

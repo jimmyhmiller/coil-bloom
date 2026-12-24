@@ -1,0 +1,8 @@
+(module bloom.bud-trace-reader)
+(import "bloom.bud-compiler" :as bud)
+(import "langkit.reader" :as reader)
+
+(reader-provider "bloom.bud-trace-reader" read-traced)
+
+(defn read-traced [(context Code)] (-> Code)
+  (bud/compile-program (reader/context context) true))

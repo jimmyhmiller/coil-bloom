@@ -1,0 +1,26 @@
+class ThreeJoin
+  include Bud
+  state do
+    table :inventory, [:sku, :zone] => [:units]
+    table :catalog, [:sku] => [:market, :price]
+    table :bin_seed, [:sku, :warehouse, :market] => [:aisle]
+    scratch :bins, bin_seed.schema
+    scratch :natural, [:sku, :zone, :bin_sku, :warehouse, :market] => [:units, :price, :aisle]
+    scratch :explicit, natural.schema
+  end
+  bootstrap do
+    inventory <= [[10, 1, 2], [10, 2, 7], [20, 1, 3], [30, 2, 6], [40, 1, 4]]
+    catalog <= [[10, 1, 100], [20, 1, 200], [30, 2, 300]]
+    bin_seed <= [[10, 1, 1, 4], [10, 2, 1, 5], [10, 1, 2, 8], [20, 1, 1, 6], [99, 2, 2, 9]]
+  end
+  bloom do
+    natural <= (inventory * catalog * bins).matches do |i, c, b|
+      [i.sku, i.zone, b.sku, b.warehouse, b.market, i.units, c.price, b.aisle]
+    end
+    explicit <= (inventory * catalog * bins).pairs(:warehouse => :zone, inventory.sku => catalog.sku, catalog.market => bins.market) do |i, c, b|
+      [i.sku, i.zone, b.sku, b.warehouse, b.market, i.units, c.price, b.aisle] if b.aisle > i.units
+    end
+    bin_seed <+ [[30, 2, 2, 11]]
+    bins <= bin_seed { |b| [b.sku, b.warehouse, b.market, b.aisle + 1] }
+  end
+end

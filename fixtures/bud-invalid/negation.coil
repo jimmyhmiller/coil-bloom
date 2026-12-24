@@ -1,0 +1,5 @@
+(module bud_invalid.negation)
+(import "bud_invalid.bad_negation")
+
+(defn main [] (-> i64)
+  0)

@@ -1,0 +1,35 @@
+(module bloom.vote)
+
+(defstruct Decision [(term i64) (voted-for i64) (granted i64)])
+
+;; -1 denotes no prior vote. The adapter checks the integer and member domains.
+;; It persists term and vote before returning any response.
+(defn decide-vote [(term i64)
+                   (voted-for i64)
+                   (request-term i64)
+                   (candidate i64)
+                   (candidate-term i64)
+                   (candidate-index i64)
+                   (local-term i64)
+                   (local-index i64)] (-> Decision)
+  (if (< request-term term)
+      (Decision
+        :term term
+        :voted-for voted-for
+        :granted 0)
+      (let [prior (if (> request-term term) -1 voted-for)
+            fresh
+              (or (> candidate-term local-term)
+                  (and (= candidate-term local-term)
+                       (>= candidate-index local-index)))]
+        (if (and fresh (or (= prior -1) (= prior candidate)))
+            (Decision
+              :term request-term
+              :voted-for candidate
+              :granted 1)
+            (Decision
+              :term request-term
+              :voted-for prior
+              :granted 0)))))
+
+(export-c [decide-vote :as "decide_vote"])

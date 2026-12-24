@@ -1,0 +1,111 @@
+(module native.framed)
+(import "coil.alloc" :use [malloc-allocator])
+(import "coil.arraylist" :use [ArrayList])
+(import "coil.cc" :as cc)
+(import "coil.os" :as os)
+(import "coil.primitive" :as primitive)
+(import "coil.selectors" :as select)
+(import "coil.socket" :use [TcpConnection TcpListener])
+
+(extern setsockopt :cc (cc/C) [i32 i32 i32 (ptr i8) u32] (-> i32))
+
+(defstruct Timeval [(seconds i64) (micros i64)])
+
+;; Both connection modes use the same options. A failed setup retires the
+;; descriptor, so a write on the Raft actor always has a socket timeout.
+(defn setup! [(conn (ptr TcpConnection))] (-> bool)
+  (let [enabled (primitive/alloc-stack i32)
+        limit (primitive/alloc-stack Timeval)]
+    (store! enabled 1)
+    (store! limit (Timeval :seconds 0 :micros 100000))
+    (and (= (setsockopt (.fd conn) 6 1 (primitive/cast (ptr i8) enabled) 4) 0)
+         (= (setsockopt (.fd conn)
+                        (os/os-pick 1 65535 65535)
+                        (os/os-pick 21 4101 4101)
+                        (primitive/cast (ptr i8) limit)
+                        (primitive/cast u32 (sizeof Timeval)))
+            0))))
+
+(defn closed [] (-> TcpConnection)
+  (TcpConnection :fd -1 :closed true))
+
+;; A channel has at most one request in flight. Any readable or failed idle
+;; socket is discarded before a new request writes a single byte.
+(defn ready-to-send? [(conn (ptr TcpConnection))] (-> bool)
+  (let [entry (primitive/alloc-stack select/PollFd)]
+    (store! entry
+            (select/PollFd
+              :fd (.fd conn)
+              :events 1
+              :revents 0))
+    (= (select/poll-fds entry 1 0) 0)))
+
+(const MAX_IDLE 96)
+
+(const POLL_CAPACITY (+ MAX_IDLE 1))
+
+(defn remove! [(idle (mut (ArrayList TcpConnection)))
+               (at i64)
+               (conn (ptr TcpConnection))] (-> void)
+  (store! conn (get idle at))
+  (for j (range at (- (len idle) 1))
+    (set! (mut idle) j (get idle (+ j 1))))
+  (pop! (mut idle)))
+
+;; The actor takes one connection at a time. A completed channel goes to the
+;; back of the queue. Parked requests are owned outside the queue.
+(defn take! [(idle (mut (ArrayList TcpConnection)))
+             (listener (ptr TcpListener))
+             (conn (ptr TcpConnection))
+             (parked i64)
+             (listener_first bool)] (-> bool)
+  (let [entries
+          (primitive/cast (ptr select/PollFd)
+                          (primitive/alloc-stack (array select/PollFd
+                                                        POLL_CAPACITY)))
+        count (len idle)
+        listener_at (if listener_first 0 count)
+        offset (if listener_first 1 0)]
+    (store! (primitive/index entries listener_at)
+            (select/PollFd
+              :fd (.fd listener)
+              :events 1
+              :revents 0))
+    (for i (range 0 count)
+      (store! (primitive/index entries (+ i offset))
+              (select/PollFd
+                :fd (.fd (get idle i))
+                :events 1
+                :revents 0)))
+    (block :taken
+      (let [ready (select/poll-fds entries (+ count 1) 5)]
+        (when (and (< ready 0) (!= (os/errno) 4)) (os/exit 71))
+        (when (> ready 0)
+          (for i (range 0 (+ count 1))
+            (when (!= (.revents (load (primitive/index entries i))) 0)
+              (if (= i listener_at)
+                  (match (TcpListener::accept listener conn)
+                    (Err [_] (os/exit 71))
+                    (Ok [_]
+                        (when (and (>= (+ count parked) MAX_IDLE) (> count 0))
+                          (let [oldest (primitive/alloc-stack TcpConnection)]
+                            (remove! (mut idle) 0 oldest)
+                            (TcpConnection::close! oldest)))
+                        (if (and (< (+ (len idle) parked) MAX_IDLE)
+                                 (setup! conn))
+                            (return-from :taken true)
+                            (do
+                              (TcpConnection::close! conn)
+                              (return-from :taken false)))))
+                  (do
+                    (remove! (mut idle) (- i offset) conn)
+                    (return-from :taken true)))))))
+      false)))
+
+(defn release! [(idle (mut (ArrayList TcpConnection)))
+                (conn (ptr TcpConnection))
+                (reusable bool)] (-> void)
+  (unless (.closed conn)
+    (if reusable
+        (push! (mut idle) (load conn))
+        (TcpConnection::close! conn))))

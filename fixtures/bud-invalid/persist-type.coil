@@ -1,0 +1,5 @@
+(module bud_invalid.persist_type)
+(import "bud_invalid.bad_persist_type")
+
+(defn main [] (-> i64)
+  0)

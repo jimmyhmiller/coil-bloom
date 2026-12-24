@@ -1,0 +1,5 @@
+(module native.invalid-main)
+(import "native.invalid" :as bad)
+
+(defn main [] (-> i64)
+  0)

@@ -1,0 +1,16 @@
+Check output: /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.dmP5TNyb
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.dmP5TNyb/native-raft
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.dmP5TNyb/native-raftctl
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.dmP5TNyb/native-bytes
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.dmP5TNyb/native-raft-cut
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.dmP5TNyb/native-raft-replay
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.dmP5TNyb/native-raft-trace
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.dmP5TNyb/native-raft-mutation
+./cluster-check.sh: line 87: 33584 Abort trap: 6           ( cd "$scratch/$id"; exec /usr/bin/env -i PATH=/nonexistent "$binary" "$id" "${ports[@]}" ) >> "$scratch/node-$id.log" 2>&1
+Native Raft byte commit/recovery, strict-sync cut, replay, provenance equivalence and mutation passed
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.dmP5TNyb/native-kafka
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.dmP5TNyb/native-kafka-trace
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.dmP5TNyb/native-kafka-cut
+Raft leader 1 killed at term 1 and replaced by 2 at term 2
+Raft leader 0 killed at term 1 and replaced by 1 at term 2
+Native Kafka 4.0.0 produce, fetch, lost-reply idempotence, cold restart, captured ISR and provenance equivalence passed

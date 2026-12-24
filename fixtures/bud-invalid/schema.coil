@@ -1,0 +1,5 @@
+(module bud_invalid.schema)
+(import "bud_invalid.bad_schema")
+
+(defn main [] (-> i64)
+  0)

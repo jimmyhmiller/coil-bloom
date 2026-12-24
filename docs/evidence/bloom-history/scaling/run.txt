@@ -1,0 +1,3 @@
+retained=64 added=24 verified=88 durable byte batches; offset zero survived restart
+retained=512 added=24 verified=536 durable byte batches; offset zero survived restart
+retained=2048 added=24 verified=2072 durable byte batches; offset zero survived restart

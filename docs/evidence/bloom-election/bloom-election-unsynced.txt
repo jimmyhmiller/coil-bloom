@@ -1,0 +1,1 @@
+durability fence failed before self-vote completion

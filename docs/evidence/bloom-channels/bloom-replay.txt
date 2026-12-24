@@ -1,0 +1,6 @@
+A mono=25 wall=1000 timer=0 ping=sent
+B mono=75 ping=held malformed_and_wrong_destination=rejected
+B mono=125 timer_events=1 delayed_input_copies=2 visible_pings=1 outgoing_pongs=1
+B mono=150 cross_tick_duplicate=visible outgoing_pongs=1
+A mono=175 wall=900 delayed_echo=1 original_timestamp=1000
+A replayed_echo=1 persistent_seen=1

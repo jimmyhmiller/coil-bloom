@@ -1,0 +1,47 @@
+(module native.wire)
+(import "coil.primitive" :as primitive)
+(import "coil.socket" :use [TcpConnection])
+
+;; Word layout is big-endian i64. The byte layer interprets no protocol fields.
+(defn word [(buffer (ptr i64)) (at i64)] (-> i64)
+  (load (primitive/index buffer at)))
+
+(defn store-word! [(buffer (ptr i64)) (at i64) (value i64)] (-> void)
+  (store! (primitive/index buffer at) value))
+
+(defn network-words! [(buffer (ptr i64)) (count i64)] (-> void)
+  (let [one (primitive/alloc-stack i64)]
+    (store! one 1)
+    (when (= (load (primitive/cast (ptr u8) one)) 1)
+      (for at (range 0 count)
+        (store-word! buffer at (primitive/bswap (word buffer at)))))))
+
+(defn transfer-bytes! [(connection (ptr TcpConnection))
+                       (writing bool)
+                       (bytes (ptr i8))
+                       (length i64)] (-> bool)
+  (block
+    :complete
+      (let [(mut done) 0]
+        (while (< done length)
+          (let [p (primitive/index bytes done)
+                n (- length done)
+                transferred
+                  (if writing
+                      (TcpConnection::write connection p n)
+                      (TcpConnection::read connection p n))]
+            (match transferred
+              (Ok [m]
+                  (when (= m 0) (return-from :complete false))
+                  (set! done (+ done m)))
+              (Err [e] (return-from :complete false)))))
+        true)))
+
+(defn transfer! [(connection (ptr TcpConnection))
+                 (writing bool)
+                 (buffer (ptr i64))
+                 (count i64)] (-> bool)
+  (transfer-bytes! connection
+                   writing
+                   (primitive/cast (ptr i8) buffer)
+                   (* 8 count)))

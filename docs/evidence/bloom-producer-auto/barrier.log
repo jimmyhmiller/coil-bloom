@@ -1,0 +1,1 @@
+Two election replays rejected sequenced writes before barrier application and admitted offset zero after it

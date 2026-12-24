@@ -1,0 +1,20 @@
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/throughput/rf3/bloom-raft
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/throughput/rf3/bloom-kafka
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/throughput/rf3/bloom-net
+mode=bloom warmup_records=159 warmup_seconds=4.041 measurement_records=1401 measurement_seconds=35.032
+records_per_s=39.992 MiB_per_s=0.0391 p50_ms=74.628 p99_ms=77.947 server_cpu_s=10.270 client_cpu_s=1.076
+batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 offsets=[159,1560)
+warmup_sync_counters=[6, 0, 3, 0, 0, 0]
+measurement_sync_counters=[9, 0, 9, 0, 0, 0]
+sync_counter_order=fsync,F_FULLFSYNC,dir_fsync,dir_F_FULLFSYNC,matched_fsync,matched_F_FULLFSYNC
+sampled_fetch_exact_offsets=[0,3)
+sampled_fetch_exact_offsets=[1557,1560)
+mode=apache warmup_records=1347 warmup_seconds=4.004 measurement_records=31380 measurement_seconds=35.002
+records_per_s=896.526 MiB_per_s=0.8755 p50_ms=1.542 p99_ms=18.365 server_cpu_s=26.430 client_cpu_s=5.429
+batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 offsets=[1347,32727)
+warmup_sync_counters=[5, 29, 0, 5, 2, 0]
+measurement_sync_counters=[27, 237, 0, 27, 0, 0]
+sync_counter_order=fsync,F_FULLFSYNC,dir_fsync,dir_F_FULLFSYNC,matched_fsync,matched_F_FULLFSYNC
+sampled_fetch_exact_offsets=[0,3)
+sampled_fetch_exact_offsets=[32724,32727)
+./bench/bloom-kafka-throughput.sh: line 20: pids[@]: unbound variable

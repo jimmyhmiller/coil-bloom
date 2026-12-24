@@ -1,0 +1,2 @@
+leader 1 term 1 killed; leader 0 term 2 replied on the replacement connection
+superseded reply isolated, two opens for four requests, no retransmission

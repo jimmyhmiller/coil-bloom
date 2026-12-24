@@ -1,0 +1,586 @@
+(module bloom.bud-stream)
+(import "bloom.bud-buffer-budget" :as pool)
+(import "bloom.bud-live" :as live)
+(import "bloom.bud-peer-stream" :as peer)
+(import "bloom.bud-runtime" :as rt)
+(import "bloom.bud-trace" :as trace)
+(import "bloom.bud-value" :as val)
+(import "coil.alloc" :as alloc :use [malloc-allocator])
+(import "coil.os" :as os)
+(import "coil.math" :use [min])
+(import "coil.primitive" :as primitive)
+(import "coil.selectors" :as select)
+(import "coil.slice" :use [subslice])
+(import "coil.socket" :use [TcpListener TcpConnection IoFailed])
+
+(const CONNECTIONS 16)
+
+(const BUFFER_BYTES 8192)
+
+(const MAX_OUTPUT_BYTES 131072)
+
+(const ARENA_BYTES 4194304)
+
+(const WIDE_BUFFER_BYTES 73728)
+
+(const EXTENDED_INPUT_BYTES 278528)
+
+(const INPUT_TIMEOUT 5000)
+
+(const WATCHES (+ CONNECTIONS 2))
+
+(const WIDE_WATCHES (+ WATCHES peer/PEER_WATCHES))
+
+(const CONTINUATIONS 5)
+
+(const CONTINUATION_SLOTS (* CONNECTIONS CONTINUATIONS))
+
+(defstruct Continuation [(ticket i64) (deadline i64)])
+
+(defstruct Session
+  [(conn TcpConnection)
+   (identity i64)
+   (waiting i64)
+   (deadline i64)
+   (active i64)
+   (continuations (ptr Continuation))
+   (base (slice u8))
+   (input (slice u8))
+   (input_deadline i64)
+   (filled i64)
+   (output (slice u8))
+   (output_cap i64)
+   (written i64)
+   (closing bool)
+   (resume bool)])
+
+(defstruct Effects
+  [(input i64) (output i64) (await i64) (continue i64) (reply i64) (ended i64)])
+
+(defstruct Server
+  [(effects Effects)
+   (slots (ptr Session))
+   (serial (ptr i64))
+   (queue_trace bool)
+   (deadline_trace bool)
+   (budget (ptr pool/Budget))
+   (input_cap i64)])
+
+(deftrait Program [Self]
+  (step! [(implementation Self) (state (mut rt/State))] (-> bool)))
+
+(defn next-id! [(server Server)] (-> i64)
+  (let [counter (.serial server)
+        id (+ (load counter) 1)]
+    (store! counter id)
+    id))
+
+(defn retry? [(errno i64)] (-> bool)
+  (or (= errno 4) (= errno (os/os-pick 11 35 35))))
+
+(defn release-output! [(s (ptr Session))] (-> void)
+  (unless (empty? (.output s))
+    (alloc/free-bytes (malloc-allocator) (.output s) 8)
+    (set! (.output s) []))
+  (set! (.written s) 0))
+
+(defn compact-input! [(server Server) (s (ptr Session))] (-> void)
+  (when (and (> (.input_deadline s) 0) (<= (.filled s) (len (.base s))))
+    (let [(mut base) (.base s)]
+      (for i (range 0 (.filled s))
+        (set! (mut base) i (get (.input s) i)))
+      (pool/release! (.budget server) (.input s))
+      (set! (.input s) base)
+      (set! (.input_deadline s) 0))))
+
+(defn expand-input! [(server Server) (s (ptr Session))] (-> bool)
+  (if (>= (len (.input s)) (.input_cap server))
+      false
+      (let [(mut input) (pool/acquire! (.budget server) (.input_cap server))]
+        (if (empty? input)
+            false
+            (do
+              (for i (range 0 (.filled s))
+                (set! (mut input) i (get (.input s) i)))
+              (set! (.input s) input)
+              (set! (.input_deadline s) (+ (live/mono) INPUT_TIMEOUT))
+              true)))))
+
+(defn retire! [(server Server) (state (mut rt/State)) (s (ptr Session))]
+  (-> void)
+  (when (and (> (.waiting s) 0) (>= (.ended (.effects server)) 0))
+    (rt/deliver! (mut state)
+                 (.ended (.effects server))
+                 [(val/integer (.identity s)) (val/integer (.waiting s))]))
+  (for i (range 0 CONTINUATIONS)
+    (let [entry (primitive/index (.continuations s) i)]
+      (when (and (> (.ticket entry) 0) (>= (.ended (.effects server)) 0))
+        (rt/deliver! (mut state)
+                     (.ended (.effects server))
+                     [(val/integer (.identity s)) (val/integer (.ticket entry))]))
+      (set! (.ticket entry) 0)))
+  (set! (.active s) 0)
+  (TcpConnection::close! (field s conn))
+  (set! (.waiting s) 0)
+  (set! (.filled s) 0)
+  (compact-input! server s)
+  (release-output! s)
+  (set! (.closing s) false)
+  (set! (.resume s) false))
+
+(defn queue! [(s (ptr Session)) (bytes (slice u8)) (close i64)] (-> void)
+  (assert (and (empty? (.output s))
+               (<= (len bytes) (.output_cap s))
+               (or (= close 0) (= close 1))))
+  (unless (empty? bytes)
+    (let [(mut output)
+            (match (alloc/alloc-bytes (malloc-allocator) (len bytes) 8)
+              (Some [memory] memory)
+              (None [] (os/exit 71) []))]
+      (for i (range 0 (len bytes)) (set! (mut output) i (get bytes i)))
+      (set! (.output s) output)))
+  (set! (.written s) 0)
+  (set! (.closing s) (= close 1)))
+
+;; Continuations are token handles. The guest chooses the order in which
+;; their bytes are handed to the TCP stream.
+(defn continued-reply! [(s (ptr Session))
+                        (ticket i64)
+                        (now i64)
+                        (bytes (slice u8))
+                        (close i64)] (-> void)
+  (for i (range 0 CONTINUATIONS)
+    (let [entry (primitive/index (.continuations s) i)]
+      (when (and (= (.ticket entry) ticket) (< now (.deadline entry)))
+        (assert (and (<= (len bytes) (.output_cap s))
+                     (or (= close 0) (= close 1))))
+        (let [prior (.output s)
+              size (+ (len prior) (len bytes))]
+          (assert (<= size (* CONTINUATIONS (.output_cap s))))
+          (unless (empty? bytes)
+            (let [(mut output)
+                    (match (alloc/alloc-bytes (malloc-allocator) size 8)
+                      (Some [memory] memory)
+                      (None [] (os/exit 71) []))]
+              (for j (range 0 (len prior)) (set! (mut output) j (get prior j)))
+              (for j (range 0 (len bytes))
+                (set! (mut output) (+ (len prior) j) (get bytes j)))
+              (unless (empty? prior)
+                (alloc/free-bytes (malloc-allocator) prior 8))
+              (set! (.output s) output))))
+        (when (= close 1) (set! (.closing s) true))
+        (set! (.ticket entry) 0)
+        (set! (.active s) (- (.active s) 1))
+        (set! (.resume s) (empty? (.output s)))
+        (break)))))
+
+(defn late-replies! [(server Server) (state rt/State)] (-> void)
+  (let [id (.reply (.effects server))]
+    (when (>= id 0)
+      (let [rows (rt/outgoing state id)]
+        (for i (range 0 (/ (len rows) 4))
+          (let [base (* i 4)
+                connection (val/int! (get rows base))
+                ticket (val/int! (get rows (+ base 1)))]
+            (for j (range 0 CONNECTIONS)
+              (let [s (primitive/index (.slots server) j)]
+                (when (and (not (.closed (.conn s)))
+                           (> ticket 0)
+                           (= (.identity s) connection))
+                  (let [bytes (val/byte-view (get rows (+ base 2)))
+                        close (val/int! (get rows (+ base 3)))]
+                    (if (and (= (.waiting s) ticket)
+                             (< (.mono_ms state) (.deadline s)))
+                        (do
+                          (queue! s bytes close)
+                          (set! (.waiting s) 0)
+                          (set! (.resume s) (empty? (.output s))))
+                        (continued-reply! s ticket (.mono_ms state) bytes close)))
+                  (break))))))))))
+
+(defn evaluate! [(P Program)] [(implementation P)
+                               (state (mut rt/State))
+                               (driver (mut live/Driver))
+                               (server Server)] (-> void)
+  (let [before (trace/stamp (.trace driver))
+        cpu-before (trace/cpu-stamp (.trace driver))]
+    (unless (step! implementation (mut state))
+      (println "stream guest rejected relation {}" (.error state))
+      (os/exit 65))
+    (let [stepped (trace/stamp (.trace driver))
+          cpu-step (trace/cpu-stamp (.trace driver))]
+      (late-replies! server state)
+      (live/flush! (mut driver) (mut state))
+      (trace/report-cpu! (.trace driver)
+                         state
+                         cpu-before
+                         cpu-step
+                         cpu-step
+                         (trace/cpu-stamp (.trace driver))
+                         (if (> cpu-before 0) (trace/stamp (.trace driver)) 0))
+      (trace/report! (.trace driver) state before stepped stepped))))
+
+(defn consume! [(server Server) (s (ptr Session)) (amount i64)] (-> void)
+  (assert (and (>= amount 0) (<= amount (.filled s))))
+  (set! (.filled s) (- (.filled s) amount))
+  (let [(mut bytes) (.input s)]
+    (for i (range 0 (.filled s))
+      (set! (mut bytes) i (get bytes (+ amount i)))))
+  (compact-input! server s)
+  ;; Completing an input prefix starts the deadline for any next frame already
+  ;; buffered in the expanded lease. Reads alone never move that deadline.
+  (when (and (> amount 0) (> (.input_deadline s) 0))
+    (set! (.input_deadline s) (+ (live/mono) INPUT_TIMEOUT))))
+
+;; Offer the unread prefix. A guest may await exclusively or accept a continuation.
+(defn drive! [(P Program)] [(implementation P)
+                            (state (mut rt/State))
+                            (driver (mut live/Driver))
+                            (server Server)
+                            (s (ptr Session))] (-> void)
+  (let [effects (.effects server)]
+    (when (and (> (.filled s) 0)
+               (empty? (.output s))
+               (= (.waiting s) 0)
+               (< (.active s) CONTINUATIONS)
+               (not (.closing s)))
+      (let [ticket (next-id! server)]
+        (rt/deliver! (mut state)
+                     (.input effects)
+                     [(val/borrowed-bytes (subslice (.input s) 0 (.filled s)))
+                      (val/integer (.identity s))
+                      (val/integer ticket)])
+        (assert (live/prepare! (mut driver) (mut state)))
+        (evaluate! implementation (mut state) (mut driver) server)
+        (let [immediate (rt/outgoing state (.output effects))
+              later
+                (if (>= (.await effects) 0)
+                    (rt/outgoing state (.await effects))
+                    [])
+              continued
+                (if (>= (.continue effects) 0)
+                    (rt/outgoing state (.continue effects))
+                    [])]
+          (cond
+            (not (empty? immediate))
+            (do
+              (assert (and (= (len immediate) 3)
+                           (empty? later)
+                           (empty? continued)
+                           (= (.active s) 0)))
+              (let [consumed (val/int! (get immediate 0))
+                    close (val/int! (get immediate 2))]
+                (assert (or (> consumed 0) (= close 1)))
+                (queue! s (val/byte-view (get immediate 1)) close)
+                (when (.queue_trace server)
+                  (println "tcpconsume {} {} {}" (.identity s) ticket consumed))
+                (consume! server s consumed)
+                (set! (.resume s)
+                      (and (empty? (.output s))
+                           (not (.closing s))
+                           (> (.filled s) 0)))))
+            (not (empty? later))
+            (do
+              (assert (and (= (len later) 2)
+                           (empty? continued)
+                           (= (.active s) 0)))
+              (let [consumed (val/int! (get later 0))
+                    timeout (val/int! (get later 1))]
+                (assert (and (> consumed 0) (> timeout 0) (<= timeout 60000)))
+                (when (.queue_trace server)
+                  (println "tcpconsume {} {} {}" (.identity s) ticket consumed))
+                (consume! server s consumed)
+                (set! (.waiting s) ticket)
+                (set! (.deadline s) (+ (live/mono) timeout))))
+            (not (empty? continued))
+            (do
+              (assert (= (len continued) 2))
+              (let [consumed (val/int! (get continued 0))
+                    timeout (val/int! (get continued 1))]
+                (assert (and (> consumed 0) (> timeout 0) (<= timeout 60000)))
+                (for i (range 0 CONTINUATIONS)
+                  (let [entry (primitive/index (.continuations s) i)]
+                    (when (= (.ticket entry) 0)
+                      (store! entry
+                              (Continuation
+                                :ticket ticket
+                                :deadline (+ (live/mono) timeout)))
+                      (break))))
+                (set! (.active s) (+ (.active s) 1))
+                (when (.queue_trace server)
+                  (println "tcpconsume {} {} {}" (.identity s) ticket consumed))
+                (consume! server s consumed)
+                (set! (.resume s) (> (.filled s) 0))))
+            :else
+            (when (and (= (.filled s) (len (.input s)))
+                       (= (.active s) 0)
+                       (not (expand-input! server s)))
+              (retire! server (mut state) s))))))
+    (when (and (.closing s) (empty? (.output s)))
+      (retire! server (mut state) s))))
+
+(defn service! [(P Program)] [(implementation P)
+                              (state (mut rt/State))
+                              (driver (mut live/Driver))
+                              (server Server)
+                              (s (ptr Session))
+                              (events i16)] (-> void)
+  (let [conn (field s conn)]
+    (cond
+      (and (not (empty? (.output s))) (!= (& events 4) 0))
+      (match (TcpConnection::write conn
+                                   (primitive/cast (ptr i8)
+                                                   (primitive/index (data (.output s))
+                                                                    (.written s)))
+                                   (- (len (.output s)) (.written s)))
+        (Ok [n]
+            (if (> n 0)
+                (do
+                  (set! (.written s) (+ (.written s) n))
+                  (when (= (.written s) (len (.output s)))
+                    (release-output! s)
+                    (drive! implementation (mut state) (mut driver) server s)))
+                (retire! server (mut state) s)))
+        (Err [e]
+             (match e
+               (IoFailed [code]
+                         (unless (retry? code)
+                           (retire! server (mut state) s)))
+               (_ (retire! server (mut state) s)))))
+      (!= (& events 56) 0) (retire! server (mut state) s)
+      (and (!= (& events 1) 0) (< (.filled s) (len (.input s))))
+      (match (TcpConnection::read conn
+                                  (primitive/cast (ptr i8)
+                                                  (primitive/index (data (.input s))
+                                                                   (.filled s)))
+                                  (- (len (.input s)) (.filled s)))
+        (Ok [n]
+            (if (> n 0)
+                (do
+                  (when (.queue_trace server)
+                    (println "tcpread {} {} {}"
+                             (.identity s)
+                             n
+                             (trace/stamp (.trace driver))))
+                  (set! (.filled s) (+ (.filled s) n))
+                  (drive! implementation (mut state) (mut driver) server s))
+                (retire! server (mut state) s)))
+        (Err [e]
+             (match e
+               (IoFailed [code]
+                         (unless (retry? code)
+                           (retire! server (mut state) s)))
+               (_ (retire! server (mut state) s)))))
+      :else 0))
+  0)
+
+(defn admit! [(listener (ptr TcpListener)) (server Server)] (-> void)
+  (let [conn (primitive/alloc-stack TcpConnection)]
+    (match (TcpListener::accept listener conn)
+      (Err [_] 0)
+      (Ok [_]
+          (block :assigned
+            (when (= (os/fcntl (.fd conn) 4 (os/os-pick 2048 4 4)) 0)
+              (for i (range 0 CONNECTIONS)
+                (let [s (primitive/index (.slots server) i)]
+                  (when (.closed (.conn s))
+                    (set! (.conn s) (load conn))
+                    (set! (.identity s) (next-id! server))
+                    (return-from :assigned 0)))))
+            (TcpConnection::close! conn)
+            0))))
+  0)
+
+(defn serve-mode! [(P Program)] [(implementation P)
+                                 (state (mut rt/State))
+                                 (effects Effects)
+                                 (port i64)
+                                 (endpoint (slice u8))
+                                 (wide bool)] (-> i64)
+  (let [input-cap
+          (if wide
+              (if (rt/switch? c"BLOOM_EXTENDED_TRANSPORT")
+                  EXTENDED_INPUT_BYTES
+                  WIDE_BUFFER_BYTES)
+              BUFFER_BYTES)
+        listener (primitive/alloc-stack TcpListener)
+        slots
+          (primitive/cast (ptr Session)
+                          (primitive/alloc-stack (array Session CONNECTIONS)))
+        continuations
+          (primitive/cast (ptr Continuation)
+                          (primitive/alloc-stack (array Continuation
+                                                        CONTINUATION_SLOTS)))
+        storage
+          (match (alloc/alloc-bytes (malloc-allocator)
+                                    (* CONNECTIONS BUFFER_BYTES)
+                                    8)
+            (Some [memory] memory)
+            (None [] (os/exit 71) []))
+        scratch
+          (match (alloc/alloc-bytes (malloc-allocator) ARENA_BYTES 8)
+            (Some [memory] memory)
+            (None [] (os/exit 71) []))
+        watches
+          (primitive/cast (ptr select/PollFd)
+                          (primitive/alloc-stack (array select/PollFd
+                                                        WIDE_WATCHES)))
+        peer-watches (primitive/index watches WATCHES)
+        serial (primitive/alloc-stack i64)
+        (mut driver)
+          (live/open-mode! (mut state) (malloc-allocator) endpoint wide)
+        server
+          (Server
+            :effects effects
+            :slots slots
+            :serial serial
+            :queue_trace (rt/switch? c"BLOOM_TCP_QUEUE_TRACE")
+            :deadline_trace (rt/switch? c"BLOOM_TCP_DEADLINE_TRACE")
+            :budget (.budget (.wide driver))
+            :input_cap input-cap)]
+    (defer (alloc/free-bytes (malloc-allocator) storage 8))
+    (defer (live/close! (mut driver)))
+    (store! serial (* 16777216 (primitive/cast i64 (live/arc4random))))
+    (defer (alloc/free-bytes (malloc-allocator) scratch 8))
+    (set! (.byte_arena state) scratch)
+    (defer (set! (.byte_arena state) (slice::new (primitive/cast (ptr u8) 0) 0)))
+    (match (TcpListener::listen (malloc-allocator)
+                                listener
+                                "127.0.0.1"
+                                port
+                                true
+                                CONNECTIONS)
+      (Err [e] (println "stream listen failed {}" e) (os/exit 71))
+      (Ok [_] 0))
+    (defer (TcpListener::close! listener))
+    (for i (range 0 CONNECTIONS)
+      (let [start (* i BUFFER_BYTES)]
+        (store! (primitive/index slots i)
+                (Session
+                  :conn (TcpConnection :fd -1 :closed true)
+                  :identity 0
+                  :waiting 0
+                  :deadline 0
+                  :active 0
+                  :continuations
+                    (primitive/index continuations (* i CONTINUATIONS))
+                  :base (subslice storage start (+ start BUFFER_BYTES))
+                  :input (subslice storage start (+ start BUFFER_BYTES))
+                  :input_deadline 0
+                  :filled 0
+                  :output []
+                  :output_cap
+                    (if (= input-cap EXTENDED_INPUT_BYTES)
+                        EXTENDED_INPUT_BYTES
+                        MAX_OUTPUT_BYTES)
+                  :written 0
+                  :closing false
+                  :resume false))
+        (for j (range 0 CONTINUATIONS)
+          (store! (primitive/index continuations (+ (* i CONTINUATIONS) j))
+                  (Continuation :ticket 0 :deadline 0)))))
+    (evaluate! implementation (mut state) (mut driver) server)
+    (println "ready 127.0.0.1:{}" port)
+    (loop (store! watches
+                  (select/PollFd
+                    :fd (.fd listener)
+                    :events 1
+                    :revents 0))
+      (store! (primitive/index watches 1)
+              (select/PollFd
+                :fd (.fd driver)
+                :events 1
+                :revents 0))
+      (let [(mut cap) 9223372036854775807]
+        (for i (range 0 CONNECTIONS)
+          (let [s (primitive/index slots i)
+                interest
+                  (cond
+                    (not (empty? (.output s))) 4
+                    (< (.filled s) (len (.input s))) 1
+                    :else 0)]
+            (when (> (.input_deadline s) 0)
+              (set! cap (min cap (.input_deadline s))))
+            (when (> (.waiting s) 0) (set! cap (min cap (.deadline s))))
+            (for j (range 0 CONTINUATIONS)
+              (let [entry (primitive/index (.continuations s) j)]
+                (when (> (.ticket entry) 0)
+                  (set! cap (min cap (.deadline entry))))))
+            (when (.resume s) (set! cap 0))
+            (store! (primitive/index watches (+ i 2))
+                    (select/PollFd
+                      :fd (if (.closed (.conn s)) -1 (.fd (.conn s)))
+                      :events (primitive/cast i16 interest)
+                      :revents 0))))
+        (let [before (live/mono)
+              timeout (live/wait-ms driver state cap before)
+              limit
+                (if wide
+                    (peer/interests! (.wide driver) peer-watches before timeout)
+                    timeout)
+              ready
+                (select/poll-fds watches
+                                 (if wide WIDE_WATCHES WATCHES)
+                                 (primitive/cast i32 limit))
+              now (live/mono)]
+          (when wide
+            (peer/service-ready! (mut (.wide driver)) peer-watches now))
+          (when (and (< ready 0) (!= (os/errno) 4)) (os/exit 71))
+          (for i (range 0 CONNECTIONS)
+            (let [s (primitive/index slots i)
+                  input-expired
+                    (and (> (.input_deadline s) 0) (>= now (.input_deadline s)))]
+              (when (or input-expired
+                        (and (> (.waiting s) 0) (>= now (.deadline s))))
+                (when (.deadline_trace server)
+                  (println "tcp-deadline {} {} {} buffered={}"
+                           now
+                           (.identity s)
+                           (if input-expired "expanded-input" "await-reply")
+                           (.filled s)))
+                (retire! server (mut state) s))
+              (for j (range 0 CONTINUATIONS)
+                (let [entry (primitive/index (.continuations s) j)]
+                  (when (and (> (.ticket entry) 0) (>= now (.deadline entry)))
+                    (retire! server (mut state) s)
+                    (break))))))
+          (for i (range 0 CONNECTIONS)
+            (let [s (primitive/index slots i)
+                  events (.revents (load (primitive/index watches (+ i 2))))]
+              (when (and (!= events 0) (not (.closed (.conn s))))
+                (service! implementation
+                          (mut state)
+                          (mut driver)
+                          server
+                          s
+                          events))))
+          (when (!= (.revents (load watches)) 0) (admit! listener server))
+          (let [udp-ready
+                  (and (> ready 0)
+                       (!= (& (.revents (load (primitive/index watches 1))) 1)
+                           0))]
+            (if wide
+                (live/receive-peers! (mut driver)
+                                     (mut state)
+                                     now
+                                     udp-ready
+                                     1
+                                     -1)
+                (when udp-ready
+                  (live/receive-ready! (mut driver) (mut state) 1))))
+          (when (live/prepare! (mut driver) (mut state))
+            (evaluate! implementation (mut state) (mut driver) server))
+          (for i (range 0 CONNECTIONS)
+            (let [s (primitive/index slots i)]
+              (when (.resume s)
+                (set! (.resume s) false)
+                (drive! implementation (mut state) (mut driver) server s)))))))
+    0))
+
+(defn serve! [(P Program)] [(implementation P)
+                            (state (mut rt/State))
+                            (effects Effects)
+                            (port i64)
+                            (endpoint (slice u8))]
+  (-> i64)
+  (serve-mode! implementation (mut state) effects port endpoint false))

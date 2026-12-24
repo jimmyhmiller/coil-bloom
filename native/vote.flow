@@ -1,0 +1,61 @@
+# One serialized RequestVote transaction per node in a runtime tick.
+# A completion is issued only after the disk effect succeeds. The old node
+# snapshot and the same request are retained across the completion tick.
+state node(id, term, vote, role, log_term, log_index) key(id);
+input request(ticket, id, term, candidate, log_term, log_index);
+input synced(ticket, id, term, vote);
+input member(id);
+
+derive log_shape(ticket, id);
+derive eligible_request(ticket, id);
+
+derive current(ticket, id, term, vote, role, old_log_term, old_log_index, candidate, candidate_term, candidate_index);
+derive fresh(ticket, id);
+derive grant(ticket, id);
+derive choice(ticket, id, term, vote, role, granted);
+derive changed(ticket, id, term, vote);
+derive ready(ticket, id, term, vote, role, granted);
+
+effect save(ticket, id, term, vote);
+effect install(ticket, id, term, vote, role);
+effect reply(ticket, id, term, granted);
+effect reject(ticket, id);
+check violation(ticket, id, code);
+
+# The transport supplies the configured members and accepts only complete frames.
+log_shape(q, n) :- request(q, n, t, c, 0, 0).
+log_shape(q, n) :- request(q, n, t, c, ct, ci), ct > 0, ci > 0.
+eligible_request(q, n) :- request(q, n, t, c, ct, ci), member(c), log_shape(q, n), t > 0, ct <= t.
+reject(q, n) :- request(q, n, t, c, ct, ci), not eligible_request(q, n).
+
+# 0 is follower. -1 denotes no vote.
+current(q, n, t, v, r, lt, li, c, ct, ci) :-
+    request(q, n, t, c, ct, ci), eligible_request(q, n), node(n, t, v, r, lt, li).
+current(q, n, t, -1, 0, lt, li, c, ct, ci) :-
+    request(q, n, t, c, ct, ci), eligible_request(q, n), node(n, old, v, r, lt, li), t > old.
+
+fresh(q, n) :- current(q, n, t, v, r, lt, li, c, ct, ci), ct > lt.
+fresh(q, n) :- current(q, n, t, v, r, lt, li, c, ct, ci), ct = lt, ci >= li.
+grant(q, n) :- current(q, n, t, -1, r, lt, li, c, ct, ci), fresh(q, n).
+grant(q, n) :- current(q, n, t, c, r, lt, li, c, ct, ci), fresh(q, n).
+
+choice(q, n, t, v, r, 0) :- request(q, n, rt, c, ct, ci), eligible_request(q, n), node(n, t, v, r, lt, li), rt < t.
+choice(q, n, t, c, r, 1) :- current(q, n, t, v, r, lt, li, c, ct, ci), grant(q, n).
+choice(q, n, t, v, r, 0) :- current(q, n, t, v, r, lt, li, c, ct, ci), not grant(q, n).
+
+changed(q, n, t, v) :- choice(q, n, t, v, r, g), node(n, old, prior, role, lt, li), t != old.
+changed(q, n, t, v) :- choice(q, n, t, v, r, g), node(n, old, prior, role, lt, li), v != prior.
+
+save(q, n, t, v) :- changed(q, n, t, v), not synced(q, n, t, v).
+ready(q, n, t, v, r, g) :- choice(q, n, t, v, r, g), synced(q, n, t, v).
+ready(q, n, t, v, r, g) :- choice(q, n, t, v, r, g), not changed(q, n, t, v).
+install(q, n, t, v, r) :- ready(q, n, t, v, r, g).
+reply(q, n, t, g) :- ready(q, n, t, v, r, g).
+
+violation(q, n, 1) :- reply(q, n, t, g), changed(q, n, t, v), not synced(q, n, t, v).
+violation(q, n, 2) :- reply(q, n, t, 1), request(q, n, rt, c, ct, ci), rt < t.
+violation(q, n, 3) :- reply(q, n, t, 1), node(n, t, v, r, lt, li), request(q, n, t, c, ct, ci), v != -1, c != v.
+violation(q, n, 4) :- install(q, n, t, v, r), node(n, old, prior, role, lt, li), t > old, r != 0.
+violation(q, n, 5) :- request(q, n, t, c, ct, ci), request(other, n, ot, oc, olt, oli), q < other.
+violation(q, n, 6) :- reply(q, n, t, 1), request(q, n, t, c, ct, ci), node(n, old, v, r, lt, li), ct < lt.
+violation(q, n, 6) :- reply(q, n, t, 1), request(q, n, t, c, ct, ci), node(n, old, v, r, ct, li), ci < li.

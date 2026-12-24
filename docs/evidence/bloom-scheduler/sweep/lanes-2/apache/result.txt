@@ -1,0 +1,8 @@
+mode=apache producers=2 warmup_records=321 warmup_seconds=1.008 measurement_records=2133 measurement_seconds=6.006
+records_per_s=355.155 MiB_per_s=0.3468 p50_ms=14.903 p99_ms=38.690 server_cpu_s=5.250 client_cpu_s=0.910
+producer=0 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=1.056 producer_queue_max_ms=22.000
+producer=1 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=1.085 producer_queue_max_ms=24.000
+warmup_sync_counters=[2, 8, 0, 2, 2, 0]
+measurement_sync_counters=[3, 39, 0, 3, 0, 0]
+sync_counter_order=fsync,F_FULLFSYNC,dir_fsync,dir_F_FULLFSYNC,matched_fsync,matched_F_FULLFSYNC
+full_stock_fetch_exact_records=2454 offsets=[0,2454)

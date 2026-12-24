@@ -1,0 +1,154 @@
+(module native.runtime)
+(import "native.vote" :as vote)
+(import "native.disk" :as disk)
+(import "native.wire" :as wire)
+(import "coil.alloc" :use [malloc-allocator])
+(import "coil.os" :as os)
+(import "coil.primitive" :as primitive)
+(import "coil.socket" :use [TcpConnection TcpListener])
+(import "native.cli" :use [number])
+
+(defn persist! [(journal disk/Journal) (intent vote/save)] (-> bool)
+  (let [buffer (primitive/cast (ptr i64) (primitive/alloc-stack (array i64 2)))]
+    (wire/store-word! buffer 0 (.term intent))
+    (wire/store-word! buffer 1 (.vote intent))
+    (wire/network-words! buffer 2)
+    (disk/publish! journal (primitive/cast (ptr i8) buffer) 16)))
+
+(defn process! [(const StopBeforeReply bool)] [(journal disk/Journal)
+                                               (resident (mut vote/node))
+                                               (message vote/request)
+                                               (connection (ptr TcpConnection))]
+  (-> void)
+  (let [a (malloc-allocator)
+        members [(vote/member :id 0) (vote/member :id 1) (vote/member :id 2)]
+        (mut effects) (vote/evaluate a [resident] [message] [] members)]
+    (assert (= (len (.violation effects)) 0))
+    (block :responded
+      (when (!= (len (.reject effects)) 0)
+        (assert (and (= (len (.reject effects)) 1)
+                     (= (len (.save effects)) 0)
+                     (= (len (.install effects)) 0)
+                     (= (len (.reply effects)) 0)))
+        (vote/release! (mut effects))
+        (return-from :responded 0))
+      (when (!= (len (.save effects)) 0)
+        (assert (and (= (len (.save effects)) 1)
+                     (= (len (.install effects)) 0)
+                     (= (len (.reply effects)) 0)))
+        (let [intent (get (.save effects) 0)]
+          (assert (and (= (.ticket intent) (.ticket message))
+                       (= (.id intent) (.id resident))))
+          (unless (persist! journal intent)
+            (os/exit 74))
+          (when StopBeforeReply
+            (os/_exit 86))
+          (let [done
+                  (vote/synced
+                    :ticket (.ticket intent)
+                    :id (.id intent)
+                    :term (.term intent)
+                    :vote (.vote intent))]
+            (vote/release! (mut effects))
+            (set! effects (vote/evaluate a [resident] [message] [done] members)))))
+      (assert (and (= (len (.violation effects)) 0)
+                   (= (len (.reject effects)) 0)
+                   (= (len (.save effects)) 0)
+                   (= (len (.install effects)) 1)
+                   (= (len (.reply effects)) 1)))
+      (let [state (get (.install effects) 0)
+            reply (get (.reply effects) 0)
+            buffer
+              (primitive/cast (ptr i64) (primitive/alloc-stack (array i64 3)))]
+        (assert (and (= (.ticket state) (.ticket message))
+                     (= (.ticket reply) (.ticket message))
+                     (= (.id state) (.id resident))
+                     (= (.id reply) (.id resident))))
+        (set! (.term resident) (.term state))
+        (set! (.vote resident) (.vote state))
+        (set! (.role resident) (.role state))
+        (wire/store-word! buffer 0 (.term reply))
+        (wire/store-word! buffer 1 (.granted reply))
+        ;; The local fixture wire exposes the role installed by the guest.
+        (wire/store-word! buffer 2 (.role state))
+        (wire/network-words! buffer 3)
+        (wire/transfer! connection true buffer 3))
+      (vote/release! (mut effects))
+      0)))
+
+(defn run [(const SeedRole bool) (const StopBeforeReply bool)] [(argc i32)
+                                                                (argv (ptr (ptr i8)))]
+  (-> i64)
+  ;; State is pre-provisioned. Role is a startup fixture for testing
+  ;; demotion before the native path also owns the election timer.
+  (unless (= argc (if SeedRole 5 4))
+    (println "usage: native-node ID LOG_TERM LOG_INDEX")
+    (os/exit 64))
+  (let [id (number argv 1)
+        log-term (number argv 2)
+        log-index (number argv 3)
+        role (if SeedRole (number argv 4) 0)
+        journal (disk/open-journal)
+        state (primitive/cast (ptr i64) (primitive/alloc-stack (array i64 2)))]
+    (unless (disk/load! journal (primitive/cast (ptr i8) state) 16)
+      (os/exit 74))
+    (wire/network-words! state 2)
+    (let [term (wire/word state 0)
+          prior (wire/word state 1)
+          (mut resident)
+            (vote/node
+              :id id
+              :term term
+              :vote prior
+              :role role
+              :log_term log-term
+              :log_index log-index)
+          (mut ticket) 0
+          listener (primitive/alloc-stack TcpListener)
+          connection (primitive/alloc-stack TcpConnection)
+          buffer
+            (primitive/cast (ptr i64) (primitive/alloc-stack (array i64 4)))]
+      (unless (and (>= id 0)
+                   (<= id 2)
+                   (>= role 0)
+                   (<= role 2)
+                   (>= prior -1)
+                   (<= prior 2)
+                   (or (> term 0) (and (= term 0) (= prior -1)))
+                   (>= log-term 0)
+                   (<= log-term term)
+                   (>= log-index 0)
+                   (= (= log-term 0) (= log-index 0)))
+        (os/exit 65))
+      (match (TcpListener::listen (malloc-allocator)
+                                  listener
+                                  "127.0.0.1"
+                                  0
+                                  true
+                                  16)
+        (Err [e] (os/exit 71))
+        (Ok [_] 0))
+      (match (TcpListener::port listener)
+        (Err [e] (os/exit 71))
+        (Ok [port] (println "{}" port)))
+      (loop (match (TcpListener::accept listener connection)
+              (Err [e] (os/exit 71))
+              (Ok [_]
+                  (when (wire/transfer! connection false buffer 4)
+                    (wire/network-words! buffer 4)
+                    (set! ticket (+ ticket 1))
+                    (let [message
+                            (vote/request
+                              :ticket ticket
+                              :id id
+                              :term (wire/word buffer 0)
+                              :candidate (wire/word buffer 1)
+                              :log_term (wire/word buffer 2)
+                              :log_index (wire/word buffer 3))]
+                      (process! [StopBeforeReply]
+                                journal
+                                (mut resident)
+                                message
+                                connection)))
+                  (TcpConnection::close! connection))))))
+  0)

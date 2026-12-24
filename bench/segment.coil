@@ -1,0 +1,146 @@
+(module bloom.segment-bench)
+(import "bloom.segment" :as segment)
+(import "coil.cc" :as cc)
+(import "coil.mem" :as mem)
+(import "coil.os" :as os)
+(import "coil.primitive" :as primitive)
+(import "coil.time" :as time)
+
+(extern mkstemp :cc (cc/C) [(ptr i8)] (-> i32))
+
+(extern unlink :cc (cc/C) [(ptr i8)] (-> i32))
+
+(const record-bytes i64 1024)
+
+(const records-per-batch i64 64)
+
+(const batch-bytes i64 (* records-per-batch record-bytes))
+
+(const warmup-batches i64 512)
+
+(const measured-batches i64 4096)
+
+(defn fail [(action (slice u8))] (-> void)
+  (eprintln "{} failed, errno={}" action (os/errno))
+  (os/exit 1))
+
+(defn now-ns [(clock i32)] (-> i64)
+  (let [ts (primitive/alloc-stack time/Timespec)]
+    (when (!= (time/clock_gettime clock ts) 0) (fail "clock_gettime"))
+    (+ (* (.sec ts) 1000000000) (.nsec ts))))
+
+(defn transfer [(writing bool) (fd i32) (buf (ptr i8)) (offset i64)] (-> i64)
+  (let [result (segment/transfer writing fd buf batch-bytes offset)]
+    (when (!= (.error result) 0)
+      (eprintln "batch transfer failed after {} bytes, error={}"
+                (.bytes result)
+                (.error result))
+      (os/exit 1))
+    (.calls result)))
+
+; Stamp every record with its logical sequence. The other bytes stay fixed.
+(defn prepare [(buf (ptr i8)) (batch i64)] (-> void)
+  (let [(mut record) 0]
+    (while (< (load record) records-per-batch)
+      (let [slot (primitive/index buf (* (load record) record-bytes))]
+        (store! (primitive/cast (ptr i64) slot)
+                (+ (* batch records-per-batch) (load record))))
+      (set! record (+ (load record) 1)))))
+
+(defstruct Phase [(wall-ns i64) (cpu-ns i64) (calls i64)])
+
+(defn measure [(writing bool) (fd i32) (buf (ptr i8)) (samples (ptr i64))]
+  (-> Phase)
+  (let [wall-clock (primitive/cast i32 (time/monotonic-clock-id))
+        cpu-clock (os/os-pick (: 2 i32) (: 12 i32) (: 12 i32))
+        (mut batch) 0]
+    (while (< (load batch) warmup-batches)
+      (when writing (prepare buf (load batch)))
+      (transfer writing fd buf (* (load batch) batch-bytes))
+      (set! batch (+ (load batch) 1)))
+    (let [cpu-start (now-ns cpu-clock)
+          wall-start (now-ns wall-clock)
+          (mut calls) 0]
+      (while (< (load batch) (+ warmup-batches measured-batches))
+        (let [b (load batch)]
+          (when writing (prepare buf b))
+          (let [start (now-ns wall-clock)
+                attempts (transfer writing fd buf (* b batch-bytes))
+                latency (- (now-ns wall-clock) start)]
+            (store! (primitive/index samples (- b warmup-batches)) latency)
+            (set! calls (+ (load calls) attempts))
+            (when (and (not writing)
+                       (!= (load (primitive/cast (ptr i64) buf))
+                           (* b records-per-batch)))
+              (eprintln "Measured fetch returned the wrong sequence for batch {}"
+                        b)
+              (os/exit 1)))
+          (set! batch (+ b 1))))
+      (let [wall (- (now-ns wall-clock) wall-start)
+            cpu (- (now-ns cpu-clock) cpu-start)]
+        (Phase
+          :wall-ns wall
+          :cpu-ns cpu
+          :calls (load calls))))))
+
+(defn report [(name (slice u8)) (phase Phase) (samples (ptr i64))] (-> void)
+  (println "phase,{},{},{},{},{},{},0,0,0,NA"
+           name
+           measured-batches
+           batch-bytes
+           (.wall-ns phase)
+           (.cpu-ns phase)
+           (.calls phase))
+  (let [(mut sample) 0]
+    (while (< (load sample) measured-batches)
+      (println "sample,{},{}"
+               name
+               (load (primitive/index samples (load sample))))
+      (set! sample (+ (load sample) 1)))))
+
+(defn verify [(fd i32) (expected (ptr i8)) (actual (ptr i8))] (-> void)
+  (let [(mut batch) 0]
+    (while (< (load batch) (+ warmup-batches measured-batches))
+      (let [b (load batch)]
+        (prepare expected b)
+        (transfer false fd actual (* b batch-bytes))
+        (when (!= (mem/memcmp expected
+                              actual
+                              (primitive/cast isize batch-bytes))
+                  0)
+          (eprintln "Payload mismatch in batch {}" b)
+          (os/exit 1))
+        (set! batch (+ b 1))))))
+
+(defn main [] (-> i64)
+  (let [path (primitive/alloc-stack (array i8 20))
+        source (primitive/alloc-stack (array i64 8192))
+        destination (primitive/alloc-stack (array i64 8192))
+        append-latencies (primitive/alloc-stack (array i64 4096))
+        fetch-latencies (primitive/alloc-stack (array i64 4096))
+        name (primitive/cast (ptr i8) path)
+        expected (primitive/cast (ptr i8) source)
+        actual (primitive/cast (ptr i8) destination)
+        append-samples (primitive/cast (ptr i64) append-latencies)
+        fetch-samples (primitive/cast (ptr i64) fetch-latencies)]
+    (mem/memcpy name c"segment.XXXXXX" 15)
+    (let [fd (mkstemp name)]
+      (when (< fd 0) (fail "mkstemp"))
+      (mem/memset expected 165 (primitive/cast isize batch-bytes))
+      (mem/memset actual 0 (primitive/cast isize batch-bytes))
+      (mem/memset (primitive/cast (ptr i8) append-latencies) 0 32768)
+      (mem/memset (primitive/cast (ptr i8) fetch-latencies) 0 32768)
+      (let [append-phase (measure true fd expected append-samples)
+            fetch-phase (measure false fd actual fetch-samples)]
+        (verify fd expected actual)
+        (when (!= (os/close fd) 0) (fail "close"))
+        (when (!= (unlink name) 0) (fail "unlink"))
+        (println "workload,record_bytes,{},warmup_batches,{},measured_batches,{}"
+                 record-bytes
+                 warmup-batches
+                 measured-batches)
+        (println "schema,phase,name,batches,batch_bytes,wall_ns,cpu_ns,data_io_calls,user_copy_calls,heap_allocations,sync_calls,broker_cpu_ns")
+        (report "append" append-phase append-samples)
+        (report "fetch" fetch-phase fetch-samples)
+        (println "verified,{}" (+ warmup-batches measured-batches))
+        0))))

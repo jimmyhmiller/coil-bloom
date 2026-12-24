@@ -1,0 +1,13 @@
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/wal-group/final-trace/bloom-raft
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/wal-group/final-trace/bloom-kafka
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/wal-group/final-trace/bloom-net
+mode=bloom producers=4 warmup_records=1740 warmup_seconds=1.023 measurement_records=3192 measurement_seconds=3.008
+records_per_s=1061.216 MiB_per_s=1.0363 p50_ms=9.851 p99_ms=26.289 server_cpu_s=3.900 client_cpu_s=0.883
+producer=0 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.581 producer_queue_max_ms=10.000
+producer=1 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.274 producer_queue_max_ms=10.000
+producer=2 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.522 producer_queue_max_ms=5.000
+producer=3 batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 producer_queue_avg_ms=0.649 producer_queue_max_ms=11.000
+warmup_sync_counters=[15, 0, 12, 0, 0, 0, 9, 9, 4731, 0]
+measurement_sync_counters=[21, 0, 21, 0, 0, 0, 21, 21, 8763, 0]
+sync_counter_order=fsync,F_FULLFSYNC,dir_fsync,dir_F_FULLFSYNC,matched_fsync,matched_F_FULLFSYNC,wal_openat,wal_close,wal_write,wal_lseek
+full_stock_fetch_exact_records=4932 exact_payload_bytes=5050368 offsets=[0,4932)

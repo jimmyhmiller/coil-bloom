@@ -1,0 +1,11 @@
+class BoundedGrowth
+  include Bud
+  state do
+    bounded_scratch :number, [:value]
+  end
+
+  bloom do
+    number <= [[0]]
+    number <= number { |n| [n.value + 1] }
+  end
+end

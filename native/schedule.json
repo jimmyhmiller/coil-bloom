@@ -1,0 +1,22 @@
+{
+  "tail": [2, 10],
+  "boot_term_vote": [2, 1],
+  "initial_role": 2,
+  "steps": [
+    {"label": "stale term leaves role and vote alone", "request": [1, 0, 1, 11], "reply": [2, 0, 2], "disk": [2, 1]},
+    {"label": "same term cannot vote for a different candidate", "request": [2, 0, 2, 11], "reply": [2, 0, 2], "disk": [2, 1]},
+    {"label": "new term with a stale tail clears vote and demotes", "request": [3, 0, 2, 9], "reply": [3, 0, 0], "disk": [3, -1]},
+    {"label": "up-to-date candidate receives a durable vote", "request": [3, 0, 2, 10], "reply": [3, 1, 0], "disk": [3, 0]},
+    {"label": "same-candidate retransmission grants", "request": [3, 0, 2, 10], "reply": [3, 1, 0], "disk": [3, 0]},
+    {"label": "different candidate remains fenced", "request": [3, 2, 2, 10], "reply": [3, 0, 0], "disk": [3, 0]},
+    {"label": "reject nonmember", "request": [4, 42, 2, 10], "reply": null, "disk": [3, 0]},
+    {"label": "reject mismatched empty log tail", "request": [4, 2, 0, 1], "reply": null, "disk": [3, 0]},
+    {"label": "reject a log term newer than the request", "request": [4, 2, 5, 11], "reply": null, "disk": [3, 0]}
+  ],
+  "crash": {"label": "exit after both syncs before delivering completion", "request": [4, 2, 4, 1], "reply": null, "disk": [4, 2], "exit": 86},
+  "recovery": [
+    {"label": "recovered node refuses conflicting candidate", "request": [4, 0, 4, 2], "reply": [4, 0, 0], "disk": [4, 2]},
+    {"label": "original candidate retries the durable vote", "request": [4, 2, 4, 1], "reply": [4, 1, 0], "disk": [4, 2]}
+  ],
+  "storage_failure": {"label": "staging cannot open, so no vote is acknowledged", "request": [5, 0, 4, 2], "reply": null, "disk": [4, 2], "exit": 74}
+}

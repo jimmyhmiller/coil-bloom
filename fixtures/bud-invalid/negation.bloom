@@ -1,0 +1,9 @@
+state do
+  table :items, [:key]
+  scratch :left, [:key]
+  scratch :right, [:key]
+end
+bloom do
+  left <= items.notin(right, :key => :key)
+  right <= left
+end

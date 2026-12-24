@@ -1,0 +1,29 @@
+(module bloom.bud-buffer-budget)
+(import "coil.alloc" :as alloc :use [malloc-allocator])
+(import "coil.primitive" :as primitive)
+
+(const DEFAULT_LIMIT 1048576)
+
+(defstruct Budget [(used i64) (limit i64) (trace bool)])
+
+(defn acquire! [(budget (ptr Budget)) (size i64)] (-> (slice u8))
+  (if (or (<= size 0) (> size (- (.limit budget) (.used budget))))
+      (do
+        (when (.trace budget)
+          (println "stream-buffer deny {} {}" size (.used budget)))
+        (slice::new (primitive/cast (ptr u8) 0) 0))
+      (match (alloc/alloc-bytes (malloc-allocator) size 8)
+        (Some [bytes]
+              (set! (.used budget) (+ (.used budget) size))
+              (when (.trace budget)
+                (println "stream-buffer acquire {} {}" size (.used budget)))
+              bytes)
+        (None [] (slice::new (primitive/cast (ptr u8) 0) 0)))))
+
+(defn release! [(budget (ptr Budget)) (bytes (slice u8))] (-> void)
+  (unless (empty? bytes)
+    (assert (>= (.used budget) (len bytes)))
+    (alloc/free-bytes (malloc-allocator) bytes 8)
+    (set! (.used budget) (- (.used budget) (len bytes)))
+    (when (.trace budget)
+      (println "stream-buffer release {} {}" (len bytes) (.used budget)))))

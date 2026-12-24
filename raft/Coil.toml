@@ -1,0 +1,15 @@
+[package]
+name = "raft"
+entry = "core.coil"
+source-roots = ["."]
+
+[dependencies]
+bloom = { path = ".." }
+ground = { path = "../rules" }
+lang-kit = { path = "../../lang-kit" }
+
+[readers]
+".rules" = "ground.reader"
+
+[modules]
+"raft.commit" = "commit.rules"

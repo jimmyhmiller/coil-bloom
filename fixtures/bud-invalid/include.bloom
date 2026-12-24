@@ -1,0 +1,8 @@
+class UsesMissing
+  include Bud
+  include Missing
+
+  state do
+    table :unused
+  end
+end

@@ -1,0 +1,199 @@
+(module native.kafka-frames)
+(import "native.kafka-wire" :as w)
+(import "native.kafka" :as k)
+
+(defstruct Request
+  [(facts k/request)
+   (correlation i64)
+   (topic (slice u8))
+   (records (slice u8))
+   (ok bool)])
+
+(defn decode [(frame (slice u8)) (configured (slice u8)) (broker i64)]
+  (-> Request)
+  (let [(mut r) (w/reader frame)
+        api (w/number! (mut r) 2)
+        version (w/number! (mut r) 2)
+        correlation (w/number! (mut r) 4)
+        (mut topic) configured
+        (mut data) (w/take! (mut r) 0)
+        (mut known) 1
+        (mut part) 0
+        (mut mode) 0
+        (mut timeout) 0
+        (mut pos) 0
+        (mut replica) -1
+        (mut format) 0
+        (mut check-tail) true]
+    (w/string! (mut r) true)
+    (cond
+      (and (= api 18) (>= version 3) (<= version 4))
+      (do
+        (w/tags! (mut r))
+        (for _ (range 0 2)
+          (let [n (- (w/unsigned! (mut r) 32) 1)]
+            (when (<= n 0) (set! (.ok r) false))
+            (w/take! (mut r) n)))
+        (w/tags! (mut r)))
+      (and (= api 18) (>= version 0) (<= version 2)) 0
+      (and (= api 22) (= version 0))
+      (let [txn (w/number! (mut r) 2)]
+        (unless (= txn -1)
+          (w/take! (mut r) txn)
+          (set! format 42))
+        (set! timeout (w/number! (mut r) 4))
+        (when (<= timeout 0) (set! format 42)))
+      (and (= api 3) (= version 7))
+      (let [count (w/number! (mut r) 4)]
+        (cond
+          (= count 1) (set! topic (w/string! (mut r) false))
+          (= count -1) 0
+          (= count 0) (set! pos -2)
+          :else (set! (.ok r) false))
+        (w/number! (mut r) 1))
+      (and (= api 0) (= version 3))
+      (let [transaction (w/number! (mut r) 2)]
+        (unless (= transaction -1)
+          (w/take! (mut r) transaction)
+          (set! format 42))
+        (set! mode (w/number! (mut r) 2))
+        (set! timeout (w/number! (mut r) 4))
+        (unless (= (w/number! (mut r) 4) 1) (set! (.ok r) false))
+        (set! topic (w/string! (mut r) false))
+        (unless (= (w/number! (mut r) 4) 1) (set! (.ok r) false))
+        (set! part (w/number! (mut r) 4))
+        (set! data (w/take! (mut r) (w/number! (mut r) 4))))
+      (and (= api 1) (= version 4))
+      (do
+        (set! replica (w/number! (mut r) 4))
+        (set! timeout (w/number! (mut r) 4))
+        (let [minimum (w/number! (mut r) 4)
+              maximum (w/number! (mut r) 4)]
+          (when (or (< timeout 0) (< minimum 0) (<= maximum 0))
+            (set! format 42)))
+        (set! mode (w/number! (mut r) 1))
+        (unless (= (w/number! (mut r) 4) 1) (set! (.ok r) false))
+        (set! topic (w/string! (mut r) false))
+        (unless (= (w/number! (mut r) 4) 1) (set! (.ok r) false))
+        (set! part (w/number! (mut r) 4))
+        (set! pos (w/number! (mut r) 8))
+        (when (<= (w/number! (mut r) 4) 0) (set! format 42)))
+      (and (= api 2) (= version 1))
+      (do
+        (set! replica (w/number! (mut r) 4))
+        (unless (= (w/number! (mut r) 4) 1) (set! (.ok r) false))
+        (set! topic (w/string! (mut r) false))
+        (unless (= (w/number! (mut r) 4) 1) (set! (.ok r) false))
+        (set! part (w/number! (mut r) 4))
+        (set! pos (w/number! (mut r) 8)))
+      :else (set! check-tail false))
+    (when (!= topic configured) (set! known 0))
+    (Request
+      :facts
+        (k/request
+          :api api
+          :version version
+          :broker broker
+          :known_topic known
+          :partition part
+          :mode mode
+          :timeout timeout
+          :position pos
+          :replica replica
+          :format format
+          :producer 0)
+      :correlation correlation
+      :topic topic
+      :records data
+      :ok (if check-tail (w/done? r) (.ok r)))))
+
+(defn api! [(out (mut w/Writer)) (version i64) (effects k/Effects)] (-> void)
+  (if (empty? (.versions effects))
+      (do (w/put! (mut out) 35 2) (w/put! (mut out) 0 4))
+      (let [flexible (>= version 3)]
+        (w/put! (mut out) 0 2)
+        (if flexible
+            (w/put! (mut out) (+ 1 (len (.versions effects))) 1)
+            (w/put! (mut out) (len (.versions effects)) 4))
+        (for entry (.versions effects)
+          (w/put! (mut out) (.api entry) 2)
+          (w/put! (mut out) (.low entry) 2)
+          (w/put! (mut out) (.high entry) 2)
+          (when flexible (w/put! (mut out) 0 1)))
+        (when (>= version 1) (w/put! (mut out) 0 4))
+        (when flexible (w/put! (mut out) 0 1)))))
+
+(defn metadata! [(out (mut w/Writer))
+                 (req Request)
+                 (effects k/Effects)
+                 (ports (slice i64))] (-> void)
+  (let [online (.online effects)
+        isr (.isr effects)]
+    (w/put! (mut out) 0 4)
+    (w/put! (mut out) (len online) 4)
+    (for peer online
+      (w/put! (mut out) (.id peer) 4)
+      (w/text! (mut out) "127.0.0.1")
+      (w/put! (mut out) (get ports (.id peer)) 4)
+      (w/put! (mut out) -1 2))
+    (w/text! (mut out) "coil-bloom-native")
+    (w/put! (mut out) -1 4)
+    (w/put! (mut out) (len (.describe effects)) 4)
+    (for description (.describe effects)
+      (w/put! (mut out) (if (= (.error description) 3) 3 0) 2)
+      (w/text! (mut out) (.topic req))
+      (w/put! (mut out) 0 1)
+      (if (= (.error description) 3)
+          (w/put! (mut out) 0 4)
+          (do
+            (w/put! (mut out) 1 4)
+            (w/put! (mut out) (.error description) 2)
+            (w/put! (mut out) 0 4)
+            (w/put! (mut out) (.leader description) 4)
+            (w/put! (mut out) (.term description) 4)
+            (w/put! (mut out) 3 4)
+            (for i (range 0 3) (w/put! (mut out) i 4))
+            (w/put! (mut out) (len isr) 4)
+            (for i isr (w/put! (mut out) (.id i) 4))
+            (w/put! (mut out) (- 3 (len online)) 4)
+            (for i (range 0 3)
+              (let [(mut present) false]
+                (for peer online (when (= (.id peer) i) (set! present true)))
+                (unless present (w/put! (mut out) i 4)))))))))
+
+(defn reply! [(out (mut w/Writer))
+              (req Request)
+              (result k/outcome)
+              (records (slice u8))] (-> void)
+  (let [api (.api (.facts req))
+        code (.code result)]
+    (if (= api 22)
+        (do
+          (w/put! (mut out) 0 4)
+          (w/put! (mut out) code 2)
+          (w/put! (mut out) (.offset result) 8)
+          (w/put! (mut out) (.high result) 2))
+        (do
+          (when (= api 1) (w/put! (mut out) 0 4))
+          (w/put! (mut out) 1 4)
+          (w/text! (mut out) (.topic req))
+          (w/put! (mut out) 1 4)
+          (w/put! (mut out) (.partition (.facts req)) 4)
+          (w/put! (mut out) code 2)
+          (cond
+            (= api 0)
+            (do
+              (w/put! (mut out) (.offset result) 8)
+              (w/put! (mut out) -1 8)
+              (w/put! (mut out) 0 4))
+            (= api 1)
+            (do
+              (w/put! (mut out) (.high result) 8)
+              (w/put! (mut out) (.high result) 8)
+              (w/put! (mut out) -1 4)
+              (w/put! (mut out) (len records) 4)
+              (w/raw! (mut out) records))
+            :else
+            (do
+              (w/put! (mut out) -1 8)
+              (w/put! (mut out) (.offset result) 8)))))))

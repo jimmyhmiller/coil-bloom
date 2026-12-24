@@ -1,0 +1,17 @@
+native/framed.coil: OK
+native/cluster-runtime.coil: OK
+native/cluster-net.coil: OK
+native/cluster-store.coil: OK
+native/clusterctl.coil: OK
+native/kafka-backend.coil: OK
+native/kafka-runtime.coil: OK
+native/kafka-channel-check.coil: OK
+native/cluster.flow: OK
+native/kafka.flow: OK
+native/KafkaControl.java: OK
+native/KafkaChannelCheck.java: OK
+native/StockIdempotent.java: OK
+native/kafka-perf.sh: OK
+native/kafka-check.sh: OK
+native/kafka-control.sh: OK
+native/verify-kafka.sh: OK

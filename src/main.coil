@@ -1,0 +1,30 @@
+(module bloom.main)
+(import "bloom.permissions" :as permissions)
+(import "bloom.diamond" :as diamond)
+
+(defn main [] (-> i64)
+  (assert (= (permissions/join 1 2) 3))
+  (assert (= (diamond/join 0 1) 4))
+  (assert (= (diamond/join 2 1) 1))
+  (assert (= (permissions/join -9223372036854775808 0) -1))
+  (assert (= (diamond/join 0 9223372036854775807) -1))
+  (assert (= (permissions/merge-all [1 9 2]) -1))
+  (println "lattice Permissions {} {}" (permissions/size) (permissions/bottom))
+  (println "fold Permissions 0 {}" (permissions/merge-all []))
+  (for a (range 0 (permissions/size))
+    (for b (range 0 (permissions/size))
+      (println "join Permissions {} {} {}" a b (permissions/join a b))
+      (for c (range 0 (permissions/size))
+        (println "fold Permissions 3 {} {} {} {}"
+                 a
+                 b
+                 c
+                 (permissions/merge-all [a b c])))))
+  (println "lattice Diamond {} {}" (diamond/size) (diamond/bottom))
+  (println "fold Diamond 0 {}" (diamond/merge-all []))
+  (for a (range 0 (diamond/size))
+    (for b (range 0 (diamond/size))
+      (println "join Diamond {} {} {}" a b (diamond/join a b))
+      (for c (range 0 (diamond/size))
+        (println "fold Diamond 3 {} {} {} {}" a b c (diamond/merge-all [a b c])))))
+  0)

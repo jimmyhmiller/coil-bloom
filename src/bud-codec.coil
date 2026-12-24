@@ -1,0 +1,115 @@
+(module bloom.bud-codec)
+(import "bloom.bud-value" :as val)
+(import "bloom.crc32c" :as checksum)
+(import "coil.primitive" :as primitive)
+(import "coil.slice" :use [subslice])
+
+;; Leaves room for typed tuple envelopes inside an 8 KiB datagram.
+(const BYTE_VALUE_LIMIT 7168)
+
+(defstruct Writer [(bytes (slice u8)) (at i64) (ok bool)])
+
+(defn put! [(w (mut Writer)) (x i64)] (-> void)
+  (if (>= (.at w) (len (.bytes w)))
+      (set! (.ok w) false)
+      (do
+        (store! (primitive/index (data (.bytes w)) (.at w))
+                (primitive/cast u8 x))
+        (set! (.at w) (+ (.at w) 1)))))
+
+(defn put-string! [(w (mut Writer)) (s (slice u8))] (-> void)
+  (put! (mut w) (len s))
+  (for byte s (put! (mut w) (primitive/cast i64 byte))))
+
+(defn put-word! [(w (mut Writer)) (word i64)] (-> void)
+  (for i (range 0 8)
+    (put! (mut w) (>> word (* 8 (- 7 i))))))
+
+(defn put-value-limit! [(w (mut Writer)) (value val/Value) (limit i64)]
+  (-> void)
+  (cond
+    (= (.kind value) val/TEXT)
+    (let [item (primitive/alloc-stack val/Value)]
+      (store! item value)
+      (put! (mut w) val/TEXT)
+      (put-string! (mut w) (val/text-view item)))
+    (val/bytes-kind? (.kind value))
+    (let [bytes (val/byte-view value)]
+      (if (> (len bytes) limit)
+          (set! (.ok w) false)
+          (do
+            (put! (mut w) val/BYTES)
+            (put-word! (mut w) (len bytes))
+            (for byte bytes (put! (mut w) (primitive/cast i64 byte))))))
+    :else
+    (do
+      (put! (mut w) (.kind value))
+      (put-word! (mut w) (.number value)))))
+
+(defn put-value! [(w (mut Writer)) (value val/Value)] (-> void)
+  (put-value-limit! (mut w) value BYTE_VALUE_LIMIT))
+
+(defstruct Reader [(bytes (slice u8)) (at i64)])
+
+(defn next! [(r (mut Reader))] (-> i64)
+  (if (= (.at r) (len (.bytes r)))
+      -1
+      (let [byte (get (.bytes r) (.at r))]
+        (set! (.at r) (+ (.at r) 1))
+        (primitive/cast i64 byte))))
+
+(defn string! [(r (mut Reader))] (-> (Option (slice u8)))
+  (let [size (next! (mut r))
+        at (.at r)
+        end (+ at size)]
+    (if (and (>= size 0) (<= end (len (.bytes r))))
+        (do (set! (.at r) end) (Some (subslice (.bytes r) at end)))
+        (None))))
+
+(defn word! [(r (mut Reader))] (-> (Option i64))
+  (if (> (+ (.at r) 8) (len (.bytes r)))
+      (None)
+      (let [(mut result) 0]
+        (for _ (range 0 8)
+          (set! result (| (<< result 8) (next! (mut r)))))
+        (Some result))))
+
+(defn value-limit! [(r (mut Reader)) (limit i64)] (-> (Option val/Value))
+  (let [kind (next! (mut r))]
+    (cond
+      (= kind val/BYTES)
+      (match (word! (mut r))
+        (None [] (None))
+        (Some [size]
+              (let [start (.at r)]
+                (if (and (>= size 0)
+                         (<= size limit)
+                         (<= size (- (len (.bytes r)) start)))
+                    (do
+                      (set! (.at r) (+ start size))
+                      (Some (val/borrowed-bytes (subslice (.bytes r)
+                                                          start
+                                                          (+ start size)))))
+                    (None)))))
+      (= kind val/TEXT)
+      (match (string! (mut r))
+        (None [] (None))
+        (Some [bytes]
+              (if (<= (len bytes) val/TEXT_LIMIT)
+                  (Some (val/text bytes))
+                  (None))))
+      (and (or (= kind val/INTEGER) (= kind val/TIMESTAMP))
+           (<= (+ (.at r) 8) (len (.bytes r))))
+      (let [(mut result) 0]
+        (for _ (range 0 8)
+          (set! result (| (<< result 8) (next! (mut r)))))
+        (Some (if (= kind val/INTEGER)
+                  (val/integer result)
+                  (val/timestamp result))))
+      :else (None))))
+
+(defn value! [(r (mut Reader))] (-> (Option val/Value))
+  (value-limit! (mut r) BYTE_VALUE_LIMIT))
+
+(defn crc32c [(bytes (slice u8))] (-> i64)
+  (checksum/checksum bytes))

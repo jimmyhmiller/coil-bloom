@@ -1,0 +1,18 @@
+node 0 1 leader 127.0.0.1:46353
+node 1 1 follower 127.0.0.1:46353
+node 2 1 follower 127.0.0.1:46353
+all three nodes applied identical 4096 bytes for the three-record range [0,3); invalid count rejected
+node 0 read_reply i=100 i=3 i=1 i=1 i=2 i=0 i=0
+old leader stored two divergent batches locally; client success and reads were withheld
+node 1 2 leader 127.0.0.1:46354
+node 2 2 follower 127.0.0.1:46354
+node 0 2 follower 127.0.0.1:46354
+node 1 2 leader 127.0.0.1:46354
+node 2 2 follower 127.0.0.1:46354
+node 0 read_reply i=100 i=2 i=2 i=2 i=3 i=0 i=0
+node 1 read_reply i=100 i=2 i=2 i=2 i=3 i=0 i=0
+node 2 read_reply i=100 i=2 i=2 i=2 i=3 i=0 i=0
+after failover and suffix replacement, all nodes returned exact ranges [0,3) and [3,5), with no third batch
+reopened a WAL with a torn header and recovered the exact replacement bytes
+missing or invalid durable image
+full corrupt WAL record refused recovery

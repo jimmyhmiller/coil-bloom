@@ -1,0 +1,80 @@
+(module bloom.bud-receipts-check)
+(import "bloom.durable_pairs" :as app)
+(import "bloom.bud-codec" :as codec)
+(import "bloom.bud-runtime" :as rt)
+(import "bloom.bud-value" :as v)
+(import "coil.alloc" :use [malloc-allocator alloc-bytes free-bytes])
+(import "coil.primitive" :as primitive)
+(import "coil.slice" :use [subslice])
+
+(defn reference-crc32c [(bytes (slice u8))] (-> i64)
+  (let [(mut crc) 4294967295]
+    (for byte bytes
+      (set! crc (primitive/ixor crc (primitive/cast i64 byte)))
+      (for _ (range 0 8)
+        (set! crc (primitive/ixor (>> crc 1) (if (= (& crc 1) 1) 2197175160 0)))))
+    (primitive/ixor crc 4294967295)))
+
+(defn check-crc! [] (-> void)
+  (assert (= (codec/crc32c "123456789") 3808858755))
+  (let [allocator (malloc-allocator)
+        (mut bytes)
+          (match (alloc-bytes allocator (+ 262144 15) 8)
+            (Some [data] data)
+            (None [] (assert false) []))]
+    (defer (free-bytes allocator bytes 8))
+    (for i (range 0 (len bytes))
+      (set! (mut bytes) i (primitive/cast u8 (primitive/ixor i (>> i 8)))))
+    (for i (range 0 256)
+      (let [single (subslice bytes i (+ i 1))]
+        (assert (= (codec/crc32c single) (reference-crc32c single)))))
+    (for offset (range 0 16)
+      (for size [0 1 7 8 9 15 16 17 255 256 8192 248280 262144]
+        (let [frame (subslice bytes offset (+ offset size))]
+          (assert (= (codec/crc32c frame) (reference-crc32c frame)))))))
+  0)
+
+(defn main [] (-> i64)
+  (check-crc!)
+  (let [(mut state) (app/create (malloc-allocator))
+        request (app/collection-id "put")
+        item (app/collection-id "item_written")
+        rev (app/collection-id "revision_written")
+        answer (app/collection-id "answer")
+        key (v/text "key")
+        token (v/integer 33)
+        value (v/text "stored")
+        n (v/integer 7)
+        ok (v/integer 1)]
+    (defer (rt/release! (mut state)))
+    (rt/deliver! (mut state)
+                 request
+                 [(v/text "127.0.0.1:30001")
+                  token
+                  (v/text "127.0.0.1:30002")
+                  key
+                  value
+                  n])
+    (assert (app/tick! (mut state)))
+    (assert (empty? (rt/outgoing state answer)))
+    (assert (empty? (rt/values state (app/collection-id "items"))))
+    (rt/deliver! (mut state) item [(v/integer 32) key value ok])
+    (rt/deliver! (mut state) rev [token key n ok])
+    (assert (app/tick! (mut state)))
+    (assert (empty? (rt/outgoing state answer)))
+    (rt/deliver! (mut state) item [token key (v/text "different") ok])
+    (rt/deliver! (mut state) rev [token key n ok])
+    (assert (app/tick! (mut state)))
+    (assert (empty? (rt/outgoing state answer)))
+    (rt/deliver! (mut state) item [token key value ok])
+    (assert (app/tick! (mut state)))
+    (assert (empty? (rt/outgoing state answer)))
+    (rt/deliver! (mut state) item [token key value ok])
+    (rt/deliver! (mut state) rev [token key n ok])
+    (assert (app/tick! (mut state)))
+    (let [row (rt/outgoing state answer)]
+      (assert (and (= (len row) 5)
+                   (v/same? (get row 1) token)
+                   (v/same? (get row 2) ok))))
+    (println "a wrong token, wrong value, or missing paired receipt withheld the positive reply"))
+  0)

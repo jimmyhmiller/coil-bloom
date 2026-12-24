@@ -1,0 +1,3 @@
+error: reading '/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/native/invalid.flow' with reader 'native.reader': /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/native/invalid.flow:3:10: unbound variable
+  outgoing(missing) :- inbox(ticket).
+           ^^^^^^^

@@ -1,0 +1,142 @@
+57685 records sent, 11425.0 records/sec (11.16 MB/sec), 1750.8 ms avg latency, 2397.0 ms max latency.
+92598 records sent, 18456.8 records/sec (18.02 MB/sec), 1815.3 ms avg latency, 2292.0 ms max latency.
+90574 records sent, 18096.7 records/sec (17.67 MB/sec), 1894.6 ms avg latency, 2284.0 ms max latency.
+99176 records sent, 19807.5 records/sec (19.34 MB/sec), 1496.1 ms avg latency, 2000.0 ms max latency.
+117392 records sent, 23273.6 records/sec (22.73 MB/sec), 1475.3 ms avg latency, 2155.0 ms max latency.
+126500 records sent, 25199.2 records/sec (24.61 MB/sec), 1307.9 ms avg latency, 1946.0 ms max latency.
+640000 records sent, 20275.6 records/sec (19.80 MB/sec), 1520.50 ms avg latency, 2397.00 ms max latency, 1550 ms 50th, 2117 ms 95th, 2227 ms 99th, 2355 ms 99.9th.
+
+Metric Name                                                                                    Value
+app-info:commit-id:{client-id=colocated256-0}                                                : 985bc99521dd22bb
+app-info:start-time-ms:{client-id=colocated256-0}                                            : 1796220548377
+app-info:version:{client-id=colocated256-0}                                                  : 4.0.0
+kafka-metrics-count:count:{client-id=colocated256-0}                                         : 133.000
+producer-metrics:batch-size-avg:{client-id=colocated256-0}                                   : 261564.374
+producer-metrics:batch-size-max:{client-id=colocated256-0}                                   : 261851.000
+producer-metrics:batch-split-rate:{client-id=colocated256-0}                                 : 0.000
+producer-metrics:batch-split-total:{client-id=colocated256-0}                                : 0.000
+producer-metrics:buffer-available-bytes:{client-id=colocated256-0}                           : 33554432.000
+producer-metrics:buffer-exhausted-rate:{client-id=colocated256-0}                            : 0.000
+producer-metrics:buffer-exhausted-total:{client-id=colocated256-0}                           : 0.000
+producer-metrics:buffer-total-bytes:{client-id=colocated256-0}                               : 33554432.000
+producer-metrics:bufferpool-wait-ratio:{client-id=colocated256-0}                            : 0.768
+producer-metrics:bufferpool-wait-time-ns-total:{client-id=colocated256-0}                    : 23374196195.000
+producer-metrics:compression-rate-avg:{client-id=colocated256-0}                             : 1.000
+producer-metrics:connection-close-rate:{client-id=colocated256-0}                            : 0.000
+producer-metrics:connection-close-total:{client-id=colocated256-0}                           : 0.000
+producer-metrics:connection-count:{client-id=colocated256-0}                                 : 4.000
+producer-metrics:connection-creation-rate:{client-id=colocated256-0}                         : 0.128
+producer-metrics:connection-creation-total:{client-id=colocated256-0}                        : 4.000
+producer-metrics:failed-authentication-rate:{client-id=colocated256-0}                       : 0.000
+producer-metrics:failed-authentication-total:{client-id=colocated256-0}                      : 0.000
+producer-metrics:failed-reauthentication-rate:{client-id=colocated256-0}                     : 0.000
+producer-metrics:failed-reauthentication-total:{client-id=colocated256-0}                    : 0.000
+producer-metrics:flush-time-ns-total:{client-id=colocated256-0}                              : 915713750.000
+producer-metrics:incoming-byte-rate:{client-id=colocated256-0}                               : 4145.140
+producer-metrics:incoming-byte-total:{client-id=colocated256-0}                              : 129461.000
+producer-metrics:io-ratio:{client-id=colocated256-0}                                         : 0.036
+producer-metrics:io-time-ns-avg:{client-id=colocated256-0}                                   : 47462.402
+producer-metrics:io-time-ns-total:{client-id=colocated256-0}                                 : 1127469354.000
+producer-metrics:io-wait-ratio:{client-id=colocated256-0}                                    : 0.877
+producer-metrics:io-wait-time-ns-avg:{client-id=colocated256-0}                              : 1154717.982
+producer-metrics:io-wait-time-ns-total:{client-id=colocated256-0}                            : 27430325671.000
+producer-metrics:metadata-age:{client-id=colocated256-0}                                     : 31.177
+producer-metrics:metadata-wait-time-ns-total:{client-id=colocated256-0}                      : 461635333.000
+producer-metrics:network-io-rate:{client-id=colocated256-0}                                  : 220.277
+producer-metrics:network-io-total:{client-id=colocated256-0}                                 : 6881.000
+producer-metrics:outgoing-byte-rate:{client-id=colocated256-0}                               : 21188037.648
+producer-metrics:outgoing-byte-total:{client-id=colocated256-0}                              : 661850732.000
+producer-metrics:produce-throttle-time-avg:{client-id=colocated256-0}                        : 0.000
+producer-metrics:produce-throttle-time-max:{client-id=colocated256-0}                        : 0.000
+producer-metrics:reauthentication-latency-avg:{client-id=colocated256-0}                     : NaN
+producer-metrics:reauthentication-latency-max:{client-id=colocated256-0}                     : NaN
+producer-metrics:record-error-rate:{client-id=colocated256-0}                                : 0.000
+producer-metrics:record-error-total:{client-id=colocated256-0}                               : 0.000
+producer-metrics:record-queue-time-avg:{client-id=colocated256-0}                            : 1456.949
+producer-metrics:record-queue-time-max:{client-id=colocated256-0}                            : 2312.000
+producer-metrics:record-retry-rate:{client-id=colocated256-0}                                : 0.000
+producer-metrics:record-retry-total:{client-id=colocated256-0}                               : 0.000
+producer-metrics:record-send-rate:{client-id=colocated256-0}                                 : 20866.617
+producer-metrics:record-send-total:{client-id=colocated256-0}                                : 640000.000
+producer-metrics:record-size-avg:{client-id=colocated256-0}                                  : 1110.000
+producer-metrics:record-size-max:{client-id=colocated256-0}                                  : 1110.000
+producer-metrics:records-per-request-avg:{client-id=colocated256-0}                          : 505.529
+producer-metrics:request-latency-avg:{client-id=colocated256-0}                              : 64.437
+producer-metrics:request-latency-max:{client-id=colocated256-0}                              : 283.000
+producer-metrics:request-rate:{client-id=colocated256-0}                                     : 40.814
+producer-metrics:request-size-avg:{client-id=colocated256-0}                                 : 519098.613
+producer-metrics:request-size-max:{client-id=colocated256-0}                                 : 523669.000
+producer-metrics:request-total:{client-id=colocated256-0}                                    : 1275.000
+producer-metrics:requests-in-flight:{client-id=colocated256-0}                               : 0.000
+producer-metrics:response-rate:{client-id=colocated256-0}                                    : 40.824
+producer-metrics:response-total:{client-id=colocated256-0}                                   : 1275.000
+producer-metrics:select-rate:{client-id=colocated256-0}                                      : 759.577
+producer-metrics:select-total:{client-id=colocated256-0}                                     : 23755.000
+producer-metrics:successful-authentication-no-reauth-total:{client-id=colocated256-0}        : 0.000
+producer-metrics:successful-authentication-rate:{client-id=colocated256-0}                   : 0.000
+producer-metrics:successful-authentication-total:{client-id=colocated256-0}                  : 0.000
+producer-metrics:successful-reauthentication-rate:{client-id=colocated256-0}                 : 0.000
+producer-metrics:successful-reauthentication-total:{client-id=colocated256-0}                : 0.000
+producer-metrics:txn-abort-time-ns-total:{client-id=colocated256-0}                          : 0.000
+producer-metrics:txn-begin-time-ns-total:{client-id=colocated256-0}                          : 0.000
+producer-metrics:txn-commit-time-ns-total:{client-id=colocated256-0}                         : 0.000
+producer-metrics:txn-init-time-ns-total:{client-id=colocated256-0}                           : 0.000
+producer-metrics:txn-send-offsets-time-ns-total:{client-id=colocated256-0}                   : 0.000
+producer-metrics:waiting-threads:{client-id=colocated256-0}                                  : 0.000
+producer-node-metrics:incoming-byte-rate:{client-id=colocated256-0, node-id=node--1}         : 21.613
+producer-node-metrics:incoming-byte-rate:{client-id=colocated256-0, node-id=node--2}         : 28.145
+producer-node-metrics:incoming-byte-rate:{client-id=colocated256-0, node-id=node-1}          : 4141.387
+producer-node-metrics:incoming-byte-rate:{client-id=colocated256-0, node-id=node-3}          : 23.301
+producer-node-metrics:incoming-byte-total:{client-id=colocated256-0, node-id=node--1}        : 674.000
+producer-node-metrics:incoming-byte-total:{client-id=colocated256-0, node-id=node--2}        : 879.000
+producer-node-metrics:incoming-byte-total:{client-id=colocated256-0, node-id=node-1}         : 127182.000
+producer-node-metrics:incoming-byte-total:{client-id=colocated256-0, node-id=node-3}         : 726.000
+producer-node-metrics:outgoing-byte-rate:{client-id=colocated256-0, node-id=node--1}         : 3.169
+producer-node-metrics:outgoing-byte-rate:{client-id=colocated256-0, node-id=node--2}         : 3.873
+producer-node-metrics:outgoing-byte-rate:{client-id=colocated256-0, node-id=node-1}          : 21541801.946
+producer-node-metrics:outgoing-byte-rate:{client-id=colocated256-0, node-id=node-3}          : 6.065
+producer-node-metrics:outgoing-byte-total:{client-id=colocated256-0, node-id=node--1}        : 99.000
+producer-node-metrics:outgoing-byte-total:{client-id=colocated256-0, node-id=node--2}        : 121.000
+producer-node-metrics:outgoing-byte-total:{client-id=colocated256-0, node-id=node-1}         : 661850323.000
+producer-node-metrics:outgoing-byte-total:{client-id=colocated256-0, node-id=node-3}         : 189.000
+producer-node-metrics:request-latency-avg:{client-id=colocated256-0, node-id=node--1}        : NaN
+producer-node-metrics:request-latency-avg:{client-id=colocated256-0, node-id=node--2}        : NaN
+producer-node-metrics:request-latency-avg:{client-id=colocated256-0, node-id=node-1}         : 64.437
+producer-node-metrics:request-latency-avg:{client-id=colocated256-0, node-id=node-3}         : NaN
+producer-node-metrics:request-latency-max:{client-id=colocated256-0, node-id=node--1}        : NaN
+producer-node-metrics:request-latency-max:{client-id=colocated256-0, node-id=node--2}        : NaN
+producer-node-metrics:request-latency-max:{client-id=colocated256-0, node-id=node-1}         : 283.000
+producer-node-metrics:request-latency-max:{client-id=colocated256-0, node-id=node-3}         : NaN
+producer-node-metrics:request-rate:{client-id=colocated256-0, node-id=node--1}               : 0.064
+producer-node-metrics:request-rate:{client-id=colocated256-0, node-id=node--2}               : 0.064
+producer-node-metrics:request-rate:{client-id=colocated256-0, node-id=node-1}                : 41.237
+producer-node-metrics:request-rate:{client-id=colocated256-0, node-id=node-3}                : 0.128
+producer-node-metrics:request-size-avg:{client-id=colocated256-0, node-id=node--1}           : 49.500
+producer-node-metrics:request-size-avg:{client-id=colocated256-0, node-id=node--2}           : 60.500
+producer-node-metrics:request-size-avg:{client-id=colocated256-0, node-id=node-1}            : 522375.946
+producer-node-metrics:request-size-avg:{client-id=colocated256-0, node-id=node-3}            : 47.250
+producer-node-metrics:request-size-max:{client-id=colocated256-0, node-id=node--1}           : 54.000
+producer-node-metrics:request-size-max:{client-id=colocated256-0, node-id=node--2}           : 67.000
+producer-node-metrics:request-size-max:{client-id=colocated256-0, node-id=node-1}            : 523669.000
+producer-node-metrics:request-size-max:{client-id=colocated256-0, node-id=node-3}            : 54.000
+producer-node-metrics:request-total:{client-id=colocated256-0, node-id=node--1}              : 2.000
+producer-node-metrics:request-total:{client-id=colocated256-0, node-id=node--2}              : 2.000
+producer-node-metrics:request-total:{client-id=colocated256-0, node-id=node-1}               : 1267.000
+producer-node-metrics:request-total:{client-id=colocated256-0, node-id=node-3}               : 4.000
+producer-node-metrics:response-rate:{client-id=colocated256-0, node-id=node--1}              : 0.064
+producer-node-metrics:response-rate:{client-id=colocated256-0, node-id=node--2}              : 0.064
+producer-node-metrics:response-rate:{client-id=colocated256-0, node-id=node-1}               : 41.257
+producer-node-metrics:response-rate:{client-id=colocated256-0, node-id=node-3}               : 0.128
+producer-node-metrics:response-total:{client-id=colocated256-0, node-id=node--1}             : 2.000
+producer-node-metrics:response-total:{client-id=colocated256-0, node-id=node--2}             : 2.000
+producer-node-metrics:response-total:{client-id=colocated256-0, node-id=node-1}              : 1267.000
+producer-node-metrics:response-total:{client-id=colocated256-0, node-id=node-3}              : 4.000
+producer-topic-metrics:byte-rate:{client-id=colocated256-0, topic=sat-colocated256}          : 21577419.120
+producer-topic-metrics:byte-total:{client-id=colocated256-0, topic=sat-colocated256}         : 661757867.000
+producer-topic-metrics:compression-rate:{client-id=colocated256-0, topic=sat-colocated256}   : 1.000
+producer-topic-metrics:record-error-rate:{client-id=colocated256-0, topic=sat-colocated256}  : 0.000
+producer-topic-metrics:record-error-total:{client-id=colocated256-0, topic=sat-colocated256} : 0.000
+producer-topic-metrics:record-retry-rate:{client-id=colocated256-0, topic=sat-colocated256}  : 0.000
+producer-topic-metrics:record-retry-total:{client-id=colocated256-0, topic=sat-colocated256} : 0.000
+producer-topic-metrics:record-send-rate:{client-id=colocated256-0, topic=sat-colocated256}   : 20867.977
+producer-topic-metrics:record-send-total:{client-id=colocated256-0, topic=sat-colocated256}  : 640000.000

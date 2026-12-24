@@ -1,0 +1,3 @@
+ef217316abc89b05e41114da077737d67c587ca3069f6b54580e1da47784ce77  bench/raft_kafka.sh
+baa01b66ae587bcc76421c4ff0d84c5e2143d92cd2bb15780d7c245a6e3bb7ae  bench/KafkaRaftBytes.java
+a91d8bda1e1a4c228a217801fee06782dc3cac36738a86770493938dbd9b7823  bench/raft_bytes.py

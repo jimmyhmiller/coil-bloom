@@ -1,0 +1,151 @@
+(module native.buffers)
+(import "coil.alloc" :as alloc)
+(import "coil.mem" :as mem)
+(import "coil.primitive" :as primitive)
+(import "coil.slice" :use [subslice])
+
+(const MAX_RECORDS 64)
+
+(const MAX_RECORD 65536)
+
+(const MAX_BODY 73728)
+
+(defstruct Body [(bytes (slice u8)) (hash i64)])
+
+(defn empty-body [] (-> Body)
+  (Body :bytes [] :hash 0))
+
+;; FNV-1a is an integrity check for accidental damage and a comparison filter.
+;; The identity layer still compares all bytes when fingerprints match.
+(defn checksum [(bytes (slice u8))] (-> i64)
+  (let [(mut h) -3750763034362895579]
+    (for byte bytes
+      (set! h (primitive/imul (^ h (primitive/cast i64 byte)) 1099511628211)))
+    h))
+
+(defn body [(bytes (slice u8))] (-> Body)
+  (Body :bytes bytes :hash (checksum bytes)))
+
+(defn equal? [(left Body) (right Body)] (-> bool)
+  (let [a (.bytes left)
+        b (.bytes right)]
+    (and (= (len a) (len b))
+         (= (.hash left) (.hash right))
+         (= (mem/memcmp (primitive/cast (ptr i8) (data a))
+                        (primitive/cast (ptr i8) (data b))
+                        (primitive/cast isize (len a)))
+            0))))
+
+(defn allocate [(size i64)] (-> (slice u8))
+  (match (alloc/alloc-bytes (alloc/malloc-allocator) size 1)
+    (Some [bytes] bytes)
+    (None [] (assert false) (slice::new (primitive/cast (ptr u8) 0) 0))))
+
+(defn own [(src Body)] (-> Body)
+  (if (= (len (.bytes src)) 0)
+      (empty-body)
+      (let [bytes (allocate (len (.bytes src)))]
+        (mem/copy [u8] (data bytes) (data (.bytes src)) (len bytes))
+        (Body :bytes bytes :hash (.hash src)))))
+
+(defn release! [(body Body)] (-> void)
+  (when (> (len (.bytes body)) 0)
+    (alloc/free-bytes (alloc/malloc-allocator) (.bytes body) 1)))
+
+(defn length-at [(bytes (slice u8)) (at i64)] (-> i64)
+  (let [(mut word) 0]
+    (for n (range at (+ at 4))
+      (set! word (| (<< word 8) (primitive/cast i64 (get bytes n)))))
+    word))
+
+(defn store-length! [(bytes (slice u8)) (at i64) (length i64)] (-> void)
+  (for n (range 0 4)
+    (store! (primitive/index (data bytes) (+ at n))
+            (primitive/cast u8 (>> length (* 8 (- 3 n)))))))
+
+;; Length-delimited records. Data contents stay opaque after framing checks.
+(defn count-records [(bytes (slice u8))] (-> i64)
+  (block
+    :checked
+      (let [(mut at) 0
+            (mut count) 0]
+        (while (< at (len bytes))
+          (when (or (< (- (len bytes) at) 4) (= count MAX_RECORDS))
+            (return-from :checked 0))
+          (let [length (length-at bytes at)]
+            (when (or (= length 0)
+                      (> length MAX_RECORD)
+                      (> length (- (len bytes) (+ at 4))))
+              (return-from :checked 0))
+            (set! at (+ at (+ 4 length)))
+            (set! count (+ count 1))))
+        count)))
+
+;; Typed producer envelope. The leading zero length is reserved because a
+;; normal framed record always starts with a positive length. Old bodies
+;; retain their format. The complete envelope is checksummed and compared.
+(const META_WORD 1129336388)
+
+(const META_SIZE 32)
+
+(defstruct Description
+  [(ok bool)
+   (records i64)
+   (producer i64)
+   (epoch i64)
+   (sequence i64)
+   (payload (slice u8))])
+
+(defn meta-word [(bytes (slice u8)) (at i64)] (-> i64)
+  (let [(mut value) 0]
+    (for pos (range at (+ at 8))
+      (set! value (| (<< value 8) (primitive/cast i64 (get bytes pos)))))
+    value))
+
+(defn put-meta-word! [(bytes (slice u8)) (at i64) (value i64)] (-> void)
+  (for i (range 0 8)
+    (store! (primitive/index (data bytes) (+ at i))
+            (primitive/cast u8 (>> value (* 8 (- 7 i)))))))
+
+(defn prefix! [(bytes (slice u8)) (producer i64) (epoch i64) (sequence i64)]
+  (-> void)
+  (assert (>= (len bytes) META_SIZE))
+  (put-meta-word! bytes 0 META_WORD)
+  (put-meta-word! bytes 8 producer)
+  (put-meta-word! bytes 16 epoch)
+  (put-meta-word! bytes 24 sequence))
+
+(defn describe [(bytes (slice u8))] (-> Description)
+  (if (and (>= (len bytes) META_SIZE) (= (meta-word bytes 0) META_WORD))
+      (let [producer (meta-word bytes 8)
+            epoch (meta-word bytes 16)
+            sequence (meta-word bytes 24)
+            payload (subslice bytes META_SIZE (len bytes))
+            count (count-records payload)
+            reserved
+              (and (or (> producer 0) (= producer -1))
+                   (= epoch 0)
+                   (= sequence -1)
+                   (= (len payload) 0))
+            data
+              (and (> producer 0)
+                   (>= epoch 0)
+                   (<= epoch 32767)
+                   (>= sequence 0)
+                   (<= sequence 2147483647)
+                   (> count 0))]
+        (Description
+          :ok (or reserved data)
+          :records count
+          :producer producer
+          :epoch epoch
+          :sequence sequence
+          :payload payload))
+      (let [count (count-records bytes)]
+        (Description
+          :ok (or (> count 0) (= (len bytes) 0))
+          :records count
+          :producer 0
+          :epoch 0
+          :sequence 0
+          :payload bytes))))

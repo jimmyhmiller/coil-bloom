@@ -1,0 +1,69 @@
+peer=127.0.0.1:41161 peak_distinct_in_flight=1 new_send_depth={1 => 2838} duplicate_sends=139 negative_replies=0 overlap_time_pct=0.000
+peer=127.0.0.1:41162 peak_distinct_in_flight=1 new_send_depth={1 => 2838} duplicate_sends=133 negative_replies=0 overlap_time_pct=0.000
+member=0 effect=cache_entry WAL_group_sizes={1 => 2838}
+member=0 effect=cache_commit WAL_group_sizes={1 => 2838}
+member=0 effect=cache_application WAL_group_sizes={1 => 2838}
+member=1 effect=cache_entry WAL_group_sizes={1 => 2838}
+member=1 effect=cache_commit WAL_group_sizes={1 => 2838}
+member=1 effect=cache_application WAL_group_sizes={1 => 2838}
+member=2 effect=cache_entry WAL_group_sizes={1 => 2838}
+member=2 effect=cache_commit WAL_group_sizes={1 => 2838}
+member=2 effect=cache_application WAL_group_sizes={1 => 2838}
+gateway_validation           n=2838  p50_ms=1.034 p99_ms=3.834
+gateway_to_raft_intent       n=2838  p50_ms=0.151 p99_ms=1.844
+leader_append_tick           n=2838  p50_ms=0.090 p99_ms=0.150
+leader_append_WAL            n=2838  p50_ms=0.128 p99_ms=0.443
+leader_WAL_to_first_send     n=2838  p50_ms=0.231 p99_ms=0.385
+follower_0_round_trip        n=2838  p50_ms=0.862 p99_ms=4.141
+follower_0_append_WAL        n=2838  p50_ms=0.127 p99_ms=0.567
+follower_1_round_trip        n=2838  p50_ms=0.874 p99_ms=4.144
+follower_1_append_WAL        n=2838  p50_ms=0.126 p99_ms=0.482
+all_followers_to_commit      n=2838  p50_ms=0.347 p99_ms=0.654
+commit_WAL                   n=2838  p50_ms=0.076 p99_ms=0.123
+commit_to_apply              n=2838  p50_ms=0.300 p99_ms=0.775
+apply_WAL                    n=2838  p50_ms=0.075 p99_ms=0.120
+apply_to_raft_reply          n=2838  p50_ms=0.212 p99_ms=0.881
+raft_to_gateway_reply        n=2838  p50_ms=0.371 p99_ms=3.150
+admission_to_gateway_reply   n=2838  p50_ms=4.150 p99_ms=10.755
+measured_batches=2046 cursor_ticks={3 => 2046}
+client_ack_wall              n=2046  p50_ms=5.185 p99_ms=12.919
+broker_span_wall             n=2046  p50_ms=4.345 p99_ms=11.098
+client_edge_residual_wall    n=2046  p50_ms=0.688 p99_ms=3.697
+ingress_eval_wall            n=2046  p50_ms=0.238 p99_ms=0.374
+ingress_eval_cpu             n=2046  p50_ms=0.238 p99_ms=0.280
+validation_wall              n=2046  p50_ms=1.029 p99_ms=3.869
+validation_eval_wall         n=2046  p50_ms=0.185 p99_ms=0.346
+validation_eval_cpu          n=2046  p50_ms=0.183 p99_ms=0.248
+validation_outside_eval_wall n=2046  p50_ms=0.844 p99_ms=3.479
+validation_dispatch_wall     n=2046  p50_ms=0.007 p99_ms=0.073
+validation_dispatch_cpu      n=2046  p50_ms=0.006 p99_ms=0.070
+validation_between_ticks_wall n=2046  p50_ms=0.836 p99_ms=3.471
+forward_flush_cpu            n=2046  p50_ms=0.031 p99_ms=0.099
+forward_to_leader_wall       n=2046  p50_ms=0.147 p99_ms=1.998
+leader_append_eval_wall      n=2046  p50_ms=0.090 p99_ms=0.144
+leader_append_eval_cpu       n=2046  p50_ms=0.090 p99_ms=0.126
+leader_append_publish_wall   n=2046  p50_ms=0.129 p99_ms=0.596
+leader_append_publish_cpu    n=2046  p50_ms=0.128 p99_ms=0.193
+leader_append_to_send_wall   n=2046  p50_ms=0.230 p99_ms=0.371
+leader_append_send_flush_cpu n=2046  p50_ms=0.047 p99_ms=0.097
+followers_wall               n=2046  p50_ms=1.062 p99_ms=4.429
+slow_follower_rtt_wall       n=2046  p50_ms=1.062 p99_ms=4.429
+slow_follower_send_to_eval_wall n=2046  p50_ms=0.304 p99_ms=2.544
+slow_follower_publish_to_ack_wall n=2046  p50_ms=0.171 p99_ms=0.546
+slow_follower_ack_to_leader_wall n=2046  p50_ms=0.360 p99_ms=2.148
+slow_follower_eval_wall      n=2046  p50_ms=0.084 p99_ms=0.196
+slow_follower_eval_cpu       n=2046  p50_ms=0.084 p99_ms=0.118
+slow_follower_publish_wall   n=2046  p50_ms=0.130 p99_ms=0.665
+slow_follower_publish_cpu    n=2046  p50_ms=0.129 p99_ms=0.200
+both_to_commit_wall          n=2046  p50_ms=0.346 p99_ms=0.731
+commit_eval_cpu              n=2046  p50_ms=0.084 p99_ms=0.114
+commit_publish_cpu           n=2046  p50_ms=0.076 p99_ms=0.100
+commit_to_apply_wall         n=2046  p50_ms=0.299 p99_ms=0.946
+apply_publish_cpu            n=2046  p50_ms=0.075 p99_ms=0.100
+apply_eval_cpu               n=2046  p50_ms=0.115 p99_ms=0.141
+apply_to_ack_wall            n=2046  p50_ms=0.212 p99_ms=0.867
+ack_to_gateway_wall          n=2046  p50_ms=0.301 p99_ms=3.092
+response_eval_wall           n=2046  p50_ms=0.070 p99_ms=0.350
+response_eval_cpu            n=2046  p50_ms=0.070 p99_ms=0.111
+response_queue_wall          n=2046  p50_ms=0.003 p99_ms=0.061
+response_queue_cpu           n=2046  p50_ms=0.003 p99_ms=0.049

@@ -1,0 +1,15 @@
+# RescanNotInMix from Bud test/tc_notin.rb.
+class RescanNotInMix
+  include Bud
+
+  state do
+    scratch :inp, [:payload]
+    table :delivered, inp.schema
+    scratch :outp, inp.schema
+  end
+
+  bloom do
+    outp <= inp.notin(delivered, :payload => :payload)
+    delivered <+ inp
+  end
+end

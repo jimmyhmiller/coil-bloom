@@ -1,0 +1,6 @@
+state do
+  durable :saved, [:key => :i64] => [:value => :text]
+end
+bootstrap do
+  saved <= [[1, 'bypass']]
+end

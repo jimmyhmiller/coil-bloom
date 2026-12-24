@@ -1,0 +1,10 @@
+(module native.sets)
+(import "coil.arraylist" :use [ArrayList])
+
+(defn insert! [(T Eq)] [(rows (mut (ArrayList T))) (row T)] (-> void)
+  (block :insert
+    (for existing rows
+      (when (= existing row)
+        (return-from :insert 0)))
+    (push! (mut rows) row)
+    0))

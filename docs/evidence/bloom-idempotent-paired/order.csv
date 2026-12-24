@@ -1,0 +1,9 @@
+pair,inflight,implementation,output
+1,1,bloom,/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/idempotent-bench/final/pair-1-1-bloom
+1,1,apache,/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/idempotent-bench/final/pair-1-1-apache
+1,5,apache,/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/idempotent-bench/final/pair-1-5-apache
+1,5,bloom,/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/idempotent-bench/final/pair-1-5-bloom
+2,5,bloom,/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/idempotent-bench/final/pair-2-5-bloom
+2,5,apache,/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/idempotent-bench/final/pair-2-5-apache
+2,1,apache,/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/idempotent-bench/final/pair-2-1-apache
+2,1,bloom,/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/idempotent-bench/final/pair-2-1-bloom

@@ -1,0 +1,1 @@
+Compiled RequestVote IR has no compiler or .flow prototype symbols.

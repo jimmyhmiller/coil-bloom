@@ -1,0 +1,98 @@
+require 'bud'
+
+class Score < Bud::Lattice
+  wrapper_name :lscore
+  def initialize(value = nil)
+    @v = value
+  end
+
+  def merge(other)
+    self.class.new([@v, other.reveal].compact.max)
+  end
+
+  morph :entry do |key|
+    ScoreMap.new({key => self})
+  end
+end
+
+class Floor < Bud::Lattice
+  wrapper_name :lfloor
+  def initialize(value = nil)
+    @v = value
+  end
+
+  def merge(other)
+    self.class.new([@v, other.reveal].compact.min)
+  end
+end
+
+class ScoreMap < Bud::Lattice
+  wrapper_name :lscore_map
+  def initialize(value = {})
+    @v = value
+  end
+
+  def merge(other)
+    self.class.new(@v.merge(other.reveal) { |key, left, right| left.merge(right) })
+  end
+
+  morph :at do |key|
+    @v[key] || Score.new
+  end
+
+  monotone :cardinality do
+    Score.new(@v.size)
+  end
+end
+
+class RegionScores < Bud::Lattice
+  wrapper_name :lregion_scores
+  def initialize(value = {})
+    @v = value
+  end
+
+  def merge(other)
+    self.class.new(@v.merge(other.reveal) { |key, left, right| left.merge(right) })
+  end
+
+  morph :at do |key|
+    @v[key] || ScoreMap.new
+  end
+end
+
+class CustomLattices
+  include Bud
+
+  state do
+    scratch :readings, [:key, :score]
+    table :edges, [:source, :target]
+    scratch :tenants, [:region, :key, :score]
+    lscore_map :canonical
+    lscore_map :scores
+    lscore_map :replica
+    lscore_map :later
+    lscore_map :empty_map
+    lscore :absent
+    lscore :counted
+    lfloor :lowest
+    lregion_scores :regions
+    scratch :sizes, [:value]
+  end
+
+  bootstrap do
+    canonical <= {'j' => Score.new(10), 'k' => Score.new(15)}
+  end
+
+  bloom do
+    canonical <= {'j' => Score.new(20)}
+    scores <= readings { |r| {r.key => Score.new(r.score)} }
+    scores <= edges { |e| replica.at(e.source).entry(e.target) }
+    replica <= scores
+    later <+ readings { |r| {r.key => Score.new(r.score)} }
+    lowest <= readings { |r| r.score }
+    counted <= scores.cardinality()
+    absent <= empty_map.at('absent')
+    regions <= tenants { |r| {r.region => ScoreMap.new({r.key => Score.new(r.score)})} }
+    sizes <= [[counted.reveal]]
+  end
+end

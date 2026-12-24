@@ -1,0 +1,11 @@
+coil 0.1.0 (commit b08251abc693, 2026-12-01)
+ProductName:		macOS
+ProductVersion:		27.2.1
+BuildVersion:		26B131
+Apple M2 Max
+/Users/jimmyhmiller/Library/Java/JavaVirtualMachines/openjdk-21.0.1/Contents/Home
+
+KAFKA_VERIFY=1 PYTHON=/no-python ./dev native
+
+KAFKA_VERIFY=1 LEAN=/no-lean-installed ./dev verify
+KAFKA_TCP_COUNTS=1 native/kafka-check.sh BUILD idem

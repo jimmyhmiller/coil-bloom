@@ -1,0 +1,8 @@
+gateway-0
+tcp_opens broker=0 client=2 raft=12
+gateway-1
+tcp_opens broker=1 client=2 raft=19
+gateway-2
+tcp_opens broker=2 client=11 raft=341
+gateway-restart-1
+tcp_opens broker=1 client=2 raft=14

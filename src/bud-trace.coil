@@ -1,0 +1,119 @@
+(module bloom.bud-trace)
+(import "bloom.bud-runtime" :as rt)
+(import "bloom.bud-value" :as val)
+(import "coil.alloc" :use [Allocator])
+(import "coil.arraylist" :use [ArrayList])
+(import "coil.os" :as os)
+(import "coil.primitive" :as primitive)
+(import "coil.slice" :use [subslice])
+(import "coil.str" :as str)
+(import "coil.time" :as time)
+
+(defstruct Trace [(ids (ArrayList i64)) (cpu bool)])
+
+(defn listed? [(list (slice u8)) (name (slice u8))] (-> bool)
+  (block
+    :found
+      (let [(mut lo) 0]
+        (for i (range 0 (len list))
+          (when (= (get list i) 44)
+            (when (= (subslice list lo i) name) (return-from :found true))
+            (set! lo (+ i 1))))
+        (= (subslice list lo (len list)) name))))
+
+(defn open! [(a (dyn Allocator)) (state rt/State)] (-> Trace)
+  (let [raw (os/getenv c"BLOOM_TICK_TRACE")
+        (mut ids) (ArrayList::new [i64] a)]
+    (when (!= (primitive/cast i64 raw) 0)
+      (let [list (str/from-cstr raw)]
+        (for id (range 0 (len (.relations state)))
+          (when (listed? list (.name (get (.relations state) id)))
+            (push! (mut ids) id)))))
+    (Trace
+      :ids ids
+      :cpu (and (not (empty? ids)) (rt/switch? c"BLOOM_STAGE_CPU")))))
+
+(defn close! [(trace (mut Trace))] (-> void)
+  (free! (mut (.ids trace))))
+
+(defn stamp [(trace Trace)] (-> i64)
+  (if (empty? (.ids trace))
+      0
+      (match (time/monotonic-now)
+        (Ok [instant] (+ (* (.sec instant) 1000000000) (.nsec instant)))
+        (Err [_] (os/exit 71) 0))))
+
+;; Optional diagnostic only. Thread CPU excludes time off-core and sleeping
+;; in syscalls, while the corresponding ticktrace interval is wall time.
+(defn cpu-stamp [(trace Trace)] (-> i64)
+  (if (.cpu trace)
+      (let [ts (primitive/alloc-stack time/Timespec)]
+        (if (= (time/clock_gettime (os/os-pick 3 16 16) ts) 0)
+            (+ (* (.sec ts) 1000000000) (.nsec ts))
+            0))
+      0))
+
+(defn report-cpu! [(trace Trace)
+                   (state rt/State)
+                   (begin i64)
+                   (step i64)
+                   (commit i64)
+                   (sent i64)
+                   (out i64)] (-> void)
+  (when (.cpu trace)
+    (block
+      :recorded
+        (for id (.ids trace)
+          (when (or (not (empty? (rt/values state id)))
+                    (not (empty? (rt/outgoing state id))))
+            (println "tickcpu {} {} {} {} {} {}"
+                     (.time state)
+                     begin
+                     step
+                     commit
+                     sent
+                     out)
+            (return-from :recorded 0)))))
+  0)
+
+(defn rows! [(state rt/State)
+             (relation rt/Relation)
+             (cells (slice val/Value))
+             (direction (slice u8))
+             (before i64)
+             (stepped i64)
+             (published i64)] (-> void)
+  (unless (empty? cells)
+    (let [value (primitive/alloc-stack val/Value)
+          width (.width relation)]
+      (for i (range 0 (/ (len cells) width))
+        (let [(mut line) (str/StrBuf::new (.allocator state))]
+          (defer (free! (mut line)))
+          (str/format! (mut line)
+                       "ticktrace {} {} {} {} {} {}"
+                       before
+                       stepped
+                       published
+                       (.time state)
+                       direction
+                       (.name relation))
+          (for j (range 0 width)
+            (store! value (get cells (+ (* i width) j)))
+            (cond
+              (= (.kind value) val/TEXT)
+              (str/format! (mut line) " s={}" (val/text-view value))
+              (val/bytes-kind? (.kind value))
+              (str/format! (mut line) " n={}" (.size value))
+              :else (str/format! (mut line) " i={}" (.number value))))
+          (println "{}" (str line)))))))
+
+;; Opt-in diagnostics have no role in rule evaluation or effect publication.
+(defn report! [(trace Trace)
+               (state rt/State)
+               (before i64)
+               (stepped i64)
+               (published i64)] (-> void)
+  (for id (.ids trace)
+    (let [r (get (.relations state) id)]
+      (rows! state r (rt/values state id) "visible" before stepped published)
+      (rows! state r (rt/outgoing state id) "effect" before stepped published))))

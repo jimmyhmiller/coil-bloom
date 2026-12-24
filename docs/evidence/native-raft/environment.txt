@@ -1,0 +1,7 @@
+coil 0.1.0 (commit 05b7cb21e4fb, 2026-12-01)
+Darwin 27.2.0 arm64
+Apple M2 Max
+
+PYTHON=/no-python ./dev native
+
+KAFKA_VERIFY=1 LEAN=/no-lean-installed ./dev verify

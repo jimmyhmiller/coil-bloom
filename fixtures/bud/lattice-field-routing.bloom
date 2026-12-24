@@ -1,0 +1,70 @@
+require 'bud'
+
+class RouteScore < Bud::Lattice
+  wrapper_name :lroute_score
+  def initialize(value = 0)
+    @v = value
+  end
+
+  def merge(other)
+    self.class.new([@v, other.reveal].compact.max)
+  end
+end
+
+class RouteMap < Bud::Lattice
+  wrapper_name :lroute_map
+  def initialize(value = {})
+    @v = value
+  end
+
+  def merge(other)
+    self.class.new(@v.merge(other.reveal) { |key, left, right| left.merge(right) })
+  end
+
+  monotone :bucket_score do |key|
+    @v[key] || RouteScore.new
+  end
+
+  monotone :ready do
+    @v.size >= 2 ? RouteScore.new(1) : RouteScore.new
+  end
+end
+
+class LatticeFieldRouting
+  include Bud
+
+  state do
+    table :routes, [:source] => [:target]
+    scratch :readings, [:source, :bucket, :amount]
+    scratch :late_readings, readings.schema
+    scratch :lag_one, readings.schema
+    scratch :lag_two, readings.schema
+    scratch :joined_sources, [:source]
+    table :ledger, [:source] => [:nested]
+    table :routed, [:target] => [:carry]
+    table :projected, [:name] => [:data]
+    table :chosen, [:name] => [:point]
+    table :ready, [:name] => [:signal]
+    table :deferred, [:name] => [:data]
+    lroute_score :highest
+    lroute_map :combined
+  end
+
+  bloom do
+    # Read before writers in source to exercise inference through several schemas.
+    chosen <= (routes * projected).pairs(:target => :name) { |l, p| [l.target, p.data.bucket_score('main')] }
+    highest <= projected { |p| p.data.bucket_score('main') }
+    combined <= projected { |p| p.data }
+    ready <= projected { |p| [p.name, p.data.ready()] }
+    deferred <+ projected { |p| [p.name, p.data] }
+    projected <= routed { |r| [r.target, r.carry] }
+    routed <= (ledger * routes).pairs(:source => :source) { |l, r| [r.target, l.nested] }
+
+    ledger <= readings { |e| [e.source, RouteMap.new({ e.bucket => RouteScore.new(e.amount) })] }
+    ledger <= lag_two { |e| [e.source, RouteMap.new({ e.bucket => RouteScore.new(e.amount) })] }
+    lag_one <= late_readings
+    # The larger input can enter only after the lower value has joined.
+    joined_sources <= (routes * routed).pairs(:target => :target) { |l, r| [l.source] }
+    lag_two <= (lag_one * joined_sources).pairs(:source => :source) { |l, r| [l.source, l.bucket, l.amount] }
+  end
+end

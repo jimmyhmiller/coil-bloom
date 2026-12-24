@@ -1,0 +1,13 @@
+(module native.kafka-cut)
+(import "native.kafka-runtime" :as runtime)
+(import "coil.cc" :as cc)
+(import "coil.primitive" :as primitive)
+
+(defn worker :cc (cc/C) [(arg (ptr i8))] (-> (ptr i8))
+  (runtime/session! [runtime/Plain true]
+                    (runtime/Plain)
+                    (primitive/cast (ptr runtime/Worker) arg))
+  (primitive/cast (ptr i8) 0))
+
+(defn main [(argc i32) (argv (ptr (ptr i8)))] (-> i64)
+  (runtime/serve argc argv (fnptr-of worker)))

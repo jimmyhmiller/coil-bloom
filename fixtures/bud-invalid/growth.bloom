@@ -1,0 +1,6 @@
+state do
+  scratch :numbers, [:x]
+end
+bloom do
+  numbers <= numbers { |n| [n.x + 1] }
+end

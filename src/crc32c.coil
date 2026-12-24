@@ -1,0 +1,133 @@
+(module bloom.crc32c)
+(import "coil.atomic" :as atomic)
+(import "coil.cc" :as cc)
+(import "coil.os" :as os)
+(import "coil.primitive" :as primitive)
+
+(defn on-darwin-arm [(native Code) (fallback Code)] (-> Code)
+  (match (target-arch)
+    (Aarch64 [] (match (target-os) (Darwin [] native) (_ fallback)))
+    (_ fallback)))
+
+;; Apple AArch64 C ABI. x0 is a byte pointer, x1 is the length.
+;; Only caller-saved registers x0-x3 and condition flags are modified.
+;; Unaligned normal-memory loads are permitted. Each load is bounded by
+;; the remaining length. Coil emits the return instruction.
+(defn define-kernel [(name Code)] (-> Code)
+  (on-darwin-arm `(defn ~name :cc (cc/C) [(bytes (ptr u8)) (length i64)]
+                    (-> i64)
+                    (primitive/machine-code (Aarch64)
+                                            0x02
+                                            0x00
+                                            0x80
+                                            0x12  ; mov w2, #-1
+                                            0x3f
+                                            0x20
+                                            0x00
+                                            0xf1  ; cmp x1, #8
+                                            0xc3
+                                            0x00
+                                            0x00
+                                            0x54  ; b.lo tail
+                                            0x03
+                                            0x84
+                                            0x40
+                                            0xf8  ; wide: ldr x3, [x0], #8
+                                            0x42
+                                            0x5c
+                                            0xc3
+                                            0x9a  ; crc32cx w2, w2, x3
+                                            0x21
+                                            0x20
+                                            0x00
+                                            0xd1  ; sub x1, x1, #8
+                                            0x3f
+                                            0x20
+                                            0x00
+                                            0xf1  ; cmp x1, #8
+                                            0x82
+                                            0xff
+                                            0xff
+                                            0x54  ; b.hs wide
+                                            0xa1
+                                            0x00
+                                            0x00
+                                            0xb4  ; tail: cbz x1, done
+                                            0x03
+                                            0x14
+                                            0x40
+                                            0x38  ; byte: ldrb w3, [x0], #1
+                                            0x42
+                                            0x50
+                                            0xc3
+                                            0x1a  ; crc32cb w2, w2, w3
+                                            0x21
+                                            0x04
+                                            0x00
+                                            0xf1  ; subs x1, x1, #1
+                                            0xa1
+                                            0xff
+                                            0xff
+                                            0x54  ; b.ne byte
+                                            0xe0
+                                            0x03
+                                            0x22
+                                            0x2a))  ; done: mvn w0, w2
+                 `(defn ~name [(bytes (ptr u8)) (length i64)] (-> i64)
+                    (assert false)
+                    0)))
+
+(define-kernel arm-kernel)
+
+(extern sysctlbyname
+        :cc
+        (cc/C)
+        [(ptr i8) (ptr u8) (ptr u64) (ptr u8) u64]
+        (-> i32))
+
+(defn detect-arm! [] (-> bool)
+  (on-darwin-arm (let [enabled (primitive/alloc-stack i32)
+                       size (primitive/alloc-stack u64)]
+                   (store! enabled 0)
+                   (store! size 4)
+                   (and (= (primitive/cast i64
+                                           (os/getenv c"BLOOM_PORTABLE_CRC32C"))
+                           0)
+                        (= (sysctlbyname c"hw.optional.armv8_crc32"
+                                         (primitive/cast (ptr u8) enabled)
+                                         size
+                                         (primitive/cast (ptr u8) 0)
+                                         0)
+                           0)
+                        (= (load size) 4)
+                        (= (load enabled) 1)))
+                 false))
+
+(defn hardware-enabled? [] (-> bool)
+  (on-darwin-arm (let [choice (primitive/alloc-static i64)
+                       known (atomic/read choice)]
+                   (if (= known 0)
+                       (let [available (detect-arm!)]
+                         (atomic/store choice (if available 1 -1))
+                         available)
+                       (= known 1)))
+                 false))
+
+;; Reflected Castagnoli polynomial (0x82f63b78), advanced by four bits.
+(defn portable [(bytes (slice u8))] (-> i64)
+  (let [table
+          [0 274646895 549293790 820201905 1098587580 1361435347 1640403810
+           1905808397 2197175160 2460548119 2722870694 2987750089 3280807620
+           3553878443 3811616794 4084100981]
+        (mut crc) 4294967295]
+    (for byte bytes
+      (let [mixed (primitive/ixor crc (primitive/cast i64 byte))
+            low (primitive/ixor (>> mixed 4) (get table (& mixed 15)))]
+        (set! crc (primitive/ixor (>> low 4) (get table (& low 15))))))
+    (primitive/ixor crc 4294967295)))
+
+(defn checksum [(bytes (slice u8))] (-> i64)
+  (on-darwin-arm (if (hardware-enabled?)
+                     (arm-kernel (data bytes) (len bytes))
+                     (portable bytes))
+                 (portable bytes)))

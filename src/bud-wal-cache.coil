@@ -1,0 +1,106 @@
+(module bloom.bud-wal-cache)
+(import "bloom.bud-journal-file" :as disk)
+(import "bloom.bud-file" :as file)
+(import "coil.alloc" :as alloc :use [Allocator])
+(import "coil.primitive" :as primitive)
+(import "coil.slice" :use [subslice])
+
+(const MAX_SLOTS 8)
+
+;; Locations describe an immutable journal frame and a selected byte range
+;; relative to the frame body. The caller owns the logical index.
+(defstruct Location [(segment i64) (frame i64) (at i64) (size i64)])
+
+(defstruct Slot [(segment i64) (frame i64) (length i64)])
+
+(defstruct Cache
+  [(handle file/Handle)
+   (slots (slice Slot))
+   (memory (slice u8))
+   (allocator (dyn Allocator))
+   (next i64)
+   (hits i64)
+   (misses i64)])
+
+(defn init! [(a (dyn Allocator)) (handle file/Handle) (count i64)] (-> Cache)
+  (assert (and (> count 0) (<= count MAX_SLOTS)))
+  (let [slots
+          (match (alloc/alloc [Slot] a count)
+            (Some [items] items)
+            (None [] (assert false) []))
+        memory
+          (match (alloc/alloc-bytes a (* count disk/FRAME_LIMIT) 8)
+            (Some [bytes] bytes)
+            (None [] (assert false) []))]
+    (for i (range 0 count)
+      (store! (primitive/index (data slots) i)
+              (Slot
+                :segment -1
+                :frame -1
+                :length 0)))
+    (Cache
+      :handle handle
+      :slots slots
+      :memory memory
+      :allocator a
+      :next 0
+      :hits 0
+      :misses 0)))
+
+(defn close! [(cache Cache)] (-> void)
+  (alloc/free [Slot] (.allocator cache) (.slots cache))
+  (alloc/free-bytes (.allocator cache) (.memory cache) 8))
+
+(defn resident-bytes [(cache Cache)] (-> i64)
+  (let [(mut bytes) 0]
+    (for slot (.slots cache) (set! bytes (+ bytes (.length slot))))
+    bytes))
+
+(defn lookup [(cache Cache) (location Location)] (-> i64)
+  (block :find
+    (for i (range 0 (len (.slots cache)))
+      (let [slot (get (.slots cache) i)]
+        (when (and (> (.length slot) 0)
+                   (= (.segment slot) (.segment location))
+                   (= (.frame slot) (.frame location)))
+          (return-from :find i))))
+    -1))
+
+;; Copy out so later evictions cannot invalidate bytes held by a caller.
+;; The cache must be recreated after a recovery/truncation pass.
+(defn read! [(cache (mut Cache)) (location Location) (target (slice u8))]
+  (-> bool)
+  (block :read
+    (unless (and (>= (.at location) 0)
+                 (>= (.size location) 0)
+                 (= (len target) (.size location)))
+      (return-from :read false))
+    (let [hit (lookup cache location)
+          slot (if (>= hit 0) hit (.next cache))
+          start (* slot disk/FRAME_LIMIT)
+          buffer (subslice (.memory cache) start (+ start disk/FRAME_LIMIT))
+          metadata (primitive/index (data (.slots cache)) slot)
+          length
+            (if (>= hit 0)
+                (do (set! (.hits cache) (+ (.hits cache) 1)) (.length metadata))
+                (do
+                  (set! (.misses cache) (+ (.misses cache) 1))
+                  (set! (.next cache) (% (+ slot 1) (len (.slots cache))))
+                  (set! (.length metadata) 0)
+                  (disk/read-frame! (.handle cache)
+                                    (.segment location)
+                                    (.frame location)
+                                    buffer)))]
+      (when (= length 0) (return-from :read false))
+      (store! metadata
+              (Slot
+                :segment (.segment location)
+                :frame (.frame location)
+                :length length))
+      (unless (and (<= (.at location) (- length 24))
+                   (<= (.size location) (- length 24 (.at location))))
+        (return-from :read false))
+      (for i (range 0 (.size location))
+        (store! (primitive/index (data target) i)
+                (get buffer (+ 16 (.at location) i))))
+      true)))

@@ -1,0 +1,15 @@
+node 0 1 leader 127.0.0.1:50836
+node 1 1 follower 127.0.0.1:50836
+node 2 1 follower 127.0.0.1:50836
+elected live leader 0 in term 1; all three nodes report it
+node 0 1 leader 127.0.0.1:50836
+node 1 1 follower 127.0.0.1:50836
+node 2 1 follower 127.0.0.1:50836
+heartbeats kept all three nodes in term 1 through a full election timeout
+node 1 2 follower 127.0.0.1:50838
+node 2 2 leader 127.0.0.1:50838
+killed leader 0; elected 2 in term 2 with two survivors
+node 0 2 follower 127.0.0.1:50838
+node 1 2 follower 127.0.0.1:50838
+node 2 2 leader 127.0.0.1:50838
+restarted node 0 rejoined as follower of 2 in term 2

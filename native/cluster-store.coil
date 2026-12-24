@@ -1,0 +1,232 @@
+(module native.cluster-store)
+(import "native.cluster" :as rules)
+(import "native.buffers" :as buf)
+(import "native.edit-journal" :as log)
+(import "native.disk" :as disk)
+(import "native.clock" :as clock)
+(import "native.wire" :as wire)
+(import "coil.alloc" :use [malloc-allocator])
+(import "coil.arraylist" :use [ArrayList])
+(import "coil.fs" :as fs)
+(import "coil.os" :as os)
+(import "coil.primitive" :as primitive)
+
+(const CAPACITY 4096)
+
+(defstruct Replica
+  [(node rules/node)
+   (entries (ArrayList rules/entry))
+   (bodies (ArrayList buf/Body))
+   (routes (ArrayList rules/route))
+   (handle i64)
+   (fd i32)
+   (end i64)
+   (writes i64)
+   (syncs i64)
+   (copied i64)
+   (disk_ns i64)
+   (eval_ns i64)
+   (send_ns i64)
+   (sends i64)
+   (peer_opens i64)])
+
+(defn hard-write! [(journal disk/Journal) (term i64) (vote i64)] (-> bool)
+  (let [buffer (primitive/cast (ptr i64) (primitive/alloc-stack (array i64 2)))]
+    (wire/store-word! buffer 0 term)
+    (wire/store-word! buffer 1 vote)
+    (wire/network-words! buffer 2)
+    (disk/publish! journal (primitive/cast (ptr i8) buffer) 16)))
+
+(defn boot-image! [(journal disk/Journal)] (-> bool)
+  (and (log/create! journal) (hard-write! journal 0 -1)))
+
+(defn blob [(replica Replica) (index i64)] (-> buf/Body)
+  (if (= index 0) (buf/empty-body) (get (.bodies replica) (- index 1))))
+
+;; Give exactly equal live bodies the same opaque integer handle. Headers may
+;; have the same checksum, so only full byte equality can reuse a handle.
+(defn identify [(replica Replica) (incoming buf/Body)] (-> i64)
+  (block :identify
+    (for i (range 0 (len (.entries replica)))
+      (let [entry (get (.entries replica) i)]
+        (when (and (> (.records entry) 0)
+                   (buf/equal? (get (.bodies replica) i) incoming))
+          (return-from :identify (.value entry)))))
+    (+ (.handle replica) 1)))
+
+(defn update-tail! [(replica (mut Replica))] (-> void)
+  (let [count (len (.entries replica))]
+    (set! (.last (.node replica)) count)
+    (set! (.last_term (.node replica))
+          (if (= count 0) 0 (.term (get (.entries replica) (- count 1)))))))
+
+;; Consumes ownership of body. Persisted suffix edits may retire older buffers.
+(defn add! [(replica (mut Replica)) (edit log/Edit) (value i64) (body buf/Body)]
+  (-> void)
+  (while (> (len (.entries replica)) (.keep edit))
+    (pop! (mut (.entries replica)))
+    (match (pop! (mut (.bodies replica)))
+      (Some [retired] (buf/release! retired))
+      (None [] (assert false))))
+  (let [description (buf/describe (.bytes body))]
+    (assert (and (.ok description) (= (.records description) (.records edit))))
+    (push! (mut (.entries replica))
+           (rules/entry
+             :index (+ (.keep edit) 1)
+             :term (.term edit)
+             :value value
+             :records (.records edit)
+             :first (.first edit)
+             :producer (.producer description)
+             :epoch (.epoch description)
+             :sequence (.sequence description))))
+  (push! (mut (.bodies replica)) body)
+  (when (and (> (.records edit) 0) (> value (.handle replica)))
+    (set! (.handle replica) value))
+  (update-tail! (mut replica)))
+
+(defn recover! [(journal disk/Journal) (id i64)] (-> Replica)
+  (let [buffer (primitive/cast (ptr i64) (primitive/alloc-stack (array i64 2)))
+        a (malloc-allocator)
+        fd (log/open-log journal fs/O_RDWR)]
+    (unless (and (>= fd 0)
+                 (disk/load! journal (primitive/cast (ptr i8) buffer) 16))
+      (os/exit 74))
+    (wire/network-words! buffer 2)
+    (let [term (wire/word buffer 0)
+          vote (wire/word buffer 1)
+          (mut replica)
+            (Replica
+              :node (zeroed rules/node)
+              :entries (ArrayList::new [rules/entry] a)
+              :bodies (ArrayList::new [buf/Body] a)
+              :routes (ArrayList::new [rules/route] a)
+              :handle 0
+              :fd fd
+              :end 0
+              :writes 0
+              :syncs 0
+              :copied 0
+              :disk_ns 0
+              :eval_ns 0
+              :send_ns 0
+              :sends 0
+              :peer_opens 0)]
+      (unless (and (>= term 0)
+                   (>= vote -1)
+                   (< vote 3)
+                   (or (> term 0) (= vote -1)))
+        (os/exit 65))
+      (loop (match (log/read-edit fd (.end replica))
+              (None [] (break))
+              (Some [frame]
+                    (let [edit (.edit frame)
+                          keep (.keep edit)
+                          body (.body frame)]
+                      (unless (and (>= keep 0)
+                                   (< keep CAPACITY)
+                                   (<= keep (len (.entries replica)))
+                                   (> (.term edit) 0)
+                                   (<= (.term edit) term))
+                        (os/exit 65))
+                      (when (> keep 0)
+                        (let [prior (get (.entries replica) (- keep 1))]
+                          (unless (and (<= (.term prior) (.term edit))
+                                       (= (.first edit)
+                                          (+ (.first prior) (.records prior))))
+                            (os/exit 65))))
+                      (when (and (= keep 0) (!= (.first edit) 0)) (os/exit 65))
+                      (add! (mut replica)
+                            edit
+                            (if (= (.records edit) 0)
+                                (.scalar edit)
+                                (identify replica body))
+                            body)
+                      (set! (.end replica) (.end frame))))))
+      (let [recovered (.node replica)
+            (mut effects)
+              (rules/evaluate a
+                              []
+                              []
+                              []
+                              []
+                              []
+                              []
+                              []
+                              []
+                              []
+                              [(rules/recovery
+                                 :id id
+                                 :term term
+                                 :vote vote
+                                 :last (.last recovered)
+                                 :last_term (.last_term recovered))])]
+        (assert (= (len (.restored effects)) 1))
+        (let [row (get (.restored effects) 0)]
+          (set! (.node replica)
+                (rules/node
+                  :id (.id row)
+                  :term (.term row)
+                  :vote (.vote row)
+                  :role (.role row)
+                  :deadline (.deadline row)
+                  :leader (.leader row)
+                  :last (.last row)
+                  :last_term (.last_term row)
+                  :committed (.committed row))))
+        (rules/release! (mut effects)))
+      replica)))
+
+(defn disk-edit [(intent rules/persist)] (-> log/Edit)
+  (log/Edit
+    :keep (.keep intent)
+    :term (.entry_term intent)
+    :scalar (if (= (.records intent) 0) (.value intent) 0)
+    :records (.records intent)
+    :first (.first intent)))
+
+(defn write! [(journal disk/Journal)
+              (replica (mut Replica))
+              (intent rules/persist)
+              (body buf/Body)] (-> void)
+  (let [node (.node replica)
+        keep (.keep intent)
+        index (.index intent)
+        started (clock/nanos)]
+    (assert (and (>= keep (.committed node))
+                 (<= keep (len (.entries replica)))
+                 (<= index CAPACITY)
+                 (or (= index 0) (= index (+ keep 1)))))
+    (when (or (!= (.term node) (.term intent)) (!= (.vote node) (.vote intent)))
+      (unless (hard-write! journal (.term intent) (.vote intent)) (os/exit 74))
+      (set! (.syncs replica) (+ (.syncs replica) 2)))
+    (when (> index 0)
+      (let [result
+              (log/append! (.fd replica) (.end replica) (disk-edit intent) body)]
+        (set! (.end replica) (.end result))
+        (set! (.writes replica) (+ (.writes replica) (.writes result)))
+        (set! (.syncs replica) (+ (.syncs replica) (.syncs result)))))
+    (set! (.disk_ns replica) (+ (.disk_ns replica) (- (clock/nanos) started)))))
+
+(defn publish! [(replica (mut Replica))
+                (intent rules/persist)
+                (incoming buf/Body)] (-> void)
+  (when (> (.index intent) 0)
+    (let [body (buf/own incoming)]
+      (add! (mut replica) (disk-edit intent) (.value intent) body)
+      (set! (.copied replica) (+ (.copied replica) (len (.bytes body)))))))
+
+(defn track! [(replica (mut Replica)) (effect rules/progress)] (-> void)
+  (let [row
+          (rules/route
+            :peer (.peer effect)
+            :term (.term effect)
+            :next (.next effect)
+            :matched (.matched effect))]
+    (block :updated
+      (for i (range 0 (len (.routes replica)))
+        (when (= (.peer (get (.routes replica) i)) (.peer row))
+          (set! (mut (.routes replica)) i row)
+          (return-from :updated 0)))
+      (push! (mut (.routes replica)) row)
+      0)))

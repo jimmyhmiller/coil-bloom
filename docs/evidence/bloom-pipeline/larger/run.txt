@@ -1,0 +1,20 @@
+mode=bloom producers=4 warmup_records=8057 warmup_seconds=5.010 measurement_records=69573 measurement_seconds=35.005
+records_per_s=1987.542 MiB_per_s=0.9705 p50_ms=12.535 p99_ms=28.132 server_cpu_s=38.320 client_cpu_s=5.135
+producer=0 batch_size_avg_bytes=3708.000 records_per_request_avg=7.000 producer_queue_avg_ms=0.855 producer_queue_max_ms=15.000
+producer=1 batch_size_avg_bytes=3708.000 records_per_request_avg=7.000 producer_queue_avg_ms=0.894 producer_queue_max_ms=32.000
+producer=2 batch_size_avg_bytes=3708.000 records_per_request_avg=7.000 producer_queue_avg_ms=0.864 producer_queue_max_ms=9.000
+producer=3 batch_size_avg_bytes=3708.000 records_per_request_avg=7.000 producer_queue_avg_ms=0.899 producer_queue_max_ms=24.000
+warmup_sync_counters=[30, 0, 27, 0, 0, 0]
+measurement_sync_counters=[228, 0, 228, 0, 0, 0]
+sync_counter_order=fsync,F_FULLFSYNC,dir_fsync,dir_F_FULLFSYNC,matched_fsync,matched_F_FULLFSYNC
+full_stock_fetch_exact_records=77630 exact_payload_bytes=39746560 offsets=[0,77630)
+mode=apache producers=4 warmup_records=7763 warmup_seconds=5.003 measurement_records=200816 measurement_seconds=35.011
+records_per_s=5735.859 MiB_per_s=2.8007 p50_ms=1.435 p99_ms=27.605 server_cpu_s=26.330 client_cpu_s=6.051
+producer=0 batch_size_avg_bytes=3708.000 records_per_request_avg=7.000 producer_queue_avg_ms=0.309 producer_queue_max_ms=14.000
+producer=1 batch_size_avg_bytes=3708.000 records_per_request_avg=7.000 producer_queue_avg_ms=0.312 producer_queue_max_ms=54.000
+producer=2 batch_size_avg_bytes=3708.000 records_per_request_avg=7.000 producer_queue_avg_ms=0.316 producer_queue_max_ms=18.000
+producer=3 batch_size_avg_bytes=3708.000 records_per_request_avg=7.000 producer_queue_avg_ms=0.330 producer_queue_max_ms=18.000
+warmup_sync_counters=[5, 35, 0, 5, 2, 0]
+measurement_sync_counters=[27, 237, 0, 27, 0, 0]
+sync_counter_order=fsync,F_FULLFSYNC,dir_fsync,dir_F_FULLFSYNC,matched_fsync,matched_F_FULLFSYNC
+full_stock_fetch_exact_records=208579 exact_payload_bytes=106792448 offsets=[0,208579)

@@ -1,0 +1,43 @@
+(module bloom.segment)
+(import "coil.cc" :as cc)
+(import "coil.os" :as os)
+(import "coil.primitive" :as primitive)
+
+(extern pread :cc (cc/C) [i32 (ptr i8) isize i64] (-> isize))
+
+(extern pwrite :cc (cc/C) [i32 (ptr i8) isize i64] (-> isize))
+
+(defstruct Transfer [(bytes i64) (calls i64) (error i64)])
+
+;; Borrow the supplied buffer, and never report a short transfer as a success.
+;; The caller owns the file descriptor and buffer. Error -1 denotes unexpected EOF.
+;; A successful write only describes OS acceptance. This function issues no barrier.
+(defn transfer [(writing bool) (fd i32) (buf (ptr i8)) (size i64) (offset i64)]
+  (-> Transfer)
+  (assert (and (>= offset 0)
+               (>= size 0)
+               (<= size (- 9223372036854775807 offset))))
+  (let [(mut done) 0
+        (mut calls) 0
+        (mut error) 0]
+    (while (and (< done size) (= error 0))
+      (let [address (primitive/index buf done)
+            remaining (primitive/cast isize (- size done))
+            at (+ offset done)
+            result
+              (primitive/cast i64
+                              (if writing
+                                  (pwrite fd address remaining at)
+                                  (pread fd address remaining at)))]
+        (set! calls (+ calls 1))
+        (cond
+          (> result 0) (set! done (+ done result))
+          (= result 0) (set! error -1)
+          :else
+          (let [status (os/errno)]
+            (unless (= status 4)  ;; EINTR on the supported POSIX hosts.
+              (set! error status))))))
+    (Transfer
+      :bytes done
+      :calls calls
+      :error error)))

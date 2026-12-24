@@ -1,0 +1,126 @@
+(module bloom.bud-batch-cut)
+(import "bloom.election" :as bloom)
+(import "bloom.bud-durable" :as disk)
+(import "bloom.bud-election-fixture"
+        :use
+        [a b Frame start close! idle! campaign! capture! inbound! encode!
+         finish! role! count-out bytes])
+(import "bloom.bud-file" :as file)
+(import "bloom.bud-journal-file" :as journal)
+(import "bloom.bud-runtime" :as rt)
+(import "bloom.bud-value" :as val)
+(import "bloom.bud-wire" :as wire)
+(import "coil.cc" :as cc)
+(import "coil.primitive" :as primitive)
+(import "coil.str" :as str)
+
+(extern pause :cc (cc/C) [] (-> i32))
+
+(defn halt-cached [(phase i64)] (-> i64)
+  (when (= phase journal/CACHE_PHASE)
+    (println "batch reached page cache before fsync and before any receipt")
+    (loop (pause)))
+  0)
+
+(defn halt-synced [(phase i64)] (-> i64)
+  (when (= phase journal/SYNC_PHASE)
+    (println "batch reached fsync before any receipt")
+    (loop (pause)))
+  0)
+
+(defn main [(argc i32) (argv (ptr (ptr i8)))] (-> i64)
+  (assert (= argc 4))
+  (let [path (load (primitive/index argv 1))
+        peer (load (primitive/index argv 2))
+        mode (str/from-cstr (load (primitive/index argv 3)))
+        frame (primitive/alloc-stack Frame)
+        client (val/text "127.0.0.1:47104")
+        journal-id (bloom/collection-id "journal")
+        commit-id (bloom/collection-id "watermark")
+        grouped (rt/switch? c"BLOOM_GROUP_APPEND")
+        payload "uncommitted batch"]
+    (if (or (= mode "reopen") (= mode "reopen-torn"))
+        (let [(mut first) (start (a) path false 1000)]
+          (defer (close! (mut first)))
+          (let [expected (if (and grouped (= mode "reopen")) 3 1)]
+            (assert (= (rt/row-count (.state first) journal-id) expected))
+            (for i (range 0 expected)
+              (let [entry (rt/row (.state first) journal-id i)]
+                (assert (= (val/int! (get entry 0)) (+ i 1)))
+                (assert (= (val/byte-view (get entry 3)) payload))
+                (assert (= (val/int! (get entry 4)) (* i 3)))
+                (assert (= (val/int! (get entry 5)) (* (+ i 1) 3))))))
+          (assert (= (rt/row-count (.state first) commit-id) 0))
+          (idle! (mut first) 1001 0 false)
+          (role! first 1 "follower")
+          (encode! frame
+                   "batch_read"
+                   [(a) client (val/integer 99) (val/integer 0)])
+          (inbound! (mut first) frame 1002)
+          (let [reply
+                  (rt/outgoing (.state first)
+                               (bloom/collection-id "batch_data"))]
+            (assert (= (len reply) 7))
+            (assert (= (val/int! (get reply 2)) 0))
+            (assert (empty? (val/byte-view (get reply 6)))))
+          (assert (= (count-out first "batch_ack") 0))
+          (cond
+            (= mode "reopen-torn")
+            (println "restart discarded both rows of the torn grouped frame and retained the earlier batch")
+            grouped
+            (println "restart reloaded every local batch in the group while the requested offset remained invisible")
+            :else
+            (println "restart reloaded the complete local batch while the requested offset remained invisible")))
+        (let [(mut first) (start (a) path true 0)
+              (mut second) (start (b) peer true 0)]
+          (defer (do (close! (mut first)) (close! (mut second))))
+          (campaign! (mut first) 160 0 0 1)
+          (capture! first "request_vote" (b) frame)
+          (inbound! (mut second) frame 161)
+          (finish! (mut second) 161 0)
+          (capture! second "vote_reply" (a) frame)
+          (inbound! (mut first) frame 162)
+          (idle! (mut first) 163 0 false)
+          (role! first 1 "leader")
+          (when grouped
+            (rt/enqueue! (mut (.state first))
+                         (bloom/collection-id "append_group")
+                         [(val/integer 0)]))
+          (encode! frame
+                   "batch_append"
+                   [(a)
+                    client
+                    (val/integer 7)
+                    (val/integer 3)
+                    (val/borrowed-bytes payload)])
+          (inbound! (mut first) frame 164)
+          (assert (= (rt/row-count (.state first) journal-id) 0))
+          (assert (= (count-out first "batch_ack") 0))
+          (assert (= (count-out first "store_entry") 1))
+          (when grouped
+            (assert (= (disk/commit! (.store first)
+                                     (mut (.state first))
+                                     (primitive/fnptr-of file/ignore))
+                       1))
+            (idle! (mut first) 165 0 false)
+            (for ticket [8 9]
+              (encode! frame
+                       "batch_append"
+                       [(a)
+                        client
+                        (val/integer ticket)
+                        (val/integer 3)
+                        (val/borrowed-bytes payload)])
+              (assert (wire/receive! (mut (.state first)) (bytes frame))))
+            (idle! (mut first) 166 0 false)
+            (assert (= (rt/row-count (.state first) journal-id) 1))
+            (assert (= (count-out first "store_entry") 2))
+            (assert (= (count-out first "store_last_entry") 1))
+            (assert (= (count-out first "batch_ack") 0)))
+          (disk/commit! (.store first)
+                        (mut (.state first))
+                        (if (= mode "cached")
+                            (primitive/fnptr-of halt-cached)
+                            (primitive/fnptr-of halt-synced)))
+          (assert false))))
+  0)

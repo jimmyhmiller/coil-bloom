@@ -1,0 +1,184 @@
+[2026-12-01 10:14:34,724] INFO Registered kafka:type=kafka.Log4jController MBean (kafka.utils.Log4jControllerRegistration$)
+[2026-12-01 10:14:35,089] INFO Registered signal handlers for TERM, INT, HUP (org.apache.kafka.common.utils.LoggingSignalHandler)
+[2026-12-01 10:14:35,091] INFO [ControllerServer id=1] Starting controller (kafka.server.ControllerServer)
+[2026-12-01 10:14:35,458] INFO Updated connection-accept-rate max connection creation rate to 2147483647 (kafka.network.ConnectionQuotas)
+[2026-12-01 10:14:35,514] INFO [SocketServer listenerType=CONTROLLER, nodeId=1] Created data-plane acceptor and processors for endpoint : ListenerName(CONTROLLER) (kafka.network.SocketServer)
+[2026-12-01 10:14:35,527] INFO authorizerStart completed for endpoint CONTROLLER. Endpoint is now READY. (org.apache.kafka.server.network.EndpointReadyFutures)
+[2026-12-01 10:14:35,529] INFO [SharedServer id=1] Starting SharedServer (kafka.server.SharedServer)
+[2026-12-01 10:14:35,597] INFO [LogLoader partition=__cluster_metadata-0, dir=/var/folders/b3/821wsm8x1vgg7xqhxhqgtftc0000gn/T/coil-bloom-work.FMplmPdu/kafka-data] Loading producer state till offset 0 (org.apache.kafka.storage.internals.log.UnifiedLog)
+[2026-12-01 10:14:35,599] INFO [LogLoader partition=__cluster_metadata-0, dir=/var/folders/b3/821wsm8x1vgg7xqhxhqgtftc0000gn/T/coil-bloom-work.FMplmPdu/kafka-data] Reloading from producer snapshot and rebuilding producer state from offset 0 (org.apache.kafka.storage.internals.log.UnifiedLog)
+[2026-12-01 10:14:35,602] INFO [LogLoader partition=__cluster_metadata-0, dir=/var/folders/b3/821wsm8x1vgg7xqhxhqgtftc0000gn/T/coil-bloom-work.FMplmPdu/kafka-data] Producer state recovery took 0ms for snapshot load and 0ms for segment recovery from offset 0 (org.apache.kafka.storage.internals.log.UnifiedLog)
+[2026-12-01 10:14:35,636] INFO Initialized snapshots with IDs SortedSet() from /var/folders/b3/821wsm8x1vgg7xqhxhqgtftc0000gn/T/coil-bloom-work.FMplmPdu/kafka-data/__cluster_metadata-0 (kafka.raft.KafkaMetadataLog$)
+[2026-12-01 10:14:35,646] INFO [raft-expiration-reaper]: Starting (kafka.raft.TimingWheelExpirationService$ExpiredOperationReaper)
+[2026-12-01 10:14:35,653] INFO [RaftManager id=1] Reading KRaft snapshot and log as part of the initialization (org.apache.kafka.raft.KafkaRaftClient)
+[2026-12-01 10:14:35,655] INFO [RaftManager id=1] Starting voters are VoterSet(voters={1=VoterNode(voterKey=ReplicaKey(id=1, directoryId=<undefined>), listeners=Endpoints(endpoints={ListenerName(CONTROLLER)=/127.0.0.1:19292}), supportedKRaftVersion=SupportedVersionRange[min_version:0, max_version:0])}) (org.apache.kafka.raft.KafkaRaftClient)
+[2026-12-01 10:14:35,656] INFO [RaftManager id=1] Starting request manager with static voters: [127.0.0.1:19292 (id: 1 rack: null isFenced: false)] (org.apache.kafka.raft.KafkaRaftClient)
+[2026-12-01 10:14:35,661] INFO [RaftManager id=1] Attempting durable transition to UnattachedState(epoch=0, leaderId=OptionalInt.empty, votedKey=Optional.empty, voters=[1], electionTimeoutMs=1584, highWatermark=Optional.empty) from null (org.apache.kafka.raft.QuorumState)
+[2026-12-01 10:14:35,685] INFO [RaftManager id=1] Completed transition to UnattachedState(epoch=0, leaderId=OptionalInt.empty, votedKey=Optional.empty, voters=[1], electionTimeoutMs=1584, highWatermark=Optional.empty) from null (org.apache.kafka.raft.QuorumState)
+[2026-12-01 10:14:35,689] INFO [RaftManager id=1] Completed transition to ProspectiveState(epoch=0, leaderId=OptionalInt.empty, retries=1, votedKey=Optional.empty, epochElection=EpochElection(voterStates={1=VoterState(replicaKey=ReplicaKey(id=1, directoryId=<undefined>), state=GRANTED)}), electionTimeoutMs=1866, highWatermark=Optional.empty) from UnattachedState(epoch=0, leaderId=OptionalInt.empty, votedKey=Optional.empty, voters=[1], electionTimeoutMs=1584, highWatermark=Optional.empty) (org.apache.kafka.raft.QuorumState)
+[2026-12-01 10:14:35,691] INFO [RaftManager id=1] Attempting durable transition to CandidateState(localId=1, localDirectoryId=VlbsHmS6yVIBzbE2VM7Cfg, epoch=1, retries=1, epochElection=EpochElection(voterStates={1=VoterState(replicaKey=ReplicaKey(id=1, directoryId=<undefined>), state=GRANTED)}), highWatermark=Optional.empty, electionTimeoutMs=1095) from ProspectiveState(epoch=0, leaderId=OptionalInt.empty, retries=1, votedKey=Optional.empty, epochElection=EpochElection(voterStates={1=VoterState(replicaKey=ReplicaKey(id=1, directoryId=<undefined>), state=GRANTED)}), electionTimeoutMs=1866, highWatermark=Optional.empty) (org.apache.kafka.raft.QuorumState)
+[2026-12-01 10:14:35,698] INFO [RaftManager id=1] Completed transition to CandidateState(localId=1, localDirectoryId=VlbsHmS6yVIBzbE2VM7Cfg, epoch=1, retries=1, epochElection=EpochElection(voterStates={1=VoterState(replicaKey=ReplicaKey(id=1, directoryId=<undefined>), state=GRANTED)}), highWatermark=Optional.empty, electionTimeoutMs=1095) from ProspectiveState(epoch=0, leaderId=OptionalInt.empty, retries=1, votedKey=Optional.empty, epochElection=EpochElection(voterStates={1=VoterState(replicaKey=ReplicaKey(id=1, directoryId=<undefined>), state=GRANTED)}), electionTimeoutMs=1866, highWatermark=Optional.empty) (org.apache.kafka.raft.QuorumState)
+[2026-12-01 10:14:35,706] INFO [RaftManager id=1] Attempting durable transition to Leader(localReplicaKey=ReplicaKey(id=1, directoryId=VlbsHmS6yVIBzbE2VM7Cfg), epoch=1, epochStartOffset=0, highWatermark=Optional.empty, voterStates={1=ReplicaState(replicaKey=ReplicaKey(id=1, directoryId=<undefined>), endOffset=Optional.empty, lastFetchTimestamp=-1, lastCaughtUpTimestamp=-1, hasAcknowledgedLeader=true)}) from CandidateState(localId=1, localDirectoryId=VlbsHmS6yVIBzbE2VM7Cfg, epoch=1, retries=1, epochElection=EpochElection(voterStates={1=VoterState(replicaKey=ReplicaKey(id=1, directoryId=<undefined>), state=GRANTED)}), highWatermark=Optional.empty, electionTimeoutMs=1095) (org.apache.kafka.raft.QuorumState)
+[2026-12-01 10:14:35,712] INFO [RaftManager id=1] Completed transition to Leader(localReplicaKey=ReplicaKey(id=1, directoryId=VlbsHmS6yVIBzbE2VM7Cfg), epoch=1, epochStartOffset=0, highWatermark=Optional.empty, voterStates={1=ReplicaState(replicaKey=ReplicaKey(id=1, directoryId=<undefined>), endOffset=Optional.empty, lastFetchTimestamp=-1, lastCaughtUpTimestamp=-1, hasAcknowledgedLeader=true)}) from CandidateState(localId=1, localDirectoryId=VlbsHmS6yVIBzbE2VM7Cfg, epoch=1, retries=1, epochElection=EpochElection(voterStates={1=VoterState(replicaKey=ReplicaKey(id=1, directoryId=<undefined>), state=GRANTED)}), highWatermark=Optional.empty, electionTimeoutMs=1095) (org.apache.kafka.raft.QuorumState)
+[2026-12-01 10:14:35,741] INFO [kafka-1-raft-outbound-request-thread]: Starting (org.apache.kafka.raft.KafkaNetworkChannel$SendThread)
+[2026-12-01 10:14:35,742] INFO [kafka-1-raft-io-thread]: Starting (org.apache.kafka.raft.KafkaRaftClientDriver)
+[2026-12-01 10:14:35,761] INFO [MetadataLoader id=1] initializeNewPublishers: the loader is still catching up because we still don't know the high water mark yet. (org.apache.kafka.image.loader.MetadataLoader)
+[2026-12-01 10:14:35,762] INFO [ControllerServer id=1] Waiting for controller quorum voters future (kafka.server.ControllerServer)
+[2026-12-01 10:14:35,762] INFO [ControllerServer id=1] Finished waiting for controller quorum voters future (kafka.server.ControllerServer)
+[2026-12-01 10:14:35,776] INFO [RaftManager id=1] High watermark set to LogOffsetMetadata(offset=1, metadata=Optional[(segmentBaseOffset=0,relativePositionInSegment=91)]) for the first time for epoch 1 based on indexOfHw 0 and voters [ReplicaState(replicaKey=ReplicaKey(id=1, directoryId=<undefined>), endOffset=Optional[LogOffsetMetadata(offset=1, metadata=Optional[(segmentBaseOffset=0,relativePositionInSegment=91)])], lastFetchTimestamp=-1, lastCaughtUpTimestamp=-1, hasAcknowledgedLeader=true)] (org.apache.kafka.raft.LeaderState)
+[2026-12-01 10:14:35,788] INFO [RaftManager id=1] Registered the listener org.apache.kafka.image.loader.MetadataLoader@298201659 (org.apache.kafka.raft.KafkaRaftClient)
+[2026-12-01 10:14:35,790] INFO [RaftManager id=1] Setting the next offset of org.apache.kafka.image.loader.MetadataLoader@298201659 to 0 since there are no snapshots (org.apache.kafka.raft.KafkaRaftClient)
+[2026-12-01 10:14:35,792] INFO [RaftManager id=1] Registered the listener org.apache.kafka.controller.QuorumController$QuorumMetaLogListener@1692368923 (org.apache.kafka.raft.KafkaRaftClient)
+[2026-12-01 10:14:35,792] INFO [RaftManager id=1] Setting the next offset of org.apache.kafka.controller.QuorumController$QuorumMetaLogListener@1692368923 to 0 since there are no snapshots (org.apache.kafka.raft.KafkaRaftClient)
+[2026-12-01 10:14:35,793] INFO [MetadataLoader id=1] maybePublishMetadata(LOG_DELTA): The loader is still catching up because we have not loaded a controller record as of offset 0 and high water mark is 1 (org.apache.kafka.image.loader.MetadataLoader)
+[2026-12-01 10:14:35,797] INFO [controller-1-ThrottledChannelReaper-Fetch]: Starting (kafka.server.ClientQuotaManager$ThrottledChannelReaper)
+[2026-12-01 10:14:35,797] INFO [controller-1-ThrottledChannelReaper-Produce]: Starting (kafka.server.ClientQuotaManager$ThrottledChannelReaper)
+[2026-12-01 10:14:35,798] INFO [controller-1-ThrottledChannelReaper-Request]: Starting (kafka.server.ClientQuotaManager$ThrottledChannelReaper)
+[2026-12-01 10:14:35,799] INFO [controller-1-ThrottledChannelReaper-ControllerMutation]: Starting (kafka.server.ClientQuotaManager$ThrottledChannelReaper)
+[2026-12-01 10:14:35,811] INFO [ExpirationReaper-0-null]: Starting (org.apache.kafka.server.purgatory.DelayedOperationPurgatory$ExpiredOperationReaper)
+[2026-12-01 10:14:35,833] INFO [ControllerServer id=1] Waiting for the controller metadata publishers to be installed (kafka.server.ControllerServer)
+[2026-12-01 10:14:35,835] INFO [ControllerServer id=1] Finished waiting for the controller metadata publishers to be installed (kafka.server.ControllerServer)
+[2026-12-01 10:14:35,835] INFO [MetadataLoader id=1] initializeNewPublishers: The loader is still catching up because we have not loaded a controller record as of offset 0 and high water mark is 1 (org.apache.kafka.image.loader.MetadataLoader)
+[2026-12-01 10:14:35,836] INFO [SocketServer listenerType=CONTROLLER, nodeId=1] Enabling request processing. (kafka.network.SocketServer)
+[2026-12-01 10:14:35,856] INFO [MetadataLoader id=1] maybePublishMetadata(LOG_DELTA): The loader finished catching up to the current high water mark of 6 (org.apache.kafka.image.loader.MetadataLoader)
+[2026-12-01 10:14:35,848] ERROR Unable to start acceptor for ListenerName(CONTROLLER) (kafka.network.DataPlaneAcceptor)
+org.apache.kafka.common.KafkaException: Socket server failed to bind to 127.0.0.1:19292: Operation not permitted.
+	at org.apache.kafka.server.ServerSocketFactory$KafkaServerSocketFactory.openServerSocket(ServerSocketFactory.java:56) ~[kafka-server-4.0.0.jar:?]
+	at kafka.network.Acceptor.openServerSocket(SocketServer.scala:642) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.network.Acceptor.liftedTree1$1(SocketServer.scala:543) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.network.Acceptor.start(SocketServer.scala:538) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.network.SocketServer.$anonfun$enableRequestProcessing$2(SocketServer.scala:196) ~[kafka_2.13-4.0.0.jar:?]
+	at java.base/java.util.concurrent.CompletableFuture.uniWhenComplete(CompletableFuture.java:863) ~[?:?]
+	at java.base/java.util.concurrent.CompletableFuture.uniWhenCompleteStage(CompletableFuture.java:887) ~[?:?]
+	at java.base/java.util.concurrent.CompletableFuture.whenComplete(CompletableFuture.java:2357) ~[?:?]
+	at kafka.network.SocketServer.chainAcceptorFuture$1(SocketServer.scala:189) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.network.SocketServer.$anonfun$enableRequestProcessing$4(SocketServer.scala:202) ~[kafka_2.13-4.0.0.jar:?]
+	at java.base/java.util.concurrent.ConcurrentHashMap$ValuesView.forEach(ConcurrentHashMap.java:4783) ~[?:?]
+	at kafka.network.SocketServer.enableRequestProcessing(SocketServer.scala:202) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.server.ControllerServer.startup(ControllerServer.scala:390) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.server.KafkaRaftServer.$anonfun$startup$1(KafkaRaftServer.scala:95) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.server.KafkaRaftServer.$anonfun$startup$1$adapted(KafkaRaftServer.scala:95) ~[kafka_2.13-4.0.0.jar:?]
+	at scala.Option.foreach(Option.scala:437) [scala-library-2.13.15.jar:?]
+	at kafka.server.KafkaRaftServer.startup(KafkaRaftServer.scala:95) [kafka_2.13-4.0.0.jar:?]
+	at kafka.Kafka$.main(Kafka.scala:97) [kafka_2.13-4.0.0.jar:?]
+	at kafka.Kafka.main(Kafka.scala) [kafka_2.13-4.0.0.jar:?]
+Caused by: java.net.SocketException: Operation not permitted
+	at java.base/sun.nio.ch.Net.bind0(Native Method) ~[?:?]
+	at java.base/sun.nio.ch.Net.bind(Net.java:565) ~[?:?]
+	at java.base/sun.nio.ch.ServerSocketChannelImpl.netBind(ServerSocketChannelImpl.java:344) ~[?:?]
+	at java.base/sun.nio.ch.ServerSocketChannelImpl.bind(ServerSocketChannelImpl.java:301) ~[?:?]
+	at java.base/sun.nio.ch.ServerSocketAdaptor.bind(ServerSocketAdaptor.java:89) ~[?:?]
+	at org.apache.kafka.server.ServerSocketFactory$KafkaServerSocketFactory.openServerSocket(ServerSocketFactory.java:53) ~[kafka-server-4.0.0.jar:?]
+	... 18 more
+[2026-12-01 10:14:35,861] INFO [MetadataLoader id=1] InitializeNewPublishers: initializing SnapshotGenerator with a snapshot at offset 5 (org.apache.kafka.image.loader.MetadataLoader)
+[2026-12-01 10:14:35,862] INFO [MetadataLoader id=1] InitializeNewPublishers: initializing KRaftMetadataCachePublisher with a snapshot at offset 5 (org.apache.kafka.image.loader.MetadataLoader)
+[2026-12-01 10:14:35,862] INFO [MetadataLoader id=1] InitializeNewPublishers: initializing FeaturesPublisher with a snapshot at offset 5 (org.apache.kafka.image.loader.MetadataLoader)
+[2026-12-01 10:14:35,863] INFO [controller-1-to-controller-registration-channel-manager]: Starting (kafka.server.NodeToControllerRequestThread)
+[2026-12-01 10:14:35,864] INFO [ControllerRegistrationManager id=1 incarnation=HYKxWreWTBiPPm7nE1k_Ng] initialized channel manager. (kafka.server.ControllerRegistrationManager)
+[2026-12-01 10:14:35,865] INFO [ControllerRegistrationManager id=1 incarnation=HYKxWreWTBiPPm7nE1k_Ng] maybeSendControllerRegistration: cannot register yet because the metadata.version is not known yet. (kafka.server.ControllerRegistrationManager)
+[2026-12-01 10:14:35,865] INFO [ControllerServer id=1] Loaded new metadata Features(metadataVersion=4.0-IV3, finalizedFeatures={group.version=1, transaction.version=2, metadata.version=25}, finalizedFeaturesEpoch=5). (org.apache.kafka.metadata.publisher.FeaturesPublisher)
+[2026-12-01 10:14:35,866] INFO [MetadataLoader id=1] InitializeNewPublishers: initializing ControllerRegistrationsPublisher with a snapshot at offset 5 (org.apache.kafka.image.loader.MetadataLoader)
+[2026-12-01 10:14:35,866] INFO [MetadataLoader id=1] InitializeNewPublishers: initializing ControllerRegistrationManager with a snapshot at offset 5 (org.apache.kafka.image.loader.MetadataLoader)
+[2026-12-01 10:14:35,865] INFO [ControllerServer id=1] Waiting for all of the authorizer futures to be completed (kafka.server.ControllerServer)
+[2026-12-01 10:14:35,867] INFO [ControllerServer id=1] Finished waiting for all of the authorizer futures to be completed (kafka.server.ControllerServer)
+[2026-12-01 10:14:35,867] INFO [ControllerServer id=1] Waiting for all of the SocketServer Acceptors to be started (kafka.server.ControllerServer)
+[2026-12-01 10:14:35,867] ERROR [ControllerServer id=1] Received a fatal error while waiting for all of the SocketServer Acceptors to be started (kafka.server.ControllerServer)
+java.lang.RuntimeException: Unable to start acceptor for ListenerName(CONTROLLER)
+	at kafka.network.Acceptor.liftedTree1$1(SocketServer.scala:558) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.network.Acceptor.start(SocketServer.scala:538) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.network.SocketServer.$anonfun$enableRequestProcessing$2(SocketServer.scala:196) ~[kafka_2.13-4.0.0.jar:?]
+	at java.base/java.util.concurrent.CompletableFuture.uniWhenComplete(CompletableFuture.java:863) ~[?:?]
+	at java.base/java.util.concurrent.CompletableFuture.uniWhenCompleteStage(CompletableFuture.java:887) ~[?:?]
+	at java.base/java.util.concurrent.CompletableFuture.whenComplete(CompletableFuture.java:2357) ~[?:?]
+	at kafka.network.SocketServer.chainAcceptorFuture$1(SocketServer.scala:189) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.network.SocketServer.$anonfun$enableRequestProcessing$4(SocketServer.scala:202) ~[kafka_2.13-4.0.0.jar:?]
+	at java.base/java.util.concurrent.ConcurrentHashMap$ValuesView.forEach(ConcurrentHashMap.java:4783) ~[?:?]
+	at kafka.network.SocketServer.enableRequestProcessing(SocketServer.scala:202) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.server.ControllerServer.startup(ControllerServer.scala:390) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.server.KafkaRaftServer.$anonfun$startup$1(KafkaRaftServer.scala:95) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.server.KafkaRaftServer.$anonfun$startup$1$adapted(KafkaRaftServer.scala:95) ~[kafka_2.13-4.0.0.jar:?]
+	at scala.Option.foreach(Option.scala:437) [scala-library-2.13.15.jar:?]
+	at kafka.server.KafkaRaftServer.startup(KafkaRaftServer.scala:95) [kafka_2.13-4.0.0.jar:?]
+	at kafka.Kafka$.main(Kafka.scala:97) [kafka_2.13-4.0.0.jar:?]
+	at kafka.Kafka.main(Kafka.scala) [kafka_2.13-4.0.0.jar:?]
+Caused by: org.apache.kafka.common.KafkaException: Socket server failed to bind to 127.0.0.1:19292: Operation not permitted.
+	at org.apache.kafka.server.ServerSocketFactory$KafkaServerSocketFactory.openServerSocket(ServerSocketFactory.java:56) ~[kafka-server-4.0.0.jar:?]
+	at kafka.network.Acceptor.openServerSocket(SocketServer.scala:642) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.network.Acceptor.liftedTree1$1(SocketServer.scala:543) ~[kafka_2.13-4.0.0.jar:?]
+	... 16 more
+Caused by: java.net.SocketException: Operation not permitted
+	at java.base/sun.nio.ch.Net.bind0(Native Method) ~[?:?]
+	at java.base/sun.nio.ch.Net.bind(Net.java:565) ~[?:?]
+	at java.base/sun.nio.ch.ServerSocketChannelImpl.netBind(ServerSocketChannelImpl.java:344) ~[?:?]
+	at java.base/sun.nio.ch.ServerSocketChannelImpl.bind(ServerSocketChannelImpl.java:301) ~[?:?]
+	at java.base/sun.nio.ch.ServerSocketAdaptor.bind(ServerSocketAdaptor.java:89) ~[?:?]
+	at org.apache.kafka.server.ServerSocketFactory$KafkaServerSocketFactory.openServerSocket(ServerSocketFactory.java:53) ~[kafka-server-4.0.0.jar:?]
+	at kafka.network.Acceptor.openServerSocket(SocketServer.scala:642) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.network.Acceptor.liftedTree1$1(SocketServer.scala:543) ~[kafka_2.13-4.0.0.jar:?]
+	... 16 more
+[2026-12-01 10:14:35,865] INFO [controller-1-to-controller-registration-channel-manager]: Recorded new KRaft controller, from now on will use node 127.0.0.1:19292 (id: 1 rack: null isFenced: false) (kafka.server.NodeToControllerRequestThread)
+[2026-12-01 10:14:35,868] INFO [MetadataLoader id=1] InitializeNewPublishers: initializing DynamicConfigPublisher controller id=1 with a snapshot at offset 5 (org.apache.kafka.image.loader.MetadataLoader)
+[2026-12-01 10:14:35,870] ERROR Encountered fatal fault: caught exception (org.apache.kafka.server.fault.ProcessTerminatingFaultHandler)
+java.lang.RuntimeException: Received a fatal error while waiting for all of the SocketServer Acceptors to be started
+	at org.apache.kafka.server.util.FutureUtils.waitWithLogging(FutureUtils.java:73) ~[kafka-server-common-4.0.0.jar:?]
+	at kafka.server.ControllerServer.startup(ControllerServer.scala:415) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.server.KafkaRaftServer.$anonfun$startup$1(KafkaRaftServer.scala:95) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.server.KafkaRaftServer.$anonfun$startup$1$adapted(KafkaRaftServer.scala:95) ~[kafka_2.13-4.0.0.jar:?]
+	at scala.Option.foreach(Option.scala:437) [scala-library-2.13.15.jar:?]
+	at kafka.server.KafkaRaftServer.startup(KafkaRaftServer.scala:95) [kafka_2.13-4.0.0.jar:?]
+	at kafka.Kafka$.main(Kafka.scala:97) [kafka_2.13-4.0.0.jar:?]
+	at kafka.Kafka.main(Kafka.scala) [kafka_2.13-4.0.0.jar:?]
+Caused by: java.lang.RuntimeException: Unable to start acceptor for ListenerName(CONTROLLER)
+	at kafka.network.Acceptor.liftedTree1$1(SocketServer.scala:558) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.network.Acceptor.start(SocketServer.scala:538) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.network.SocketServer.$anonfun$enableRequestProcessing$2(SocketServer.scala:196) ~[kafka_2.13-4.0.0.jar:?]
+	at java.base/java.util.concurrent.CompletableFuture.uniWhenComplete(CompletableFuture.java:863) ~[?:?]
+	at java.base/java.util.concurrent.CompletableFuture.uniWhenCompleteStage(CompletableFuture.java:887) ~[?:?]
+	at java.base/java.util.concurrent.CompletableFuture.whenComplete(CompletableFuture.java:2357) ~[?:?]
+	at kafka.network.SocketServer.chainAcceptorFuture$1(SocketServer.scala:189) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.network.SocketServer.$anonfun$enableRequestProcessing$4(SocketServer.scala:202) ~[kafka_2.13-4.0.0.jar:?]
+	at java.base/java.util.concurrent.ConcurrentHashMap$ValuesView.forEach(ConcurrentHashMap.java:4783) ~[?:?]
+	at kafka.network.SocketServer.enableRequestProcessing(SocketServer.scala:202) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.server.ControllerServer.startup(ControllerServer.scala:390) ~[kafka_2.13-4.0.0.jar:?]
+	... 6 more
+Caused by: org.apache.kafka.common.KafkaException: Socket server failed to bind to 127.0.0.1:19292: Operation not permitted.
+	at org.apache.kafka.server.ServerSocketFactory$KafkaServerSocketFactory.openServerSocket(ServerSocketFactory.java:56) ~[kafka-server-4.0.0.jar:?]
+	at kafka.network.Acceptor.openServerSocket(SocketServer.scala:642) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.network.Acceptor.liftedTree1$1(SocketServer.scala:543) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.network.Acceptor.start(SocketServer.scala:538) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.network.SocketServer.$anonfun$enableRequestProcessing$2(SocketServer.scala:196) ~[kafka_2.13-4.0.0.jar:?]
+	at java.base/java.util.concurrent.CompletableFuture.uniWhenComplete(CompletableFuture.java:863) ~[?:?]
+	at java.base/java.util.concurrent.CompletableFuture.uniWhenCompleteStage(CompletableFuture.java:887) ~[?:?]
+	at java.base/java.util.concurrent.CompletableFuture.whenComplete(CompletableFuture.java:2357) ~[?:?]
+	at kafka.network.SocketServer.chainAcceptorFuture$1(SocketServer.scala:189) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.network.SocketServer.$anonfun$enableRequestProcessing$4(SocketServer.scala:202) ~[kafka_2.13-4.0.0.jar:?]
+	at java.base/java.util.concurrent.ConcurrentHashMap$ValuesView.forEach(ConcurrentHashMap.java:4783) ~[?:?]
+	at kafka.network.SocketServer.enableRequestProcessing(SocketServer.scala:202) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.server.ControllerServer.startup(ControllerServer.scala:390) ~[kafka_2.13-4.0.0.jar:?]
+	... 6 more
+Caused by: java.net.SocketException: Operation not permitted
+	at java.base/sun.nio.ch.Net.bind0(Native Method) ~[?:?]
+	at java.base/sun.nio.ch.Net.bind(Net.java:565) ~[?:?]
+	at java.base/sun.nio.ch.ServerSocketChannelImpl.netBind(ServerSocketChannelImpl.java:344) ~[?:?]
+	at java.base/sun.nio.ch.ServerSocketChannelImpl.bind(ServerSocketChannelImpl.java:301) ~[?:?]
+	at java.base/sun.nio.ch.ServerSocketAdaptor.bind(ServerSocketAdaptor.java:89) ~[?:?]
+	at org.apache.kafka.server.ServerSocketFactory$KafkaServerSocketFactory.openServerSocket(ServerSocketFactory.java:53) ~[kafka-server-4.0.0.jar:?]
+	at kafka.network.Acceptor.openServerSocket(SocketServer.scala:642) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.network.Acceptor.liftedTree1$1(SocketServer.scala:543) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.network.Acceptor.start(SocketServer.scala:538) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.network.SocketServer.$anonfun$enableRequestProcessing$2(SocketServer.scala:196) ~[kafka_2.13-4.0.0.jar:?]
+	at java.base/java.util.concurrent.CompletableFuture.uniWhenComplete(CompletableFuture.java:863) ~[?:?]
+	at java.base/java.util.concurrent.CompletableFuture.uniWhenCompleteStage(CompletableFuture.java:887) ~[?:?]
+	at java.base/java.util.concurrent.CompletableFuture.whenComplete(CompletableFuture.java:2357) ~[?:?]
+	at kafka.network.SocketServer.chainAcceptorFuture$1(SocketServer.scala:189) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.network.SocketServer.$anonfun$enableRequestProcessing$4(SocketServer.scala:202) ~[kafka_2.13-4.0.0.jar:?]
+	at java.base/java.util.concurrent.ConcurrentHashMap$ValuesView.forEach(ConcurrentHashMap.java:4783) ~[?:?]
+	at kafka.network.SocketServer.enableRequestProcessing(SocketServer.scala:202) ~[kafka_2.13-4.0.0.jar:?]
+	at kafka.server.ControllerServer.startup(ControllerServer.scala:390) ~[kafka_2.13-4.0.0.jar:?]
+	... 6 more
+[2026-12-01 10:14:35,871] INFO [MetadataLoader id=1] InitializeNewPublishers: initializing DynamicClientQuotaPublisher controller id=1 with a snapshot at offset 5 (org.apache.kafka.image.loader.MetadataLoader)
+[2026-12-01 10:14:35,873] INFO [MetadataLoader id=1] InitializeNewPublishers: initializing DynamicTopicClusterQuotaPublisher controller id=1 with a snapshot at offset 5 (org.apache.kafka.image.loader.MetadataLoader)
+[2026-12-01 10:14:35,873] INFO [MetadataLoader id=1] InitializeNewPublishers: initializing ScramPublisher controller id=1 with a snapshot at offset 5 (org.apache.kafka.image.loader.MetadataLoader)
+[2026-12-01 10:14:35,875] INFO [MetadataLoader id=1] InitializeNewPublishers: initializing DelegationTokenPublisher controller id=1 with a snapshot at offset 5 (org.apache.kafka.image.loader.MetadataLoader)
+[2026-12-01 10:14:35,876] INFO [MetadataLoader id=1] InitializeNewPublishers: initializing ControllerMetadataMetricsPublisher with a snapshot at offset 5 (org.apache.kafka.image.loader.MetadataLoader)
+[2026-12-01 10:14:35,877] INFO [MetadataLoader id=1] InitializeNewPublishers: initializing AclPublisher controller id=1 with a snapshot at offset 5 (org.apache.kafka.image.loader.MetadataLoader)

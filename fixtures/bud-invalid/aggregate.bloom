@@ -1,0 +1,6 @@
+state do
+  table :scores, [:key, :value]
+end
+bloom do
+  scores <= scores.argmin([scores.key], scores.value)
+end

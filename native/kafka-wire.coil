@@ -1,0 +1,97 @@
+(module native.kafka-wire)
+(import "coil.mem" :as mem)
+(import "coil.primitive" :as primitive)
+(import "coil.slice" :use [subslice])
+
+(defstruct Reader [(bytes (slice u8)) (at i64) (ok bool)])
+
+(defstruct Writer [(bytes (slice u8)) (at i64)])
+
+(defn reader [(bytes (slice u8))] (-> Reader)
+  (Reader
+    :bytes bytes
+    :at 0
+    :ok true))
+
+(defn writer [(bytes (slice u8))] (-> Writer)
+  (Writer :bytes bytes :at 0))
+
+(defn take! [(r (mut Reader)) (n i64)] (-> (slice u8))
+  (let [start (.at r)]
+    (if (and (.ok r) (>= n 0) (<= n (- (len (.bytes r)) start)))
+        (do
+          (set! (.at r) (+ start n))
+          (subslice (.bytes r) start (+ start n)))
+        (do
+          (set! (.ok r) false)
+          (subslice (.bytes r) start start)))))
+
+(defn number! [(r (mut Reader)) (size i64)] (-> i64)
+  (let [bytes (take! (mut r) size)
+        (mut result) 0]
+    (for byte bytes (set! result (| (<< result 8) (primitive/cast i64 byte))))
+    (if (and (> (len bytes) 0) (< size 8) (>= (get bytes 0) 128))
+        (- result (<< 1 (* size 8)))
+        result)))
+
+(defn unsigned! [(r (mut Reader)) (bits i64)] (-> i64)
+  (block :done
+    (let [(mut value) 0
+          (mut at) 0]
+      (while (and (.ok r) (< at bits))
+        (let [b (& (number! (mut r) 1) 255)
+              digit (& b 127)]
+          (when (and (< (- bits at) 7) (>= digit (<< 1 (- bits at))))
+            (set! (.ok r) false)
+            (return-from :done 0))
+          (set! value (| value (<< digit at)))
+          (when (< b 128) (return-from :done value))
+          (set! at (+ at 7)))))
+    (set! (.ok r) false)
+    0))
+
+(defn signed! [(r (mut Reader)) (bits i64)] (-> i64)
+  (let [val (unsigned! (mut r) bits)]
+    (^ (primitive/cast i64 (>> (primitive/cast u64 val) 1)) (- 0 (& val 1)))))
+
+(defn string! [(r (mut Reader)) (nullable bool)] (-> (slice u8))
+  (let [n (number! (mut r) 2)]
+    (take! (mut r) (if (and nullable (= n -1)) 0 n))))
+
+(defn tags! [(r (mut Reader))] (-> void)
+  (let [count (unsigned! (mut r) 32)
+        (mut previous) -1]
+    (if (> count 64)
+        (set! (.ok r) false)
+        (for _ (range 0 count)
+          (let [tag (unsigned! (mut r) 32)
+                size (unsigned! (mut r) 32)]
+            (unless (> tag previous) (set! (.ok r) false))
+            (set! previous tag)
+            (take! (mut r) size))))))
+
+(defn done? [(r Reader)] (-> bool)
+  (and (.ok r) (= (.at r) (len (.bytes r)))))
+
+(defn put! [(w (mut Writer)) (n i64) (width i64)] (-> void)
+  (let [at (.at w)]
+    (assert (<= (+ at width) (len (.bytes w))))
+    (for i (range 0 width)
+      (store! (primitive/index (data (.bytes w)) (+ at i))
+              (primitive/cast u8 (>> n (* 8 (- (- width 1) i))))))
+    (set! (.at w) (+ at width))))
+
+(defn raw! [(w (mut Writer)) (bytes (slice u8))] (-> void)
+  (let [at (.at w)
+        n (len bytes)]
+    (assert (<= (+ at n) (len (.bytes w))))
+    (when (> n 0)
+      (mem/copy [u8] (primitive/index (data (.bytes w)) at) (data bytes) n))
+    (set! (.at w) (+ at n))))
+
+(defn text! [(w (mut Writer)) (bytes (slice u8))] (-> void)
+  (put! (mut w) (len bytes) 2)
+  (raw! (mut w) bytes))
+
+(defn contents [(w Writer)] (-> (slice u8))
+  (subslice (.bytes w) 0 (.at w)))

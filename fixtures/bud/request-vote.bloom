@@ -1,0 +1,55 @@
+class RequestVote
+  include Bud
+
+  state do
+    durable :hard, [:slot => :i64] => [:term => :i64, :voted => :i64]
+    persist :save, :hard => :saved
+    channel :request_vote, [:@addr => :text, :token => :i64, :reply_to => :text, :candidate => :i64, :term => :i64, :last_term => :i64, :last_index => :i64]
+    channel :vote_answer, [:@addr => :text, :token => :i64, :term => :i64, :granted => :i64]
+
+    table :members, [:candidate]
+    table :initial, [:slot] => [:term, :voted]
+    table :tail, [:index, :term]
+    scratch :current, initial.schema
+    scratch :known, [:token, :reply_to, :candidate, :term, :last_term, :last_index]
+    scratch :incoming, [:token, :reply_to, :candidate, :term, :last_term, :last_index, :current, :voted]
+    scratch :decide, [:token, :reply_to, :candidate, :term, :last_term, :last_index, :current, :voted, :own_term, :own_index]
+    scratch :grant, decide.schema
+    scratch :deny, decide.schema
+    table :waiting, [:token] => [:reply_to, :slot, :term, :voted, :granted]
+    scratch :changes, waiting.schema
+    scratch :confirmed, waiting.schema
+    scratch :finished, waiting.schema
+  end
+
+  # This fixture represents a follower with a fixed local log tail.
+  bootstrap do
+    members <= [[101], [102], [103]]
+    initial <= [[0, 2, -1]]
+    tail <= [[5, 2]]
+  end
+
+  bloom do
+    current <= initial.notin(hard, :slot => :slot)
+    current <= hard
+    known <= (request_vote * members).pairs(:candidate => :candidate) { |r, m| [r.token, r.reply_to, r.candidate, r.term, r.last_term, r.last_index] if r.term > 0 && r.last_term >= 0 && r.last_term <= r.term && r.last_index >= 0 }
+    incoming <= (known * current).pairs() { |r, h| [r.token, r.reply_to, r.candidate, r.term, r.last_term, r.last_index, h.term, h.voted] }
+    decide <= (incoming * tail).pairs() { |r, t| [r.token, r.reply_to, r.candidate, r.term, r.last_term, r.last_index, r.current, r.voted, t.term, t.index] }
+
+    grant <= decide { |r| [r.token, r.reply_to, r.candidate, r.term, r.last_term, r.last_index, r.current, r.voted, r.own_term, r.own_index] if r.term >= r.current && (r.term > r.current || r.voted == -1 || r.voted == r.candidate) && (r.last_term > r.own_term || (r.last_term == r.own_term && r.last_index >= r.own_index)) }
+    deny <= decide.notin(grant, :token => :token)
+
+    # Every grant saves the vote before the reply. A denied request with
+    # a higher term still saves that term and clears the old candidate.
+    changes <= grant { |r| [r.token, r.reply_to, 0, r.term, r.candidate, 1] }
+    changes <= deny { |r| [r.token, r.reply_to, 0, r.term, -1, 0] if r.term > r.current }
+    vote_answer <~ deny { |r| [r.reply_to, r.token, r.current, 0] if r.term <= r.current }
+
+    waiting <+ changes
+    save <~ changes { |w| [w.token, w.slot, w.term, w.voted] }
+    finished <= (waiting * saved).pairs(:token => :token) { |w, s| [w.token, w.reply_to, w.slot, w.term, w.voted, w.granted] if w.slot == s.slot && w.term == s.term && w.voted == s.voted }
+    confirmed <= (finished * saved).pairs(:token => :token) { |w, s| [w.token, w.reply_to, w.slot, w.term, w.voted, w.granted] if s.ok == 1 }
+    vote_answer <~ confirmed { |w| [w.reply_to, w.token, w.term, w.granted] }
+    waiting <- finished
+  end
+end

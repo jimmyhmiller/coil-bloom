@@ -1,0 +1,17 @@
+syntax start Module;
+space Space;
+comment Comment;
+
+Module = Space Statement+ Property;
+Statement = @input("input" !Rest Space @atom(Atom) Space At ";" Space)
+          | @fact("fact" !Rest Space @atom(Atom) Space ";" Space)
+          | @rule(@atom(Atom) Space ":-" Space @atom(Atom)
+                  (Space "," Space @atom(Atom))* Space "." Space);
+Property = @property("require" !Rest Space @atom(Atom) Space
+                     "when" !Rest Space @atom(Atom) Space At ";" Space);
+At = "at" !Rest Space @tick([0-9]+) Space;
+Atom = Name "(" Name ("," Name)* ")";
+Name = [a-z] Rest*;
+Rest = [a-zA-Z_0-9];
+Space = ([ \t\r\n] | Comment)*;
+Comment = "#" [^\r\n]*;

@@ -1,0 +1,24 @@
+class CompositeJoin
+  include Bud
+  state do
+    table :orders, [:tenant, :item] => [:units]
+    table :catalog, [:account, :sku] => [:price]
+    scratch :revise, catalog.schema
+    scratch :matched, [:tenant, :item] => [:units, :price]
+    scratch :reordered, matched.schema
+    scratch :aligned, [:tenant, :item] => [:price]
+    scratch :natural, matched.schema
+  end
+  bootstrap do
+    orders <= [[1, 10, 2], [1, 20, 5], [2, 10, 7], [2, 20, 9], [3, 10, 1]]
+    catalog <= [[1, 10, 100], [1, 20, 120], [2, 10, 210], [2, 30, 230], [4, 10, 410]]
+  end
+  bloom do
+    matched <= (orders * catalog).pairs(:tenant => :account, :item => :sku) { |o, c| [o.tenant, o.item, o.units, c.price] }
+    reordered <= (orders * catalog).pairs(:item => :sku, :tenant => :account) { |o, c| [o.tenant, o.item, o.units, c.price] }
+    revise <= orders { |o| [2, 10, 211] if o.tenant == 2 && o.item == 10 && budtime == 1 }
+    aligned <= catalog { |c| [c.account, c.sku, c.price] }
+    natural <= (orders * aligned).matches { |o, c| [o.tenant, o.item, o.units, c.price] }
+    catalog <+- revise
+  end
+end

@@ -1,0 +1,133 @@
+(module bloom.bud-lattice-wire)
+(import "bloom.bud-codec" :as codec)
+(import "bloom.bud-lattice" :as lat)
+(import "bloom.bud-value" :as val)
+(import "coil.arraylist" :use [ArrayList])
+(import "coil.slice" :use [subslice])
+
+(const MAX_DEPTH 16)
+
+(const MAX_MAP_ENTRIES 128)
+
+(const W_NIL 0)
+
+(const W_INTEGER 1)
+
+(const W_TEXT 2)
+
+(const W_MAP 3)
+
+(const W_WRAPPED 4)
+
+(defn tag [(value lat/Value)] (-> i64)
+  (cond
+    (= (.kind value) lat/NIL) W_NIL
+    (= (.kind value) lat/INTEGER) W_INTEGER
+    (= (.kind value) lat/TEXT) W_TEXT
+    (= (.kind value) lat/MAP) W_MAP
+    (= (.kind value) lat/WRAPPED) W_WRAPPED
+    :else -1))
+
+;; The existing guest map domain admits signed integers and text keys.
+(defn before? [(a lat/Value) (b lat/Value)] (-> bool)
+  (cond
+    (!= (.kind a) (.kind b)) (< (.kind a) (.kind b))
+    (= (.kind a) lat/INTEGER) (< (.bits a) (.bits b))
+    :else (val/less? (.text (lat/node a)) (.text (lat/node b)))))
+
+(defn put! [(w (mut codec/Writer))
+            (store (ptr lat/Store))
+            (value lat/Value)
+            (depth i64)] (-> void)
+  (block :value
+    (when (or (not (.ok w)) (> depth MAX_DEPTH))
+      (set! (.ok w) false)
+      (return-from :value 0))
+    (codec/put! (mut w) (tag value))
+    (cond
+      (= (.kind value) lat/NIL) 0
+      (= (.kind value) lat/INTEGER) (codec/put-word! (mut w) (.bits value))
+      (= (.kind value) lat/TEXT)
+      (codec/put-string! (mut w) (val/text-view (field (lat/node value) text)))
+      (= (.kind value) lat/WRAPPED)
+      (let [name (lat/wire-name store (lat/nominal value))]
+        (if (and (> (len name) 0) (<= (len name) 255))
+            (do
+              (codec/put-string! (mut w) name)
+              (put! (mut w) store (lat/reveal value) (+ depth 1)))
+            (set! (.ok w) false)))
+      (= (.kind value) lat/MAP)
+      (let [cells (slice (.cells (lat/node value)))
+            count (/ (len cells) 2)
+            (mut prior) (lat/nil-value)]
+        (when (> count MAX_MAP_ENTRIES)
+          (set! (.ok w) false)
+          (return-from :value 0))
+        (codec/put! (mut w) count)
+        (for _ (range 0 count)
+          (let [(mut best) -1]
+            (for i (range 0 count)
+              (let [key (get cells (* 2 i))]
+                (when (and (or (= (.kind prior) lat/NIL) (before? prior key))
+                           (or (< best 0) (before? key (get cells (* 2 best)))))
+                  (set! best i))))
+            (when (< best 0)
+              (set! (.ok w) false)
+              (return-from :value 0))
+            (set! prior (get cells (* 2 best)))
+            (put! (mut w) store prior (+ depth 1))
+            (put! (mut w) store (get cells (+ (* 2 best) 1)) (+ depth 1)))))
+      :else (set! (.ok w) false)))
+  0)
+
+(defn get! [(r (mut codec/Reader)) (store (ptr lat/Store)) (depth i64)]
+  (-> lat/Value)
+  (block :value
+    (when (> depth MAX_DEPTH) (return-from :value (lat/invalid)))
+    (let [kind (codec/next! (mut r))]
+      (cond
+        (= kind W_NIL) (lat/nil-value)
+        (= kind W_INTEGER)
+        (match (codec/word! (mut r))
+          (Some [value] (lat/integer value))
+          (None [] (lat/invalid)))
+        (= kind W_TEXT)
+        (match (codec/string! (mut r))
+          (Some [value]
+                (if (<= (len value) val/TEXT_LIMIT)
+                    (lat/from-atom! store (val/text value))
+                    (lat/invalid)))
+          (None [] (lat/invalid)))
+        (= kind W_WRAPPED)
+        (let [type
+                (match (codec/string! (mut r))
+                  (Some [name] (lat/wire-type store name))
+                  (None [] -1))]
+          (if (< type 0)
+              (lat/invalid)
+              (let [raw (get! (mut r) store (+ depth 1))
+                    original (lat/reveal (lat/bottom store type))]
+                (if (or (= (.kind raw) lat/WRAPPED)
+                        (and (= (.kind raw) lat/NIL)
+                             (!= (.kind original) lat/NIL)))
+                    (lat/invalid)
+                    (lat/lift! store type raw)))))
+        (= kind W_MAP)
+        (let [count (codec/next! (mut r))
+              (mut entries) (ArrayList::new [lat/Value] (.allocator store))
+              (mut prior) (lat/nil-value)]
+          (defer (free! (mut entries)))
+          (unless (and (>= count 0) (<= count MAX_MAP_ENTRIES))
+            (return-from :value (lat/invalid)))
+          (for _ (range 0 count)
+            (let [key (get! (mut r) store (+ depth 1))]
+              (unless (and (lat/key? key)
+                           (or (= (.kind prior) lat/NIL) (before? prior key)))
+                (return-from :value (lat/invalid)))
+              (let [value (get! (mut r) store (+ depth 1))]
+                (when (= (.kind value) lat/ERROR) (return-from :value value))
+                (push! (mut entries) key)
+                (push! (mut entries) value)
+                (set! prior key))))
+          (lat/map! store (slice entries)))
+        :else (lat/invalid)))))

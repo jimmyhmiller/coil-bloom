@@ -1,0 +1,114 @@
+(module bloom.bud-lattice-fields-check)
+(import "bloom.lattice_fields" :as program)
+(import "bloom.bud-runtime" :as rt)
+(import "bloom.bud-lattice" :as lat)
+(import "bloom.bud-value" :as val)
+(import "coil.alloc" :use [malloc-allocator])
+(import "coil.str" :as str)
+(import "coil.primitive" :as primitive)
+
+(defstruct Reading [(name (slice u8)) (score i64) (floor i64)])
+
+(defn snapshot! [(out (mut str/StrBuf)) (state rt/State) (name (slice u8))]
+  (-> void)
+  (let [relation (program/collection-id name)
+        count (rt/row-count state relation)
+        (mut seen) 0]
+    (str/format! (mut out) "{}=" name)
+    (for key ["team-a" "team-new" "team-z"]
+      (for row-index (range 0 count)
+        (let [row (rt/row state relation row-index)]
+          (when (val/same? (get row 0) (val/text key))
+            (let [score (lat/reveal (lat/from-cell (get row 1)))
+                  floor (lat/reveal (lat/from-cell (get row 2)))]
+              (assert (and (= (.kind score) lat/INTEGER)
+                           (= (.kind floor) lat/INTEGER)
+                           (val/same? (get row 3) (val/text "unit"))))
+              (when (> seen 0) (str/format! (mut out) ","))
+              (str/format! (mut out)
+                           "{}:{}:{}:unit"
+                           key
+                           (.bits score)
+                           (.bits floor))
+              (set! seen (+ seen 1)))))))
+    (assert (= seen count))
+    (when (= count 0) (str/format! (mut out) "empty"))))
+
+(defn update! [(state (mut rt/State)) (readings (slice Reading)) (reverse bool)]
+  (-> void)
+  (let [relation (program/collection-id "reading")]
+    (for index (range 0 (len readings))
+      (let [reading
+              (get readings (if reverse (- (- (len readings) 1) index) index))]
+        (rt/enqueue! (mut state)
+                     relation
+                     [(val/text (.name reading))
+                      (val/integer (.score reading))
+                      (val/integer (.floor reading))]))))
+  (assert (program/tick! (mut state))))
+
+(defn check! [(reverse bool)] (-> void)
+  (let [heap (malloc-allocator)
+        (mut state) (program/create heap)]
+    (defer (rt/release! (mut state)))
+    (for step (range 0 4)
+      (cond
+        (= step 0)
+        (update! (mut state)
+                 [(Reading
+                    :name "team-z"
+                    :score 7
+                    :floor 52)
+                  (Reading
+                    :name "team-a"
+                    :score 3
+                    :floor 50)
+                  (Reading
+                    :name "team-z"
+                    :score 11
+                    :floor 99)]
+                 reverse)
+        (= step 1)
+        (update! (mut state)
+                 [(Reading
+                    :name "team-z"
+                    :score 9
+                    :floor 40)
+                  (Reading
+                    :name "team-a"
+                    :score 13
+                    :floor 70)
+                  (Reading
+                    :name "team-new"
+                    :score 17
+                    :floor 42)
+                  (Reading
+                    :name "team-new"
+                    :score 17
+                    :floor 42)]
+                 reverse)
+        (= step 2) (update! (mut state) [] reverse)
+        :else
+        (do
+          (update! (mut state)
+                   [(Reading
+                      :name "team-z"
+                      :score 8
+                      :floor 60)]
+                   reverse)
+          (assert (not (rt/runnable? state)))))
+      (let [(mut out) (str/StrBuf::new heap)]
+        (defer (free! (mut out)))
+        (str/format! (mut out) "{} {} " (if reverse "reverse" "forward") step)
+        (snapshot! (mut out) state "scores")
+        (str/format! (mut out) " ")
+        (snapshot! (mut out) state "later")
+        (println "{}" (str out))))
+    (let [count (len (.nodes (rt/lattice-store state)))]
+      (for _ (range 0 20) (assert (program/tick! (mut state))))
+      (assert (= count (len (.nodes (rt/lattice-store state))))))))
+
+(defn main [] (-> i64)
+  (check! false)
+  (check! true)
+  0)

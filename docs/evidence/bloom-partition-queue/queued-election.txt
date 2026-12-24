@@ -1,0 +1,8 @@
+Configured both elected Raft leaders on Kafka listener 1
+Live ApiVersions advertises Produce v4, Fetch v4, Metadata v4, ApiVersions v0, and InitProducerId v0
+Killing partition-1 leader 127.0.0.1:44102, waiting ticket i=55160792508530697
+./tools/check-bloom-kafka-partitions.sh: line 168:  3463 Killed: 9               ( cd "$work/$n" && exec /usr/bin/env -i PATH=/nonexistent BLOOM_EXPERIMENTAL_PRODUCER="$experimental_producer" BLOOM_EXPERIMENTAL_CACHE_PRODUCER="$cache_producer" BLOOM_SEQUENCE_WINDOW="${BLOOM_SEQUENCE_WINDOW:-0}" BLOOM_SEQUENCE_INDEX="${BLOOM_SEQUENCE_INDEX:-0}" BLOOM_TICK_TRACE="$raft_trace" ${tracker[@]+"${tracker[@]}"} "$raft" "${peers[$n]}" "${peers[@]:$((3*group)):3}" ${profile[@]+"${profile[@]}"} ) > "$log" 2>&1
+ticktrace 969844749496000 969844749588000 969844749588000 715 visible result i=55160792508530697 i=55160792508530689 i=16 i=0 i=1 i=6 i=-1 i=-1 n=0
+ticktrace 969844749496000 969844749588000 969844749588000 715 visible retired i=55160792508530697 i=55160792508530697 i=55160792508530689 i=16 i=0 i=1 s=127.0.0.1:44102 i=1 i=969845755
+DEBUG org.apache.kafka.clients.NetworkClient - [Producer clientId=producer-2] Received PRODUCE response from node 1 for request with header RequestHeader(apiKey=PRODUCE, apiVersion=4, clientId=producer-2, correlationId=16, headerVersion=1): ProduceResponseData(responses=[TopicProduceResponse(name='bloom', partitionResponses=[PartitionProduceResponse(index=1, errorCode=6, baseOffset=-1, logAppendTimeMs=-1, logStartOffset=-1, recordErrors=[], errorMessage=null, currentLeader=LeaderIdAndEpoch(leaderId=-1, leaderEpoch=-1))])], throttleTimeMs=0, nodeEndpoints=[])
+A real election produced NOT_LEADER_OR_FOLLOWER for the unsent stock Produce ticket.

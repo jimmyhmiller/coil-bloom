@@ -1,0 +1,7 @@
+state do
+  table :ordinary, [:key]
+  persist :write, :ordinary => :receipt
+end
+bloom do
+  write <~ [[1, 2]]
+end

@@ -1,0 +1,254 @@
+(module bloom.bud-kafka-cursor-check)
+(import "bloom.kafka_wire" :as guest)
+(import "bloom.bounded_growth" :as growth)
+(import "bloom.bud-codec" :as codec)
+(import "bloom.bud-runtime" :as rt)
+(import "bloom.bud-value" :as val)
+(import "coil.alloc" :use [malloc-allocator])
+(import "coil.primitive" :as primitive)
+(import "coil.slice" :use [subslice])
+
+(defn put-be! [(buffer (mut (slice u8))) (at i64) (width i64) (value i64)]
+  (-> void)
+  (let [(mut remaining) value]
+    (for digit (range 0 width)
+      (set! (mut buffer)
+            (- (+ at width) (+ digit 1))
+            (primitive/cast u8 (if (< remaining 0) 255 (% remaining 256))))
+      (set! remaining (if (< remaining 0) remaining (/ remaining 256))))))
+
+;; Minimal magic-2 batch with null keys and values. Mutation cases get a
+;; fresh CRC so they exercise the record validator rather than the CRC check.
+(defn produce-frame! [(buffer (mut (slice u8)))
+                      (count i64)
+                      (bad-record i64)
+                      (trailing bool)
+                      (payload i64)
+                      (extra i64)] (-> i64)
+  (let [batch 45
+        records (+ batch 61)
+        stride (+ 7 (if (> payload 0) (+ payload 2) 0))
+        end
+          (+ records
+             (* stride count)
+             extra
+             (if (> count 64) (- count 64) 0)
+             (if trailing 1 0))]
+    (for i (range 0 end) (set! (mut buffer) i 0))
+    (put-be! (mut buffer) 0 4 (- end 4))
+    (put-be! (mut buffer) 6 2 4)
+    (put-be! (mut buffer) 8 4 33)
+    (put-be! (mut buffer) 12 2 65535)
+    (put-be! (mut buffer) 14 2 65535)
+    (put-be! (mut buffer) 16 2 65535)
+    (put-be! (mut buffer) 18 4 1000)
+    (put-be! (mut buffer) 22 4 1)
+    (put-be! (mut buffer) 26 2 5)
+    (for i (range 0 5) (set! (mut buffer) (+ 28 i) (get "bloom" i)))
+    (put-be! (mut buffer) 33 4 1)
+    (put-be! (mut buffer) 41 4 (- end batch))
+    (put-be! (mut buffer) (+ batch 8) 4 (- end batch 12))
+    (put-be! (mut buffer) (+ batch 16) 1 2)
+    (put-be! (mut buffer) (+ batch 23) 4 (- count 1))
+    (put-be! (mut buffer) (+ batch 43) 8 -1)
+    (put-be! (mut buffer) (+ batch 51) 2 -1)
+    (put-be! (mut buffer) (+ batch 53) 4 -1)
+    (put-be! (mut buffer) (+ batch 57) 4 count)
+    (for i (range 0 count)
+      (let [at (+ records (* stride i) (if (> i 64) (- i 64) 0))
+            wide (>= i 64)]
+        (let [value-size (+ payload (if (= i (- count 1)) extra 0))
+              value? (> value-size 0)
+              length-word
+                (* 2 (+ 6 (if wide 1 0) (if value? (+ 1 value-size) 0)))
+              body (+ at (if value? 2 1))
+              offset (+ body 2)
+              key (+ offset (if wide 2 1))
+              value (+ key 1)
+              headers (+ value (if value? (+ 2 value-size) 1))]
+          (put-be! (mut buffer) at 1 (+ (% length-word 128) (if value? 128 0)))
+          (when value? (put-be! (mut buffer) (+ at 1) 1 (/ length-word 128)))
+          (put-be! (mut buffer) offset 1 (+ (% (* 2 i) 128) (if wide 128 0)))
+          (when wide (put-be! (mut buffer) (+ offset 1) 1 (/ (* 2 i) 128)))
+          (put-be! (mut buffer) key 1 1)
+          (if value?
+              (do
+                (put-be! (mut buffer) value 1 (+ 128 (% (* 2 value-size) 128)))
+                (put-be! (mut buffer) (+ value 1) 1 (/ (* 2 value-size) 128))
+                (put-be! (mut buffer) (+ value 2) 1 i))
+              (put-be! (mut buffer) value 1 1))
+          (when (= i bad-record)
+            (put-be! (mut buffer) headers 1 2)))))
+    (put-be! (mut buffer)
+             (+ batch 17)
+             4
+             (codec/crc32c (subslice buffer (+ batch 21) end)))
+    end))
+
+(defn tick! [(state (mut rt/State))] (-> void)
+  (assert (guest/tick! (mut state)))
+  (for id (range 0 (len (.relations state)))
+    (let [relation (get (.relations state) id)]
+      (when (= (.kind relation) rt/CHANNEL)
+        (let [rows (rt/outgoing state id)]
+          (for index (range 0 (/ (len rows) (.width relation)))
+            (let [start (* index (.width relation))]
+              (rt/deliver! (mut state)
+                           id
+                           (subslice rows start (+ start (.width relation)))))))))))
+
+(defn partition-error? [(response val/Value) (error u8)] (-> bool)
+  (let [bytes (val/byte-view response)]
+    (and (= (len bytes) 49) (= (get bytes 27) 0) (= (get bytes 28) error))))
+
+(defn check! [(count i64)
+              (bad-record i64)
+              (trailing bool)
+              (disconnect bool)
+              (old bool)
+              (extended bool)
+              (extra i64)] (-> void)
+  (let [(mut state) (guest/create (malloc-allocator))
+        peer (val/text "127.0.0.1:47001")
+        port (val/integer 47002)
+        (mut bytes)
+          (slice::new (primitive/cast (ptr u8)
+                                      (primitive/alloc-stack (array u8 270000)))
+                      270000)
+        size
+          (produce-frame! (mut bytes)
+                          count
+                          bad-record
+                          trailing
+                          (if extended 1024 0)
+                          extra)
+        frame (subslice bytes 0 size)
+        appends (guest/collection-id "batch_append_cached")
+        replies (guest/collection-id "reply_later")
+        oversized (> (- size 45) 262144)
+        length-error (or oversized (> count (if extended 250 64)))
+        rejected (or (>= bad-record 0) trailing)]
+    (defer (rt/release! (mut state)))
+    (set! (.profile_work state) true)
+    (set! (.self state) (val/text "127.0.0.1:47002"))
+    (set! (.byte_arena state)
+          (slice::new (primitive/cast (ptr u8)
+                                      (primitive/alloc-stack (array u8 2097152)))
+                      2097152))
+    (rt/enqueue! (mut state) (guest/collection-id "listener_port") [port])
+    (when extended
+      (rt/enqueue! (mut state)
+                   (guest/collection-id "extended_batch_tier")
+                   [port]))
+    (rt/enqueue! (mut state) (guest/collection-id "cache_profile") [port])
+    (unless old
+      (rt/enqueue! (mut state)
+                   (guest/collection-id "fast_validation")
+                   [(val/integer 0)]))
+    (rt/enqueue! (mut state)
+                 (guest/collection-id "peer_ports")
+                 [port port port])
+    (rt/enqueue! (mut state)
+                 (guest/collection-id "replica_endpoints")
+                 [peer (val/integer 0) (val/integer 0) port])
+    (rt/enqueue! (mut state)
+                 (guest/collection-id "reports")
+                 [peer
+                  (val/integer 0)
+                  (val/integer 1)
+                  (val/text "leader")
+                  peer
+                  (val/integer 0)])
+    (rt/deliver! (mut state)
+                 (guest/collection-id "received")
+                 [(val/borrowed-bytes frame) (val/integer 3) (val/integer 7)])
+    (tick! (mut state))
+    (assert (empty? (rt/outgoing state appends)))
+    (assert (empty? (rt/outgoing state replies)))
+    (assert (= (rt/row-count state (guest/collection-id "admission"))
+               (if length-error 0 1)))
+    (when length-error
+      (let [rows (rt/outgoing state (guest/collection-id "transmit"))]
+        (assert (= (len rows) 3))
+        (assert (partition-error? (get rows 1) (if oversized 10 2)))))
+    (when disconnect
+      (rt/deliver! (mut state)
+                   (guest/collection-id "disconnected")
+                   [(val/integer 3) (val/integer 7)]))
+    (let [ticks
+            (if (and old (not disconnect) (not length-error))
+                (* 6 (if (>= bad-record 0) (+ bad-record 1) count))
+                1)]
+      (for i (range 1 ticks)
+        (tick! (mut state))
+        (assert (empty? (rt/outgoing state appends)))
+        (assert (empty? (rt/outgoing state replies))))
+      (tick! (mut state))
+      (let [rows (rt/outgoing state appends)]
+        (if (or rejected disconnect length-error)
+            (assert (empty? rows))
+            (do
+              (assert (= (len rows) 5))
+              (assert (= (val/int! (get rows 3)) count))
+              (assert (= (val/byte-view (get rows 4)) (subslice frame 45 size))))))
+      (when (and (.optimized state)
+                 (not old)
+                 (not disconnect)
+                 (not length-error))
+        (let [head (guest/collection-id "length_word")
+              (mut visits) 0]
+          (for probe (.probes state)
+            (when (= (.head probe) head)
+              (set! visits (+ visits (.visits probe)))))
+          (assert (= visits (if (>= bad-record 0) (+ bad-record 1) count)))))
+      (let [rows (rt/outgoing state replies)]
+        (if rejected
+            (do
+              (assert (= (len rows) 4))
+              (assert (partition-error? (get rows 2) 2)))
+            (assert (empty? rows))))
+      (tick! (mut state))
+      (assert (empty? (rt/outgoing state appends)))
+      (assert (empty? (rt/outgoing state replies)))
+      (when (or rejected disconnect length-error)
+        (assert (= (rt/row-count state (guest/collection-id "pending_io")) 0)))
+      (assert (= (rt/row-count state (guest/collection-id "record_cursor")) 0))
+      (println "records={} batch_bytes={} bad_record={} trailing={} disconnect={} ticks_after_admission={}"
+               count
+               (- size 45)
+               bad-record
+               trailing
+               disconnect
+               (if length-error 0 ticks)))))
+
+(defn check-round-limit! [] (-> void)
+  (let [(mut state) (growth/create (malloc-allocator))]
+    (defer (rt/release! (mut state)))
+    (assert (not (growth/tick! (mut state))))
+    (assert (= (.time state) 0))
+    (assert (= (.error state) (growth/collection-id "number")))
+    (assert (not (growth/tick! (mut state))))))
+
+(defn main [(argc i32) (argv (ptr (ptr i8)))] (-> i64)
+  (let [old (= argc 2)]
+    (check! 3 -1 false false old false 0)
+    (check! 6 -1 false false old false 0)
+    (check! 64 -1 false false old false 0)
+    (check! 64 0 false false old false 0)
+    (check! 64 31 false false old false 0)
+    (check! 64 63 false false old false 0)
+    (check! 6 -1 true false old false 0)
+    (check! 65 -1 false false old false 0)
+    (check! 6 -1 false true old false 0)
+    (unless old
+      (check! 240 -1 false false old true 0)
+      (check! 250 -1 false false old true 0)
+      (check! 250 0 false false old true 0)
+      (check! 250 124 false false old true 0)
+      (check! 250 249 false false old true 0)
+      (check! 251 -1 false false old true 0)
+      (check! 250 -1 false true old true 0)
+      (check! 250 -1 false false old true 3647)
+      (check! 250 -1 false false old true 3648))
+    (check-round-limit!))
+  0)

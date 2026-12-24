@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+
+command=${1:-verify}
+if [[ $# -gt 0 ]]; then shift; fi
+if [[ $command == bench ]]; then exec ./bench/run.sh "$@"; fi
+if [[ $# -ne 0 || ( $command != verify && $command != test && $command != lean && $command != native && $command != bloom ) ]]; then
+  echo "usage: ./dev [verify|test|native|bloom|lean|bench [coil|kafka|all] [new-output-directory]]" >&2
+  exit 2
+fi
+
+coil=${COIL:-coil}
+lean=${LEAN:-lean}
+python=${PYTHON:-python3}
+mkdir -p build
+out=$(mktemp -d "$PWD/build/check.XXXXXXXX")
+printf 'Check output: %s\n' "$out"
+
+if [[ $command == bloom ]]; then
+  exec ./tools/verify-bloom.sh "$out" "$(command -v "$coil")"
+fi
+./native/verify-cluster.sh "$out" "$(command -v "$coil")"
+if [[ $command == native ]]; then exit 0; fi
+./tools/verify-bloom.sh "$out" "$(command -v "$coil")"
+
+"$coil" fmt --check src/*.coil fixtures/invalid/*.coil sim/protocol.coil election/vote.coil bench/segment.coil rules/*.coil raft/core.coil native/*.coil
+"$coil" run --debug-checks > "$out/guest-debug.txt"
+"$coil" run --release > "$out/guest-release.txt"
+cmp "$out/guest-debug.txt" "$out/guest-release.txt"
+lattice_args=("$out/guest-release.txt" fixtures/permissions.bloom fixtures/diamond.bloom)
+if [[ $command == lean ]]; then
+  mkdir -p "$out/lean"
+  lattice_args+=(--lean-certificate "$out/lean/GuestCertificate.lean")
+fi
+"$python" tools/validate_lattices.py "${lattice_args[@]}"
+
+if "$coil" run fixtures/invalid --debug-checks > "$out/malformed.txt" 2>&1; then
+  echo "invalid guest declaration compiled" >&2
+  exit 1
+fi
+rg -F 'bad.bloom:5:10: join entry is outside the carrier' "$out/malformed.txt"
+
+if (cd fixtures/invalid && "$coil" run cycle.coil --debug-checks) > "$out/invalid-laws.txt" 2>&1; then
+  echo "nonassociative guest declaration compiled" >&2
+  exit 1
+fi
+rg -F 'not-associative.bloom:1:9: join must be associative' "$out/invalid-laws.txt"
+
+(
+  cd rules
+  "$coil" build plain.coil --release -o "$out/rules-plain"
+  "$coil" build trace.coil --debug-checks -o "$out/rules-trace"
+  "$coil" emit-ir plain.coil --release > "$out/rules-plain.ll"
+  "$coil" emit-ir trace.coil --release > "$out/rules-trace.ll"
+)
+lineage_records='ground\.(broken|fixed)\.explain|atom \{\}|rule \{\}|property \{\}'
+if rg "$lineage_records" "$out/rules-plain.ll"; then
+  echo "provenance code was retained in the normal guest build" >&2
+  exit 1
+fi
+if ! rg -q "$lineage_records" "$out/rules-trace.ll"; then
+  echo "the diagnostic build did not emit provenance code" >&2
+  exit 1
+fi
+if (cd rules && "$coil" run cycle.coil --debug-checks) > "$out/rules-cycle.txt" 2>&1; then
+  echo "cyclic ground rules compiled" >&2
+  exit 1
+fi
+rg -F 'cycle.rules:2:1: recursive rules are outside this fragment' "$out/rules-cycle.txt"
+"$python" rules/search.py "$out/rules-trace" "$out/rules-plain" --check > "$out/rules-campaign.json"
+"$python" rules/search.py "$out/rules-trace" "$out/rules-plain" \
+  --replay rules/fixtures/broken-trace.json > "$out/rules-replay.json"
+printf 'Guest rules: AND/OR search, exhaustive cross-check, replay and plain/trace equivalence passed\n'
+
+if [[ $command == lean ]]; then
+  "$lean" -DwarningAsError=true -o "$out/lean/Semantics.olean" proofs/Semantics.lean \
+    | tee "$out/lean/semantics-axioms.txt"
+  "$lean" -DwarningAsError=true proofs/Election.lean | tee "$out/lean/election-axioms.txt"
+  LEAN_PATH="$out/lean" "$lean" -DwarningAsError=true "$out/lean/GuestCertificate.lean" \
+    | tee "$out/lean/guest-axioms.txt"
+  "$python" tools/check_axioms.py "$out"/lean/*-axioms.txt
+fi
+
+"$coil" build sim/protocol.coil --shared --release -o "$out/quorum"
+"$python" sim/quorum.py "$out/quorum" --check > "$out/quorum-campaign.json"
+"$python" sim/quorum.py "$out/quorum" --replay sim/broken-trace.json > "$out/quorum-replay.json"
+printf 'Hand-fed transport experiment and replay passed\n'
+
+(
+  cd native
+  "$coil" build node.coil --release -o "$out/native-node"
+  "$coil" build seeded.coil --release -o "$out/native-seeded"
+  "$coil" build crash.coil --release -o "$out/native-crash"
+  "$coil" build inspect.coil --debug-checks -o "$out/native-inspect"
+  "$coil" emit-ir node.coil --release > "$out/native-node.ll"
+  if "$coil" build invalid.coil --release -o "$out/native-invalid" > "$out/native-invalid.txt" 2>&1; then
+    echo "unbound guest rule compiled" >&2
+    exit 1
+  fi
+)
+rg -F 'invalid.flow:3:10: unbound variable' "$out/native-invalid.txt"
+if rg 'native\.vote\.evaluate-trace|derive [0-9]+:[0-9]+' "$out/native-node.ll"; then
+  echo "diagnostic evaluator leaked into native production code" >&2
+  exit 1
+fi
+"$out/native-inspect" > "$out/native-lineage.txt"
+rg -F 'changed(7,0,3,1)' "$out/native-lineage.txt" > "$out/native-changed.txt"
+test "$(rg -c '^derive .* changed\(7,0,3,1\) <-' "$out/native-lineage.txt")" -eq 4
+"$python" native/check.py "$out/native-node" "$out/native-seeded" "$out/native-crash" \
+  --coil "$(command -v "$coil")" > "$out/native-replay.json"
+printf 'Native guest RequestVote, effect ordering, lineage and restart passed\n'
+
+"$coil" build election/vote.coil --shared --release -o "$out/vote"
+"$python" election/check.py "$out/vote" | tee "$out/vote-results.txt"
+
+(cd raft && "$coil" build core.coil --shared --release -o "$out/raft-core")
+"$python" raft/mutate.py "$out" "$(command -v "$coil")"
+"$python" -m raft.check "$out/vote" "$out/raft-core" --mutant "$out/raft-mutant" \
+  > "$out/raft-replay.json"
+"$python" -m raft.autonomous "$out/vote" "$out/raft-core" > "$out/raft-autonomous.json"
+"$python" -m raft.bytes_check "$out/vote" "$out/raft-core" | tee "$out/raft-bytes-check.txt"
+if [[ ${KAFKA_VERIFY:-0} == 1 ]]; then
+  "$python" -m kafka_gateway.check "$out/vote" "$out/raft-core" "$out/kafka" > "$out/kafka-stock.json"
+  "$python" -m kafka_gateway.wire_check "$out/vote" "$out/raft-core" "$out/kafka/crc32c.dylib" \
+    > "$out/kafka-negative.json"
+  printf 'Stock Kafka 4.0.0 produce, fetch, failover and wire rejection passed\n'
+fi

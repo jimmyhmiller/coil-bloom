@@ -1,0 +1,18 @@
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/pipeline/combined/bloom-raft
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/pipeline/combined/bloom-kafka
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/pipeline/combined/bloom-net
+Exception in thread "main" java.util.concurrent.ExecutionException: java.util.concurrent.ExecutionException: org.apache.kafka.common.errors.TimeoutException: The request timed out.
+	at java.base/java.util.concurrent.FutureTask.report(FutureTask.java:122)
+	at java.base/java.util.concurrent.FutureTask.get(FutureTask.java:191)
+	at BloomKafkaConcurrency.run(BloomKafkaConcurrency.java:108)
+	at BloomKafkaConcurrency.main(BloomKafkaConcurrency.java:200)
+Caused by: java.util.concurrent.ExecutionException: org.apache.kafka.common.errors.TimeoutException: The request timed out.
+	at java.base/java.util.concurrent.CompletableFuture.reportGet(CompletableFuture.java:396)
+	at java.base/java.util.concurrent.CompletableFuture.get(CompletableFuture.java:2096)
+	at BloomKafkaConcurrency$Lane.run(BloomKafkaConcurrency.java:76)
+	at BloomKafkaConcurrency.lambda$run$0(BloomKafkaConcurrency.java:99)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:317)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
+	at java.base/java.lang.Thread.run(Thread.java:1583)
+Caused by: org.apache.kafka.common.errors.TimeoutException: The request timed out.

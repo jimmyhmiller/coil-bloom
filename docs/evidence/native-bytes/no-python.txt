@@ -1,0 +1,10 @@
+Check output: /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.1qmCY1xg
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.1qmCY1xg/native-raft
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.1qmCY1xg/native-raftctl
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.1qmCY1xg/native-bytes
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.1qmCY1xg/native-raft-cut
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.1qmCY1xg/native-raft-replay
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.1qmCY1xg/native-raft-trace
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.1qmCY1xg/native-raft-mutation
+./cluster-check.sh: line 87: 14984 Abort trap: 6           ( cd "$scratch/$id"; exec /usr/bin/env -i PATH=/nonexistent "$binary" "$id" "${ports[@]}" ) >> "$scratch/node-$id.log" 2>&1
+Native Raft byte commit/recovery, strict-sync cut, replay, provenance equivalence and mutation passed

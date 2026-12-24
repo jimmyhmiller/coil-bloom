@@ -1,0 +1,6 @@
+Check output: /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/check.dKXUwJ22
+Stock Kafka RangeAssignor serialized both partitions as 0003000000010005626c6f6f6d000000020000000000000001ffffffff
+An isolated coordinator did not acknowledge a heartbeat fence
+Internal membership recovered after leader replacement and full restart; stock data offsets remained independent
+Stock Kafka 4.0.0 produce, fetch, failover and wire rejection passed
+Exit status 0

@@ -1,0 +1,3 @@
+records=12000 batches=2000 encoded_bytes=12518005
+records_per_batch,batches,encoded_bytes
+6,2000,12518005

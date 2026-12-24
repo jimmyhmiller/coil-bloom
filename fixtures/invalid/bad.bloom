@@ -1,0 +1,6 @@
+lattice Invalid {
+  values 2;
+  bottom 0;
+  join 0 1;
+  join 1 2;
+}

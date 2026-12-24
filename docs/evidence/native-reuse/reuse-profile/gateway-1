@@ -1,0 +1,7 @@
+kafka listening 1 25697
+tcp_opens broker=1 client=1 raft=3
+produce_profile broker=1 probes=672 probe_ns=529534000 submits=672 submit_ns=9129060000 wire_bytes=22254624 records=21504
+tcp_opens broker=1 client=3 raft=9
+produce_profile broker=1 probes=672 probe_ns=529534000 submits=672 submit_ns=9129060000 wire_bytes=22254624 records=21504
+tcp_opens broker=1 client=3 raft=9
+produce_profile broker=1 probes=672 probe_ns=529534000 submits=672 submit_ns=9129060000 wire_bytes=22254624 records=21504

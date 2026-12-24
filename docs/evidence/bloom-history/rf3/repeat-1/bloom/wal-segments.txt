@@ -1,0 +1,9 @@
+  523413 /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/history-rf3/repeat-1/bloom/node-0/bloom.wal.1
+  191576 /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/history-rf3/repeat-1/bloom/node-0/bloom.wal.2
+  523481 /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/history-rf3/repeat-1/bloom/node-0/bloom.wal
+  523413 /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/history-rf3/repeat-1/bloom/node-1/bloom.wal.1
+  191576 /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/history-rf3/repeat-1/bloom/node-1/bloom.wal.2
+  523481 /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/history-rf3/repeat-1/bloom/node-1/bloom.wal
+  523413 /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/history-rf3/repeat-1/bloom/node-2/bloom.wal.1
+  191576 /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/history-rf3/repeat-1/bloom/node-2/bloom.wal.2
+  523481 /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/history-rf3/repeat-1/bloom/node-2/bloom.wal

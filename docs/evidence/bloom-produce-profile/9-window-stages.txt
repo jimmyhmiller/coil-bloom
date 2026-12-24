@@ -1,0 +1,35 @@
+wire=273 gateway_parents=273 critical_paths=273 partition_batches=546
+input_fifo n=273 p50_ms=0.048 p99_ms=2.598
+validation n=273 p50_ms=0.667 p99_ms=6.853
+identity_round_trip n=273 p50_ms=12.494 p99_ms=65.793
+identity_request_delivery n=273 p50_ms=8.530 p99_ms=60.485
+identity_lookup_evaluation n=273 p50_ms=0.034 p99_ms=1.990
+ready_to_dispatch n=273 p50_ms=74.396 p99_ms=179.597
+gateway_to_raft n=273 p50_ms=2.654 p99_ms=17.028
+raft_admission_evaluation n=273 p50_ms=20.718 p99_ms=64.076
+admission_to_journal_receipt n=273 p50_ms=0.203 p99_ms=2.663
+journal_to_first_forward n=273 p50_ms=0.006 p99_ms=0.016
+forward_to_both_followers n=273 p50_ms=13.029 p99_ms=72.847
+both_followers_to_commit_intent n=273 p50_ms=0.141 p99_ms=3.640
+commit_intent_to_apply_ack n=273 p50_ms=0.340 p99_ms=8.743
+raft_ack_delivery n=273 p50_ms=2.167 p99_ms=17.263
+reply_assembly_fifo n=273 p50_ms=1.795 p99_ms=18.655
+gateway_total n=273 p50_ms=146.460 p99_ms=281.252
+gateway_validation rows=546 ticks=273 ticks_per_batch=0.500 eval_cpu_ms=47.33 persistence_cpu_ms=0.00 send_cpu_ms=9.84
+gateway_identity_send rows=546 ticks=273 ticks_per_batch=0.500 eval_cpu_ms=47.33 persistence_cpu_ms=0.00 send_cpu_ms=9.84
+raft_identity_lookup rows=546 ticks=546 ticks_per_batch=1.000 eval_cpu_ms=25.87 persistence_cpu_ms=3.70 send_cpu_ms=7.01
+gateway_identity_result rows=546 ticks=546 ticks_per_batch=1.000 eval_cpu_ms=70.55 persistence_cpu_ms=0.00 send_cpu_ms=3.17
+gateway_append_send rows=546 ticks=546 ticks_per_batch=1.000 eval_cpu_ms=80.71 persistence_cpu_ms=0.00 send_cpu_ms=15.52
+raft_append_admission rows=546 ticks=546 ticks_per_batch=1.000 eval_cpu_ms=7587.44 persistence_cpu_ms=44.97 send_cpu_ms=1.15
+raft_ack rows=546 ticks=546 ticks_per_batch=1.000 eval_cpu_ms=28.44 persistence_cpu_ms=3.80 send_cpu_ms=7.84
+gateway_ack rows=546 ticks=546 ticks_per_batch=1.000 eval_cpu_ms=77.58 persistence_cpu_ms=0.00 send_cpu_ms=7.11
+gateway_retirement rows=546 ticks=546 ticks_per_batch=1.000 eval_cpu_ms=77.58 persistence_cpu_ms=0.00 send_cpu_ms=7.11
+leader_append_entries rows=1648 ticks=708 ticks_per_batch=1.297 eval_cpu_ms=70.96 persistence_cpu_ms=5.29 send_cpu_ms=30.49
+gateway_reply rows=273 ticks=273 ticks_per_batch=0.500 eval_cpu_ms=38.63 persistence_cpu_ms=0.00 send_cpu_ms=2.34
+gateway_reservation_receive rows=546 ticks=546 ticks_per_batch=1.000 eval_cpu_ms=83.80 persistence_cpu_ms=0.00 send_cpu_ms=6.78
+raft_reservation_send rows=546 ticks=546 ticks_per_batch=1.000 eval_cpu_ms=50.65 persistence_cpu_ms=3.62 send_cpu_ms=23.62
+broker_all_traced_activity rows=6825 ticks=2561 ticks_per_batch=4.690 eval_cpu_ms=389.50 persistence_cpu_ms=0.00 send_cpu_ms=36.63
+raft_all_traced_activity rows=34450 ticks=15859 ticks_per_batch=29.046 eval_cpu_ms=8531.46 persistence_cpu_ms=473.96 send_cpu_ms=164.87
+admission_early_quartile ticks=136 median_index=290 p50_eval_cpu_ms=7.069
+admission_late_quartile ticks=136 median_index=495 p50_eval_cpu_ms=20.703
+admission_indexes_300_to_430 ticks=262 p50_eval_cpu_ms=11.610

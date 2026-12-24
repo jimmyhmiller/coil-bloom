@@ -1,0 +1,6 @@
+four per-peer sends are allowed; the fifth and a reordered gap cannot advance match
+one cumulative quorum leg and its duplicate cannot publish or expose a batch
+partial all-three coverage publishes exactly two ordered applies in one WAL frame
+higher cumulative reply plus a reordered lower reply preserves the applied prefix
+term two ignores an old-term success and accepts a current probe without committing prior-term entries
+debug, optimized and reference replay matched, including each member’s WAL and snapshot

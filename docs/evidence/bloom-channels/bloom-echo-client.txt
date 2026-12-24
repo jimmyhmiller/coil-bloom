@@ -1,0 +1,2 @@
+bound 127.0.0.1:44888
+ticks 40 timers 20 sent 20 received 19 rejected 0 dropped 0 echoes 19

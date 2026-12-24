@@ -1,0 +1,7 @@
+state do
+  durable :saved, [:key => :i64]
+  persist :write, :saved => :receipt
+end
+bloom do
+  receipt <= [[1, 2, 1]]
+end

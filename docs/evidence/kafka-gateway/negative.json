@@ -1,0 +1,63 @@
+[
+  {
+    "broker": 0,
+    "event": "rejected_connection",
+    "reason": "acks=0 unsupported"
+  },
+  {
+    "caught_up": [
+      0,
+      1,
+      2
+    ],
+    "event": "metadata",
+    "leader": 0,
+    "online": [
+      0,
+      1,
+      2
+    ],
+    "term": 1
+  },
+  {
+    "broker": 0,
+    "event": "rejected_connection",
+    "reason": "API or version not advertised"
+  },
+  {
+    "channels": [
+      {
+        "fetch": 1,
+        "meta": 1,
+        "wait": 1,
+        "write": 1
+      },
+      {
+        "fetch": 0,
+        "meta": 1,
+        "wait": 0,
+        "write": 0
+      },
+      {
+        "fetch": 0,
+        "meta": 1,
+        "wait": 0,
+        "write": 0
+      }
+    ],
+    "counts": {
+      "client_connections": 11,
+      "fetch_0": 3,
+      "fetch_1": 1,
+      "fetch_3": 1,
+      "key_0_v3": 5,
+      "key_1_v4": 5,
+      "key_22_v0": 1,
+      "produce_2": 1,
+      "produce_21": 1,
+      "produce_6": 1,
+      "produce_7": 1
+    },
+    "event": "counters"
+  }
+]

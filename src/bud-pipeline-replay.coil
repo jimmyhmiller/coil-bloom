@@ -1,0 +1,222 @@
+(module bloom.bud-pipeline-replay)
+(import "bloom.election" :as program)
+(import "bloom.bud-durable" :as disk)
+(import "bloom.bud-election-fixture"
+        :use
+        [Node Frame a b c start close! idle! campaign! finish! count-out
+         capture! encode! inbound!])
+(import "bloom.bud-file" :as file)
+(import "bloom.bud-runtime" :as rt)
+(import "bloom.bud-value" :as val)
+(import "coil.primitive" :as primitive)
+
+(defn enable! [(node (mut Node))] (-> void)
+  (rt/enqueue! (mut (.state node))
+               (program/collection-id "pipeline")
+               [(val/integer 0)])
+  (rt/enqueue! (mut (.state node))
+               (program/collection-id "settings")
+               [(val/integer 0) (val/text "page-cache")]))
+
+(defn send! [(node (mut Node))
+             (frame (ptr Frame))
+             (at i64)
+             (name (slice u8))
+             (row (slice val/Value))] (-> void)
+  (encode! frame name row)
+  (inbound! (mut node) frame at))
+
+(defn publish! [(node (mut Node)) (at i64)] (-> void)
+  (assert (= (disk/commit! (.store node)
+                           (mut (.state node))
+                           (primitive/fnptr-of file/ignore))
+             1))
+  (idle! (mut node) at 0 false))
+
+(defn matched [(node Node) (peer val/Value)] (-> i64)
+  (let [rows (rt/values (.state node) (program/collection-id "replica"))
+        at (rt/find-row rows 4 [peer])]
+    (assert (>= at 0))
+    (val/int! (get rows (+ at 3)))))
+
+(defn rows [(node Node) (name (slice u8))] (-> i64)
+  (rt/row-count (.state node) (program/collection-id name)))
+
+(defn assert-acked! [(node Node) (first i64) (count i64)] (-> void)
+  (let [reply (rt/outgoing (.state node) (program/collection-id "batch_ack"))]
+    (assert (= (len reply) (* count 7)))
+    (for idx (range first (+ first count))
+      (let [pos
+              (rt/find-row reply
+                           7
+                           [(val/text "127.0.0.1:47104") (val/integer idx)])]
+        (assert (>= pos 0))
+        (assert (= (val/int! (get reply (+ pos 2))) idx))
+        (assert (= (val/int! (get reply (+ pos 4))) (* (- idx 1) 3)))
+        (assert (= (val/int! (get reply (+ pos 5))) (* idx 3)))
+        (assert (= (val/int! (get reply (+ pos 6))) 1))))))
+
+(defn main [(argc i32) (argv (ptr (ptr i8)))] (-> i64)
+  (assert (= argc 4))
+  (let [(mut leader) (start (a) (load (primitive/index argv 1)) true 0)
+        (mut left) (start (b) (load (primitive/index argv 2)) true 0)
+        (mut right) (start (c) (load (primitive/index argv 3)) true 0)
+        x (primitive/alloc-stack Frame)
+        y (primitive/alloc-stack Frame)
+        left-frames
+          (primitive/cast (ptr Frame) (primitive/alloc-stack (array Frame 4)))
+        right-frames
+          (primitive/cast (ptr Frame) (primitive/alloc-stack (array Frame 4)))
+        earlier (primitive/alloc-stack Frame)
+        client (val/text "127.0.0.1:47104")]
+    (defer (do (close! (mut leader)) (close! (mut left)) (close! (mut right))))
+    (enable! (mut leader))
+    (enable! (mut left))
+    (enable! (mut right))
+    (campaign! (mut leader) 160 0 0 1)
+    (capture! leader "request_vote" (b) x)
+    (capture! leader "request_vote" (c) y)
+    (inbound! (mut left) x 161)
+    (finish! (mut left) 161 0)
+    (inbound! (mut right) y 161)
+    (finish! (mut right) 161 0)
+    (capture! left "vote_reply" (a) x)
+    (inbound! (mut leader) x 162)
+    (for i (range 1 6)
+      (send! (mut leader)
+             x
+             (+ 165 i)
+             "batch_append_cached"
+             [(a)
+              client
+              (val/integer i)
+              (val/integer 3)
+              (val/borrowed-bytes "abc")])
+      (publish! (mut leader) (+ 165 i))
+      (assert (= (count-out leader "batch_ack") 0))
+      (if (<= i 4)
+          (do
+            (assert (= (count-out leader "append_entries") 2))
+            (capture! leader
+                      "append_entries"
+                      (b)
+                      (primitive/index left-frames (- i 1)))
+            (capture! leader
+                      "append_entries"
+                      (c)
+                      (primitive/index right-frames (- i 1))))
+          (assert (= (count-out leader "append_entries") 0))))
+    (assert (= (rows leader "journal") 5))
+    ;; There is a locally stored fifth entry, but neither follower's
+    ;; window includes it until a preceding acknowledgement arrives.
+    (send! (mut leader)
+           x
+           171
+           "append_result"
+           [(a)
+            (b)
+            (val/integer 1)
+            (val/integer 1)
+            (val/integer 4)
+            (val/integer 5)
+            (val/integer 2)])
+    (idle! (mut leader) 171 0 false)
+    (assert (= (matched leader (b)) 0))
+
+    (inbound! (mut left) (primitive/index left-frames 2) 172)
+    (capture! left "append_result" (a) x)
+    (assert (= (rows left "journal") 0))
+    (inbound! (mut leader) x 173)
+    (idle! (mut leader) 173 0 false)
+    (assert (= (matched leader (b)) 0))
+    (println "four per-peer sends are allowed; the fifth and a reordered gap cannot advance match")
+
+    ;; Only deliver the latest reply from B. It acknowledges the
+    ;; contiguous on-disk prefix even when prior replies were lost.
+    (for i (range 0 4)
+      (inbound! (mut left) (primitive/index left-frames i) (+ 174 i))
+      (publish! (mut left) (+ 174 i)))
+    (capture! left "append_result" (a) x)
+    (inbound! (mut leader) x 179)
+    (inbound! (mut leader) x 180)
+    (assert (= (matched leader (b)) 4))
+    (assert (= (count-out leader "cache_commit") 0))
+    (assert (= (rows leader "applied") 0))
+    (assert (= (count-out leader "batch_ack") 0))
+    (send! (mut leader)
+           x
+           181
+           "batch_read"
+           [(a) client (val/integer 81) (val/integer 0)])
+    (let [result
+            (rt/outgoing (.state leader) (program/collection-id "batch_data"))]
+      (assert (and (= (len result) 7) (= (val/int! (get result 2)) 0))))
+    (println "one cumulative quorum leg and its duplicate cannot publish or expose a batch")
+
+    (for i (range 0 2)
+      (inbound! (mut right) (primitive/index right-frames i) (+ 182 i))
+      (publish! (mut right) (+ 182 i))
+      (when (= i 0) (capture! right "append_result" (a) earlier)))
+    (capture! right "append_result" (a) x)
+    (inbound! (mut leader) x 184)
+    (idle! (mut leader) 185 0 false)
+    (assert (= (count-out leader "cache_commit") 1))
+    (publish! (mut leader) 185)
+    (assert (= (count-out leader "cache_application") 2))
+    (assert (= (count-out leader "cache_last_applied") 1))
+    (assert (= (rows leader "applied") 0))
+    (publish! (mut leader) 186)
+    (assert-acked! leader 1 2)
+    (assert (= (rows leader "applied") 2))
+    (send! (mut leader)
+           x
+           187
+           "batch_read"
+           [(a) client (val/integer 81) (val/integer 6)])
+    (let [result
+            (rt/outgoing (.state leader) (program/collection-id "batch_data"))]
+      (assert (and (= (len result) 7) (= (val/int! (get result 2)) 0))))
+    (println "partial all-three coverage publishes exactly two ordered applies in one WAL frame")
+
+    (for i (range 2 4)
+      (inbound! (mut right) (primitive/index right-frames i) (+ 188 i))
+      (publish! (mut right) (+ 188 i)))
+    (capture! right "append_result" (a) x)
+    (inbound! (mut leader) x 192)
+    (inbound! (mut leader) earlier 193)
+    (assert (= (matched leader (c)) 4))
+    (publish! (mut leader) 193)
+    (assert (= (count-out leader "cache_application") 2))
+    (publish! (mut leader) 194)
+    (assert-acked! leader 3 2)
+    (assert (= (rows leader "applied") 4))
+    (println "higher cumulative reply plus a reordered lower reply preserves the applied prefix")
+
+    (campaign! (mut left) 400 0 1 2)
+    (capture! left "request_vote" (c) y)
+    (inbound! (mut right) y 401)
+    (finish! (mut right) 401 0)
+    (capture! right "vote_reply" (b) y)
+    (inbound! (mut left) y 402)
+    (capture! left "append_entries" (c) y)
+    (send! (mut left)
+           x
+           403
+           "append_result"
+           [(b)
+            (c)
+            (val/integer 1)
+            (val/integer 1)
+            (val/integer 3)
+            (val/integer 4)
+            (val/integer 2)])
+    (idle! (mut left) 404 0 false)
+    (assert (= (matched left (c)) 0))
+    (inbound! (mut right) y 405)
+    (capture! right "append_result" (b) x)
+    (inbound! (mut left) x 406)
+    (idle! (mut left) 407 0 false)
+    (assert (= (matched left (c)) 4))
+    (assert (= (count-out left "cache_commit") 0))
+    (println "term two ignores an old-term success and accepts a current probe without committing prior-term entries"))
+  0)

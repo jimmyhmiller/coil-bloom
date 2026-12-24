@@ -1,0 +1,19 @@
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/throughput/rf3-smoke-corrected/bloom-raft
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/throughput/rf3-smoke-corrected/bloom-kafka
+wrote /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/throughput/rf3-smoke-corrected/bloom-net
+mode=bloom warmup_records=39 warmup_seconds=1.045 measurement_records=81 measurement_seconds=2.012
+records_per_s=40.252 MiB_per_s=0.0393 p50_ms=74.578 p99_ms=78.152 server_cpu_s=0.470 client_cpu_s=0.094
+batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 offsets=[39,120)
+warmup_sync_counters=[6, 0, 3, 0, 0, 0]
+measurement_sync_counters=[0, 0, 0, 0, 0, 0]
+sync_counter_order=fsync,F_FULLFSYNC,dir_fsync,dir_F_FULLFSYNC,matched_fsync,matched_F_FULLFSYNC
+sampled_fetch_exact_offsets=[0,3)
+sampled_fetch_exact_offsets=[117,120)
+mode=apache warmup_records=138 warmup_seconds=1.014 measurement_records=321 measurement_seconds=2.002
+records_per_s=160.347 MiB_per_s=0.1566 p50_ms=16.291 p99_ms=33.313 server_cpu_s=1.320 client_cpu_s=0.221
+batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 offsets=[138,459)
+warmup_sync_counters=[2, 8, 0, 2, 2, 0]
+measurement_sync_counters=[0, 14, 0, 0, 0, 0]
+sync_counter_order=fsync,F_FULLFSYNC,dir_fsync,dir_F_FULLFSYNC,matched_fsync,matched_F_FULLFSYNC
+sampled_fetch_exact_offsets=[0,3)
+sampled_fetch_exact_offsets=[456,459)

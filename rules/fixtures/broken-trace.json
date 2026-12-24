@@ -1,0 +1,110 @@
+{
+  "events": [
+    {
+      "active_rule_lines": [],
+      "delivered": [],
+      "facts": [
+        "request(job)"
+      ],
+      "omitted": [],
+      "tick": 0,
+      "violation": false
+    },
+    {
+      "active_rule_lines": [],
+      "delivered": [
+        "received(b)",
+        "received(c)"
+      ],
+      "facts": [
+        "request(job)",
+        "received(b)",
+        "received(c)"
+      ],
+      "omitted": [
+        "received(a)"
+      ],
+      "tick": 1,
+      "violation": false
+    },
+    {
+      "active_rule_lines": [
+        15,
+        16
+      ],
+      "delivered": [
+        "flushed(a)",
+        "flushed(b)",
+        "flushed(c)"
+      ],
+      "facts": [
+        "request(job)",
+        "flushed(a)",
+        "received(b)",
+        "flushed(b)",
+        "received(c)",
+        "flushed(c)",
+        "ack(b)",
+        "ack(c)"
+      ],
+      "omitted": [],
+      "tick": 2,
+      "violation": false
+    },
+    {
+      "active_rule_lines": [
+        15,
+        16
+      ],
+      "delivered": [],
+      "facts": [
+        "request(job)",
+        "flushed(a)",
+        "received(b)",
+        "flushed(b)",
+        "received(c)",
+        "flushed(c)",
+        "ack(b)",
+        "ack(c)"
+      ],
+      "omitted": [],
+      "tick": 3,
+      "violation": true
+    },
+    {
+      "active_rule_lines": [
+        15,
+        16
+      ],
+      "delivered": [
+        "late_notice(job)"
+      ],
+      "facts": [
+        "request(job)",
+        "flushed(a)",
+        "received(b)",
+        "flushed(b)",
+        "received(c)",
+        "flushed(c)",
+        "late_notice(job)",
+        "ack(b)",
+        "ack(c)"
+      ],
+      "omitted": [],
+      "tick": 4,
+      "violation": false
+    }
+  ],
+  "guest": "broken",
+  "omissions": [
+    "received(a)"
+  ],
+  "property": {
+    "column": 1,
+    "deadline": 3,
+    "line": 18,
+    "require": "commit(job)",
+    "when": "request(job)"
+  },
+  "violation": true
+}

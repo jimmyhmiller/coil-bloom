@@ -1,0 +1,18 @@
+Stock Metadata reported leader broker 2
+Stock Kafka default producer failed negotiation for the unadvertised InitProducerId API
+Produce v4 rejected CRC corruption, valid-CRC malformed record length/count/encoding, acks=all, wrong leader, acks=0 and transactional identity
+Stock producer acknowledged offsets [0,3)
+Stock manually assigned consumer read exact payloads and offsets [0,3)
+Raft node 0 has exactly 1 applied batch entries
+Raft node 1 has exactly 1 applied batch entries
+Raft node 2 has exactly 1 applied batch entries
+Killed Raft leader and its broker 2; stock Metadata reported new leader 1
+Stock manually assigned consumer read exact payloads and offsets [0,3)
+Stock producer acknowledged offsets [3,6)
+Stock manually assigned consumer read exact payloads and offsets [0,6)
+Raft node 0 has exactly 2 applied batch entries
+Raft node 1 has exactly 2 applied batch entries
+Raft node 2 has exactly 2 applied batch entries
+Stock manually assigned consumer read exact payloads and offsets [1,6)
+Minority Produce timed out and Fetch at offset 6 returned an empty batch with watermark 6
+Raft confirmed the minority write occupied index 3 locally while commit and apply stayed at index 2

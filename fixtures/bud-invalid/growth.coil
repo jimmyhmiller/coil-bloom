@@ -1,0 +1,5 @@
+(module bud_invalid.growth)
+(import "bud_invalid.bad_growth")
+
+(defn main [] (-> i64)
+  0)

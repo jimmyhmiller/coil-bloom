@@ -1,0 +1,15 @@
+command=./bench/bloom-kafka-throughput.sh /Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/pipeline/new-fast-only 1 2
+prebuilt_Bloom_binaries=/Users/jimmyhmiller/Documents/Code/projects/coil-bloom/build/pipeline/new-combined
+producer_lanes=4 batch_records=3 record_bytes=1024 verify_seconds=180
+pipeline=0 fast_produce=1 tick_trace=admission,publishable,client_intent,cache_entry,entry_cached,append_entries,append_result,cache_commit,commit_cached,cache_application,application_cached,batch_ack,reply_later
+ProductName:		macOS
+ProductVersion:		27.2.1
+BuildVersion:		26B131
+arm64
+Apple M2 Max
+Filesystem      Size    Used   Avail Capacity iused ifree %iused  Mounted on
+/dev/disk3s5   926Gi   828Gi    66Gi    93%     16M  694M    2%   /System/Volumes/Data
+coil 0.1.0 (commit b08251abc693, 2026-12-01, dirty)
+openjdk version "21.0.1" 2023-10-17
+OpenJDK Runtime Environment (build 21.0.1+12-29)
+OpenJDK 64-Bit Server VM (build 21.0.1+12-29, mixed mode, sharing)

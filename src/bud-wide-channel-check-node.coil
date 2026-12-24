@@ -1,0 +1,70 @@
+(module bloom.bud-wide-channel-check-node)
+(import "bloom.bud-live" :as live)
+(import "bloom.bud-runtime" :as rt)
+(import "bloom.bud-stream" :as stream)
+(import "bloom.bud-udp" :as udp)
+(import "bloom.bud-value" :as val)
+(import "bloom.wide_channel" :as program)
+(import "coil.alloc" :use [malloc-allocator free-bytes])
+(import "coil.fs" :as fs)
+(import "coil.os" :as os)
+(import "coil.primitive" :as primitive)
+(import "coil.str" :as str)
+
+(defn arg [(argv (ptr (ptr i8))) (i i64)] (-> (slice u8))
+  (str/from-cstr (load (primitive/index argv i))))
+
+(defstruct Application [])
+
+(impl stream/Program Application
+  (step! [(implementation Application)
+          (state (mut rt/State))]
+    (-> bool)
+    (program/tick! (mut state))))
+
+(defn main [(argc i32) (argv (ptr (ptr i8)))] (-> i64)
+  (unless (or (= argc 2) (= argc 3) (= argc 4)) (os/exit 64))
+  (let [a (malloc-allocator)
+        local (arg argv 1)
+        (mut state) (program/create a)]
+    (defer (rt/release! (mut state)))
+    (when (= argc 3)
+      (os/exit (primitive/cast i32
+                               (stream/serve-mode! (Application)
+                                                   (mut state)
+                                                   (stream/Effects
+                                                     :input
+                                                       (program/collection-id "stream_bytes")
+                                                     :output
+                                                       (program/collection-id "stream_ack")
+                                                     :await -1
+                                                     :continue -1
+                                                     :reply -1
+                                                     :ended -1)
+                                                   (udp/port (arg argv 2))
+                                                   local
+                                                   true))))
+    (when (= argc 4)
+      (let [peer (arg argv 2)]
+        (unless (> (udp/port peer) 0) (os/exit 64))
+        (rt/enqueue! (mut state)
+                     (program/collection-id "destination")
+                     [(val/text peer)])
+        (match (fs/read-file a (arg argv 3))
+          (Ok [bytes]
+              (let [payload
+                      (rt/own-bytes! (mut state) (val/borrowed-bytes bytes))]
+                (free-bytes a bytes 1)
+                (rt/enqueue! (mut state)
+                             (program/collection-id "source")
+                             [payload])))
+          (Err [_] (os/exit 66)))))
+    (let [(mut driver) (live/open-mode! (mut state) a local true)
+          stop (+ (live/mono) 30000)]
+      (defer (live/close! (mut driver)))
+      (println "ready {}" local)
+      (while (< (live/mono) stop)
+        (when (live/poll-limit! (mut driver) (mut state) stop 1)
+          (unless (program/tick! (mut state)) (os/exit 65))
+          (live/flush! (mut driver) (mut state))))))
+  0)

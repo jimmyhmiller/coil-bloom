@@ -1,0 +1,17 @@
+class WalCapacity
+  include Bud
+
+  state do
+    durable :entries, [:entry => :i64] => [:payload => :bytes]
+    durable :frontier, [:slot => :i64] => [:entry => :i64]
+    persist_cached :store_entry, :entries => :entry_stored
+    persist_cached :store_frontier, :frontier => :frontier_stored
+    loopback :offer, [:entry, :payload, :extra]
+  end
+
+  bloom do
+    store_entry <~ offer { |o| [o.entry, o.entry, o.payload] }
+    store_entry <~ offer { |o| [o.entry + 1, o.entry + 1, retain_bytes(bytes_slice(o.payload, 0, 65536))] if o.extra == 1 }
+    store_frontier <~ offer { |o| [o.entry, 0, o.entry] }
+  end
+end

@@ -1,0 +1,126 @@
+(module native.inspect)
+(import "native.vote" :as vote)
+(import "coil.alloc" :use [malloc-allocator])
+(import "coil.arraylist" :use [ArrayList])
+
+(defn equal-rows? [(T Eq)] [(left (ArrayList T)) (right (ArrayList T))]
+  (-> bool)
+  (block :answer
+    (unless (= (len left) (len right))
+      (return-from :answer false))
+    (for i (range 0 (len left))
+      (unless (= (get left i) (get right i))
+        (return-from :answer false)))
+    true))
+
+(defn compare! [(a vote/Effects) (b vote/Effects)] (-> void)
+  (assert (equal-rows? (.save a) (.save b)))
+  (assert (equal-rows? (.install a) (.install b)))
+  (assert (equal-rows? (.reply a) (.reply b)))
+  (assert (equal-rows? (.reject a) (.reject b)))
+  (assert (equal-rows? (.violation a) (.violation b))))
+
+(defn main [] (-> i64)
+  (let [a (malloc-allocator)
+        ;; Reuse ticket 7 across different node keys. The first request advances
+        ;; two hard-state columns, so both derivations of changed must survive.
+        nodes
+          [(vote/node
+             :id 0
+             :term 2
+             :vote 0
+             :role 2
+             :log_term 2
+             :log_index 10)
+           (vote/node
+             :id 1
+             :term 3
+             :vote 2
+             :role 1
+             :log_term 3
+             :log_index 4)]
+        requests
+          [(vote/request
+             :ticket 7
+             :id 0
+             :term 3
+             :candidate 1
+             :log_term 2
+             :log_index 10)
+           (vote/request
+             :ticket 7
+             :id 1
+             :term 3
+             :candidate 0
+             :log_term 3
+             :log_index 5)]
+        members [(vote/member :id 0) (vote/member :id 1) (vote/member :id 2)]
+        unrelated
+          [(vote/synced
+             :ticket 8
+             :id 0
+             :term 3
+             :vote 1)
+           (vote/synced
+             :ticket 7
+             :id 1
+             :term 3
+             :vote 1)
+           (vote/synced
+             :ticket 7
+             :id 0
+             :term 3
+             :vote 2)]
+        completed
+          [(vote/synced
+             :ticket 7
+             :id 0
+             :term 3
+             :vote 1)]]
+    (println "tick request or unrelated completion")
+    (let [(mut plain) (vote/evaluate a nodes requests unrelated members)
+          (mut traced) (vote/evaluate-trace a nodes requests unrelated members)]
+      (compare! plain traced)
+      (assert (= (len (.save plain)) 1))
+      (assert (= (get (.save plain) 0)
+                 (vote/save
+                   :ticket 7
+                   :id 0
+                   :term 3
+                   :vote 1)))
+      (assert (= (len (.reply plain)) 1))
+      (assert (= (get (.reply plain) 0)
+                 (vote/reply
+                   :ticket 7
+                   :id 1
+                   :term 3
+                   :granted 0)))
+      (assert (= (len (.violation plain)) 0))
+      (vote/release! (mut plain))
+      (vote/release! (mut traced)))
+    (println "tick matching completion")
+    (let [(mut plain) (vote/evaluate a nodes requests completed members)
+          (mut traced) (vote/evaluate-trace a nodes requests completed members)]
+      (compare! plain traced)
+      (assert (= (len (.save plain)) 0))
+      (assert (= (len (.reply plain)) 2))
+      (assert (= (len (.install plain)) 2))
+      (assert (= (get (.install plain) 0)
+                 (vote/install
+                   :ticket 7
+                   :id 0
+                   :term 3
+                   :vote 1
+                   :role 0)))
+      (assert (= (get (.reply plain) 0)
+                 (vote/reply
+                   :ticket 7
+                   :id 0
+                   :term 3
+                   :granted 1)))
+      (assert (= (len (.reject plain)) 0))
+      (assert (= (len (.violation plain)) 0))
+      (vote/release! (mut plain))
+      (vote/release! (mut traced)))
+    (println "native guest traced and plain effects agree"))
+  0)

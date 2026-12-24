@@ -1,0 +1,165 @@
+(module bloom.bud-wire)
+(import "bloom.bud-runtime" :as rt)
+(import "bloom.bud-lattice" :as lat)
+(import "bloom.bud-lattice-wire" :as lattice)
+(import "bloom.bud-codec" :as codec)
+(import "bloom.bud-value" :as val)
+(import "coil.primitive" :as primitive)
+(import "coil.slice" :use [subslice])
+
+(const PACKET_LIMIT 8192)
+
+(const WIDE_VALUE_LIMIT 128000)
+
+(const ROW_LIMIT 32)
+
+(const LATTICE_CELL 5)
+
+(defn encode-limit! [(out (slice u8))
+                     (name (slice u8))
+                     (tuple (slice val/Value))
+                     (byte-limit i64)]
+  (-> i64)
+  (block
+    :legacy
+      (if (or (= (len name) 0) (> (len name) 255) (> (len tuple) ROW_LIMIT))
+          0
+          (let [(mut w)
+                  (codec/Writer
+                    :bytes out
+                    :at 0
+                    :ok true)]
+            (for byte "BLM1" (codec/put! (mut w) (primitive/cast i64 byte)))
+            (codec/put-string! (mut w) name)
+            (codec/put! (mut w) (len tuple))
+            (for value tuple
+              (when (= (.kind value) val/LATTICE) (return-from :legacy 0))
+              (codec/put-value-limit! (mut w) value byte-limit))
+            (if (.ok w) (.at w) 0)))))
+
+(defn encode! [(out (slice u8)) (name (slice u8)) (tuple (slice val/Value))]
+  (-> i64)
+  (encode-limit! out name tuple codec/BYTE_VALUE_LIMIT))
+
+(defn encode-state-limit! [(state rt/State)
+                           (out (slice u8))
+                           (relation i64)
+                           (tuple (slice val/Value))
+                           (byte-limit i64)
+                           (packet-limit i64)] (-> i64)
+  (let [schema (get (.relations state) relation)]
+    (if (empty? (.lattice_fields schema))
+        (encode-limit! out (.name schema) tuple byte-limit)
+        (if (or (> (len tuple) ROW_LIMIT)
+                (!= (len tuple) (.width schema))
+                (> (len (.name schema)) 255)
+                (not (rt/lattice-row-shape? schema tuple)))
+            0
+            (let [(mut w)
+                    (codec/Writer
+                      :bytes out
+                      :at 0
+                      :ok true)
+                  store (rt/lattice-store state)]
+              (for byte "BLM2" (codec/put! (mut w) (primitive/cast i64 byte)))
+              (codec/put-string! (mut w) (.name schema))
+              (codec/put! (mut w) (len tuple))
+              (for value tuple
+                (if (= (.kind value) val/LATTICE)
+                    (do
+                      (codec/put! (mut w) LATTICE_CELL)
+                      (lattice/put! (mut w) store (lat/from-cell value) 0))
+                    (codec/put-value-limit! (mut w) value byte-limit)))
+              (if (and (.ok w) (<= (.at w) packet-limit)) (.at w) 0))))))
+
+(defn encode-state! [(state rt/State)
+                     (out (slice u8))
+                     (relation i64)
+                     (tuple (slice val/Value))] (-> i64)
+  (encode-state-limit! state
+                       out
+                       relation
+                       tuple
+                       codec/BYTE_VALUE_LIMIT
+                       PACKET_LIMIT))
+
+(defn version-limit [(packet (slice u8)) (limit i64)] (-> i64)
+  (if (and (>= (len packet) 7) (<= (len packet) limit))
+      (let [marker (subslice packet 0 4)]
+        (cond (= marker "BLM1") 1 (= marker "BLM2") 2 :else 0))
+      0))
+
+(defn version [(packet (slice u8))] (-> i64)
+  (version-limit packet PACKET_LIMIT))
+
+;; A complete validated record is the only unit ever admitted to the event
+;; inbox. A malformed datagram cannot leave a partial tuple behind.
+(defn relation-id [(state rt/State) (packet (slice u8))] (-> i64)
+  (if (> (version packet) 0)
+      (let [(mut reader) (codec/Reader :bytes packet :at 4)]
+        (match (codec/string! (mut reader))
+          (Some [name] (rt/lookup state name))
+          (None [] -1)))
+      -1))
+
+(defn receive-limit! [(state (mut rt/State))
+                      (packet (slice u8))
+                      (packet-limit i64)
+                      (byte-limit i64)] (-> bool)
+  (let [format (version-limit packet packet-limit)]
+    (block :decode
+      (when (= format 0) (return-from :decode false))
+      (let [(mut r) (codec/Reader :bytes packet :at 4)
+            id
+              (match (codec/string! (mut r))
+                (Some [name] (rt/lookup state name))
+                (None [] -1))
+            count (codec/next! (mut r))]
+        (unless (and (>= id 0) (> count 0) (<= count ROW_LIMIT))
+          (return-from :decode false))
+        (let [relation (get (.relations state) id)
+              entries
+                (primitive/cast (ptr val/Value)
+                                (primitive/alloc-stack (array val/Value
+                                                              ROW_LIMIT)))]
+          (unless (and (= (.kind relation) rt/ADDRESSED)
+                       (= (.width relation) count)
+                       (= (= format 2)
+                          (not (empty? (.lattice_fields relation)))))
+            (return-from :decode false))
+          (let [typed (= format 2)
+                checkpoint (if typed (len (.nodes (rt/lattice-store state))) -1)
+                (mut delivered) false]
+            (defer (when (and typed (not delivered))
+                     (lat/discard-since! (rt/lattice-store state) checkpoint)))
+            (for i (range 0 count)
+              (if (and typed (>= (get (.lattice_fields relation) i) 0))
+                  (do
+                    (unless (= (codec/next! (mut r)) LATTICE_CELL)
+                      (return-from :decode false))
+                    (let [value
+                            (lattice/get! (mut r) (rt/lattice-store state) 0)]
+                      (unless (= (lat/nominal value)
+                                 (get (.lattice_fields relation) i))
+                        (return-from :decode false))
+                      (store! (primitive/index entries i)
+                              (lat/tuple-cell value))))
+                  (match (codec/value-limit! (mut r) byte-limit)
+                    (Some [value] (store! (primitive/index entries i) value))
+                    (None [] (return-from :decode false)))))
+            (unless (and (= (.at r) (len packet))
+                         (val/same? (load (primitive/index entries
+                                                           (.location relation)))
+                                    (.self state)))
+              (return-from :decode false))
+            (let [tuple (slice::new entries count)]
+              (unless (and (rt/types-match? (slice (.types relation)) tuple)
+                           (or (not (empty? (.types relation)))
+                               (not (val/has-borrowed? tuple))))
+                (return-from :decode false))
+              (rt/deliver! (mut state) id tuple)
+              (set! delivered true)
+              true)))))))
+
+(defn receive! [(state (mut rt/State)) (packet (slice u8))] (-> bool)
+  (receive-limit! (mut state) packet PACKET_LIMIT codec/BYTE_VALUE_LIMIT))

@@ -1,0 +1,24 @@
+pair-1-bloom before
+ 6:18  up 11 days,  4:45, 3 users, load averages: 94.29 73.13 64.43
+pair-1-bloom after
+ 6:18  up 11 days,  4:46, 3 users, load averages: 98.17 77.08 66.33
+pair-1-apache before
+ 6:18  up 11 days,  4:46, 3 users, load averages: 99.60 77.73 66.62
+pair-1-apache after
+ 6:19  up 11 days,  4:47, 3 users, load averages: 88.80 78.42 67.52
+pair-2-apache before
+ 6:19  up 11 days,  4:47, 3 users, load averages: 87.53 78.33 67.56
+pair-2-apache after
+ 6:20  up 11 days,  4:48, 3 users, load averages: 75.33 76.71 67.59
+pair-2-bloom before
+ 6:20  up 11 days,  4:48, 3 users, load averages: 74.74 76.57 67.59
+pair-2-bloom after
+ 6:21  up 11 days,  4:49, 3 users, load averages: 74.28 76.27 67.89
+pair-3-bloom before
+ 6:21  up 11 days,  4:49, 3 users, load averages: 72.34 75.83 67.79
+pair-3-bloom after
+ 6:22  up 11 days,  4:50, 3 users, load averages: 73.09 75.76 68.28
+pair-3-apache before
+ 6:22  up 11 days,  4:50, 3 users, load averages: 71.00 75.28 68.16
+pair-3-apache after
+ 6:23  up 11 days,  4:51, 3 users, load averages: 63.79 72.92 67.70

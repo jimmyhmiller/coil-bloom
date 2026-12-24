@@ -1,0 +1,245 @@
+(module bloom.bud-append-group-replay)
+(import "bloom.election" :as guest)
+(import "bloom.bud-durable" :as disk)
+(import "bloom.bud-election-fixture"
+        :use
+        [Node Frame a b c start close! campaign! finish! idle! encode! capture!
+         inbound! bytes count-out])
+(import "bloom.bud-file" :as file)
+(import "bloom.bud-runtime" :as rt)
+(import "bloom.bud-value" :as val)
+(import "bloom.bud-wire" :as wire)
+(import "coil.alloc" :use [malloc-allocator])
+(import "coil.arraylist" :use [ArrayList])
+(import "coil.primitive" :as primitive)
+(import "coil.slice" :use [subslice])
+
+(const TOTAL 4)
+
+(defstruct Packet [(destination i64) (frame Frame)])
+
+(defstruct Network
+  [(queue (ArrayList Packet))
+   (taken i64)
+   (dropping bool)
+   (dropped i64)
+   (confirmed_c i64)
+   (acks i64)])
+
+(defn configure! [(node (mut Node)) (accelerated bool)] (-> void)
+  (rt/enqueue! (mut (.state node))
+               (guest/collection-id "settings")
+               [(val/integer 0) (val/text "page-cache")])
+  (when accelerated
+    (for name ["pipeline" "append_group"]
+      (rt/enqueue! (mut (.state node))
+                   (guest/collection-id name)
+                   [(val/integer 0)]))))
+
+(defn payload [(i i64)] (-> (slice u8))
+  (get ["first" "second" "third" "fourth"] (- i 1)))
+
+(defn offset [(i i64)] (-> i64)
+  (/ (* i (+ i 1)) 2))
+
+(defn rows [(node Node) (name (slice u8))] (-> i64)
+  (rt/row-count (.state node) (guest/collection-id name)))
+
+(defn collect! [(net (mut Network)) (node Node)] (-> void)
+  (let [frame (primitive/alloc-stack Frame)]
+    (for name ["append_entries" "append_result" "batch_ack"]
+      (let [relation (guest/collection-id name)
+            width (.width (get (.relations (.state node)) relation))
+            output (rt/outgoing (.state node) relation)]
+        (for i (range 0 (/ (len output) width))
+          (let [row (subslice output (* i width) (* (+ i 1) width))
+                addr (get row 0)]
+            (if (= name "batch_ack")
+                (let [index (val/int! (get row 2))]
+                  (assert (and (not (.dropping net))
+                               (>= index 1)
+                               (<= index TOTAL)
+                               (<= index (.confirmed_c net))
+                               (= (val/int! (get row 1)) (- 50 (* 10 index)))
+                               (= (val/int! (get row 4)) (offset (- index 1)))
+                               (= (val/int! (get row 5)) (offset index))
+                               (= (val/int! (get row 6)) 1)))
+                  (let [bit (<< 1 (- index 1))]
+                    (assert (= (& (.acks net) bit) 0))
+                    (set! (.acks net) (| (.acks net) bit))))
+                (let [target
+                        (cond
+                          (val/same? addr (a)) 0
+                          (val/same? addr (b)) 1
+                          (val/same? addr (c)) 2
+                          :else -1)
+                      index
+                        (if (= name "append_entries") (val/int! (get row 5)) 0)]
+                  (assert (>= target 0))
+                  (if (and (= target 2) (.dropping net))
+                      (when (> index 0)
+                        (assert (<= index TOTAL))
+                        (set! (.dropped net)
+                              (| (.dropped net) (<< 1 (- index 1)))))
+                      (do
+                        (encode! frame name row)
+                        (push! (mut (.queue net))
+                               (Packet :destination target :frame (load frame)))))))))))))
+
+(defn settle! [(net (mut Network)) (node (mut Node)) (stamp i64)] (-> void)
+  (for _ (range 0 12)
+    (assert (>= (disk/commit! (.store node)
+                              (mut (.state node))
+                              (primitive/fnptr-of file/ignore))
+                0))
+    (when (val/same? (.self (.state node)) (c))
+      (set! (.confirmed_c net) (rows node "journal")))
+    (collect! (mut net) node)
+    (unless (rt/runnable? (.state node)) (break))
+    (idle! (mut node) stamp 0 false))
+  (assert (not (rt/runnable? (.state node)))))
+
+(defn deliver! [(net (mut Network))
+                (node (mut Node))
+                (stamp i64)
+                (frame (ptr Frame))] (-> void)
+  (inbound! (mut node) frame stamp)
+  (settle! (mut net) (mut node) stamp))
+
+(defn drain! [(net (mut Network))
+              (left (mut Node))
+              (middle (mut Node))
+              (right (mut Node))
+              (stamp i64)] (-> void)
+  (let [packet (primitive/alloc-stack Packet)]
+    (while (< (.taken net) (len (.queue net)))
+      (assert (< (.taken net) 512))
+      (store! packet (get (.queue net) (.taken net)))
+      (set! (.taken net) (+ (.taken net) 1))
+      (cond
+        (= (.destination packet) 0)
+        (deliver! (mut net) (mut left) stamp (field packet frame))
+        (= (.destination packet) 1)
+        (deliver! (mut net) (mut middle) stamp (field packet frame))
+        :else (deliver! (mut net) (mut right) stamp (field packet frame))))))
+
+(defn recover! [(node Node)] (-> void)
+  (assert (= (rows node "journal") TOTAL))
+  (assert (= (rows node "applied") TOTAL))
+  (for name ["last_entry" "watermark" "last_applied" "hard"]
+    (assert (= (rows node name) 1))
+    (let [row (rt/row (.state node) (guest/collection-id name) 0)]
+      (assert (= (val/int! (get row 0)) 0))
+      (if (= name "hard")
+          (assert (and (= (val/int! (get row 1)) 1) (val/same? (get row 2) (a))))
+          (do
+            (assert (= (val/int! (get row 1)) TOTAL))
+            (when (= name "last_entry") (assert (= (val/int! (get row 2)) 1)))))))
+  (println "frontiers=4,4,4 last_entry_term=1 hard_term=1 voted_for_a=true")
+  (for i (range 1 (+ TOTAL 1))
+    (let [j (rt/row (.state node) (guest/collection-id "journal") (- i 1))
+          a (rt/row (.state node) (guest/collection-id "applied") (- i 1))]
+      (assert (and (= (val/int! (get j 0)) i)
+                   (= (val/int! (get j 1)) 1)
+                   (= (val/int! (get j 2)) 0)
+                   (= (val/byte-view (get j 3)) (payload i))
+                   (= (val/int! (get j 4)) (offset (- i 1)))
+                   (= (val/int! (get j 5)) (offset i))
+                   (= (val/int! (get a 0)) i)
+                   (= (val/int! (get a 1)) 1)
+                   (= (val/int! (get a 2)) 0)))
+      (println "index={} term=1 offsets=[{},{}) bytes={}"
+               i
+               (offset (- i 1))
+               (offset i)
+               (payload i)))))
+
+(defn main [(argc i32) (argv (ptr (ptr i8)))] (-> i64)
+  (assert (= argc 4))
+  (let [pa (load (primitive/index argv 1))
+        pb (load (primitive/index argv 2))
+        pc (load (primitive/index argv 3))
+        (mut left) (start (a) pa true 0)
+        (mut middle) (start (b) pb true 0)
+        (mut right) (start (c) pc true 0)
+        (mut net)
+          (Network
+            :queue (ArrayList::new [Packet] (malloc-allocator))
+            :taken 0
+            :dropping false
+            :dropped 0
+            :confirmed_c 0
+            :acks 0)
+        accelerated (rt/switch? c"BLOOM_GROUP_APPEND")
+        frame (primitive/alloc-stack Frame)
+        client (val/text "127.0.0.1:47104")]
+    (defer (do
+             (close! (mut left))
+             (close! (mut middle))
+             (close! (mut right))
+             (free! (mut (.queue net)))))
+    (configure! (mut left) accelerated)
+    (configure! (mut middle) accelerated)
+    (configure! (mut right) accelerated)
+    (campaign! (mut left) 160 0 0 1)
+    (capture! left "request_vote" (b) frame)
+    (inbound! (mut middle) frame 161)
+    (finish! (mut middle) 161 0)
+    (capture! left "request_vote" (c) frame)
+    (inbound! (mut right) frame 161)
+    (finish! (mut right) 161 0)
+    (capture! middle "vote_reply" (a) frame)
+    (inbound! (mut left) frame 162)
+    (settle! (mut net) (mut left) 162)
+    (drain! (mut net) (mut left) (mut middle) (mut right) 163)
+    (set! (.dropping net) true)
+
+    (for i (range 1 (+ TOTAL 1))
+      (encode! frame
+               "batch_append_cached"
+               [(a)
+                client
+                (val/integer (- 50 (* 10 i)))
+                (val/integer i)
+                (val/borrowed-bytes (payload i))])
+      (assert (wire/receive! (mut (.state left)) (bytes frame)))
+      (unless accelerated
+        (idle! (mut left) (+ 164 i) 0 false)
+        (assert (= (count-out left "cache_entry") 1))
+        (settle! (mut net) (mut left) (+ 164 i))
+        (drain! (mut net) (mut left) (mut middle) (mut right) (+ 164 i))))
+    (when accelerated
+      (idle! (mut left) 168 0 false)
+      (assert (= (rows left "journal") 0))
+      (assert (= (count-out left "cache_entry") TOTAL))
+      (assert (= (count-out left "cache_last_entry") 1))
+      (settle! (mut net) (mut left) 168)
+      (drain! (mut net) (mut left) (mut middle) (mut right) 168))
+    (assert (= (.dropped net) (if accelerated 15 1)))
+    (assert (= (rows middle "journal") TOTAL))
+    (assert (= (rows right "journal") 0))
+    (assert (= (rows left "watermark") 0))
+    (assert (= (rows left "applied") 0))
+    (assert (= (.acks net) 0))
+    (println "dropped_full_window={} accepted_by_b={} accepted_by_c=0 early_acks=0"
+             (if accelerated TOTAL 1)
+             (rows middle "journal"))
+
+    (set! (.dropping net) false)
+    (for i (range 0 6)
+      (let [stamp (+ 190 (* i 25))]
+        (idle! (mut left) stamp 0 true)
+        (settle! (mut net) (mut left) stamp)
+        (drain! (mut net) (mut left) (mut middle) (mut right) stamp)))
+    (assert (= (.acks net) 15))
+    (println "heartbeat retries recovered every original Produce identity without another client write")
+    (close! (mut left))
+    (close! (mut middle))
+    (close! (mut right))
+    (set! left (start (a) pa false 330))
+    (set! middle (start (b) pb false 330))
+    (set! right (start (c) pc false 330))
+    (recover! left)
+    (recover! middle)
+    (recover! right))
+  0)

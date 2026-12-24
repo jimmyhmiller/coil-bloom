@@ -1,0 +1,2 @@
+requests=231 matched=231 outstanding_at_end=0 peak=5 overlapping_sends=230 wire_p50_ms=112 wire_p99_ms=226 errors={}
+partitions_per_request={2 => 231} responses_overtaking_earlier_request=0

@@ -1,0 +1,9 @@
+kafka listening 0 27489
+tcp_opens broker=0 client=2 raft=3
+produce_profile broker=0 probes=672 probe_ns=354263000 submits=672 submit_ns=8252213000 wire_bytes=22254624 records=21504
+tcp_opens broker=0 client=2 raft=3
+produce_profile broker=0 probes=672 probe_ns=354263000 submits=672 submit_ns=8252213000 wire_bytes=22254624 records=21504
+tcp_opens broker=0 client=4 raft=6
+produce_profile broker=0 probes=672 probe_ns=354263000 submits=672 submit_ns=8252213000 wire_bytes=22254624 records=21504
+tcp_opens broker=0 client=4 raft=6
+produce_profile broker=0 probes=672 probe_ns=354263000 submits=672 submit_ns=8252213000 wire_bytes=22254624 records=21504

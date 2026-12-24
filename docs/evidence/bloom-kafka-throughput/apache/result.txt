@@ -1,0 +1,8 @@
+mode=apache warmup_records=918 warmup_seconds=4.001 measurement_records=12189 measurement_seconds=35.003
+records_per_s=348.229 MiB_per_s=0.3401 p50_ms=7.638 p99_ms=22.811 server_cpu_s=17.910 client_cpu_s=4.166
+batch_size_avg_bytes=3160.000 records_per_request_avg=3.000 offsets=[918,13107)
+warmup_sync_counters=[2, 26, 0, 2, 2, 0]
+measurement_sync_counters=[28, 235, 0, 28, 0, 0]
+sync_counter_order=fsync,F_FULLFSYNC,dir_fsync,dir_F_FULLFSYNC,matched_fsync,matched_F_FULLFSYNC
+sampled_fetch_exact_offsets=[0,3)
+sampled_fetch_exact_offsets=[13104,13107)

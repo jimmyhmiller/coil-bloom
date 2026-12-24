@@ -1,0 +1,9 @@
+Configured both elected Raft leaders on Kafka listener 1
+Live ApiVersions advertises Produce v4, Fetch v4, Metadata v4, ApiVersions v0, and InitProducerId v0
+Default-idempotent stock producer acknowledged both partitions at [0,3)
+Default-idempotent stock producer acknowledged both partitions at [3,6)
+Stock manually assigned consumer read exact payloads and offsets [0,6)
+Stock manually assigned consumer read exact payloads and offsets [0,6)
+DEBUG org.apache.kafka.clients.NetworkClient - [Producer clientId=producer-2] Sending INIT_PRODUCER_ID request with header RequestHeader(apiKey=INIT_PRODUCER_ID, apiVersion=0, clientId=producer-2, correlationId=4, headerVersion=1) and timeout 2500 to node -1: InitProducerIdRequestData(transactionalId=null, transactionTimeoutMs=2147483647, producerId=-1, producerEpoch=-1)
+DEBUG org.apache.kafka.clients.NetworkClient - [Producer clientId=producer-2] Received INIT_PRODUCER_ID response from node -1 for request with header RequestHeader(apiKey=INIT_PRODUCER_ID, apiVersion=0, clientId=producer-2, correlationId=4, headerVersion=1): InitProducerIdResponseData(throttleTimeMs=0, errorCode=0, producerId=2, producerEpoch=0)
+The same stock producer continued after both partition leaders and their Kafka broker died

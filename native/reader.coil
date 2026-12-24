@@ -1,0 +1,446 @@
+(module native.reader)
+(import "native.grammar" :as grammar)
+(import "langkit.reader" :as reader)
+(import "langkit.peg" :as peg)
+(import "langkit.source" :as source :use [Span])
+(import "coil.arraylist" :use [ArrayList])
+(import "coil.slice" :use [subslice])
+(import "coil.meta" :as meta)
+(import "coil.primitive" :as primitive)
+(import "coil.str" :as str)
+
+(reader-provider "native.reader" read-flow)
+
+(defstruct Relation
+  [(name (slice u8))
+   (kind (slice u8))
+   (columns (slice i64))
+   (keys (slice i64))
+   (span Span)])
+
+(defstruct Use [(id i64) (node i64) (terms (slice i64))])
+
+(defstruct Rule [(head Use) (body (slice i64)) (span Span)])
+
+(defstruct Program
+  [(input reader/Input)
+   (tree peg/Tree)
+   (relations (slice Relation))
+   (rules (slice Rule))])
+
+(defstruct Binding [(name (slice u8)) (expression Code)])
+
+(defn token [(p Program) (node i64)] (-> (slice u8))
+  (peg/text (.tree p) node (.text (.input p))))
+
+(defn span [(p Program) (node i64)] (-> Span)
+  (.span (get (.nodes (.tree p)) node)))
+
+(defn child [(p Program) (node i64) (at i64)] (-> i64)
+  (reader/child (.input p) (.tree p) node at))
+
+(defn children [(p Program) (node i64)] (-> (slice i64))
+  (slice (peg/children (.tree p) node (meta/expansion-allocator))))
+
+(defn tag [(p Program) (node i64)] (-> (slice u8))
+  (.tag (get (.nodes (.tree p)) node)))
+
+(defn is-input? [(r Relation)] (-> bool)
+  (or (= (.kind r) "input") (= (.kind r) "state")))
+
+(defn is-output? [(r Relation)] (-> bool)
+  (or (= (.kind r) "effect") (= (.kind r) "check")))
+
+(defn use-of [(p Program) (node i64)] (-> Use)
+  (let [fields (children p node)
+        name (token p (get fields 0))
+        (mut id) 0]
+    (while (and (< id (len (.relations p)))
+                (!= name (.name (get (.relations p) id))))
+      (set! id (+ id 1)))
+    (when (= id (len (.relations p)))
+      (reader/fail (.input p) (span p (get fields 0)) "unknown relation"))
+    (unless (= (- (len fields) 1) (len (.columns (get (.relations p) id))))
+      (reader/fail (.input p) (span p node) "relation arity mismatch"))
+    (Use
+      :id id
+      :node node
+      :terms (subslice fields 1 (len fields)))))
+
+(defn declaration [(p Program) (node i64)] (-> Relation)
+  (let [fields (children p node)
+        kind (token p (get fields 0))
+        (mut split) 2
+        (mut keys) (ArrayList::new [i64] (meta/expansion-allocator))]
+    (while (and (< split (len fields)) (= (tag p (get fields split)) "column"))
+      (set! split (+ split 1)))
+    (let [columns (subslice fields 2 split)]
+      (unless (= (= kind "state") (< split (len fields)))
+        (reader/fail (.input p)
+                     (span p node)
+                     "state requires a key, and only state can declare one"))
+      (for i (range 0 (len columns))
+        (for j (range 0 i)
+          (when (= (token p (get columns i)) (token p (get columns j)))
+            (reader/fail (.input p) (span p (get columns i)) "duplicate column"))))
+      (for ast (subslice fields split (len fields))
+        (let [name (token p ast)
+              (mut column) 0]
+          (while (and (< column (len columns))
+                      (!= (token p (get columns column)) name))
+            (set! column (+ column 1)))
+          (when (= column (len columns))
+            (reader/fail (.input p) (span p ast) "key column is undeclared"))
+          (for previous keys
+            (when (= previous column)
+              (reader/fail (.input p) (span p ast) "duplicate key column")))
+          (push! (mut keys) column)))
+      (Relation
+        :name (token p (get fields 1))
+        :kind kind
+        :columns columns
+        :keys (slice keys)
+        :span (span p node)))))
+
+(defn parse-program [(input reader/Input)] (-> Program)
+  (let [a (meta/expansion-allocator)
+        tree (reader/parse input (grammar/grammar a))
+        (mut relations) (ArrayList::new [Relation] a)
+        (mut rules) (ArrayList::new [Rule] a)
+        base
+          (Program
+            :input input
+            :tree tree
+            :relations []
+            :rules [])]
+    (for item (children base 0)
+      (when (= (tag base item) "declaration")
+        (let [relation (declaration base item)]
+          (for existing relations
+            (when (= (.name relation) (.name existing))
+              (reader/fail input
+                           (span base (child base item 1))
+                           "duplicate relation")))
+          (push! (mut relations) relation))))
+    (let [schema
+            (Program
+              :input input
+              :tree tree
+              :relations (slice relations)
+              :rules [])]
+      (for item (children base 0)
+        (when (= (tag base item) "rule")
+          (let [parts (children base item)
+                head (use-of schema (get parts 0))]
+            (when (is-input? (get relations (.id head)))
+              (reader/fail input
+                           (span base (.node head))
+                           "cannot derive an input relation"))
+            (push! (mut rules)
+                   (Rule
+                     :head head
+                     :body (subslice parts 1 (len parts))
+                     :span (span base item))))))
+      (Program
+        :input input
+        :tree tree
+        :relations (slice relations)
+        :rules (slice rules)))))
+
+(defn dependency-order [(p Program)] (-> (ArrayList i64))
+  (let [a (meta/expansion-allocator)
+        count (len (.relations p))
+        (mut order) (ArrayList::new [i64] a)
+        (mut available) (ArrayList::new [bool] a)
+        (mut defined) (ArrayList::new [bool] a)
+        (mut waiting) (ArrayList::new [bool] a)
+        (mut remaining) 0]
+    (for relation (.relations p)
+      (push! (mut available) (is-input? relation))
+      (push! (mut defined) false)
+      (push! (mut waiting) false))
+    (for rule (.rules p) (set! (mut defined) (.id (.head rule)) true))
+    (for id (range 0 count)
+      (unless (get available id)
+        (unless (get defined id)
+          (reader/fail (.input p)
+                       (.span (get (.relations p) id))
+                       "relation has no rules"))
+        (set! remaining (+ remaining 1))))
+    (while (> remaining 0)
+      (let [before remaining]
+        (for id (range 0 count) (set! (mut waiting) id false))
+        (for rule (.rules p)
+          (for clause (.body rule)
+            (when (or (= (tag p clause) "positive")
+                      (= (tag p clause) "negative"))
+              (unless (get available (.id (use-of p clause)))
+                (set! (mut waiting) (.id (.head rule)) true)))))
+        (for id (range 0 count)
+          (unless (or (get available id) (get waiting id))
+            (push! (mut order) id)
+            (set! (mut available) id true)
+            (set! remaining (- remaining 1))))
+        (when (= remaining before)
+          (for rule (.rules p)
+            (unless (get available (.id (.head rule)))
+              (reader/fail (.input p)
+                           (.span rule)
+                           "recursive dependency in acyclic tick"))))))
+    order))
+
+(defn generated [(prefix (slice u8)) (id i64)] (-> Code)
+  (let [(mut buffer) (str/StrBuf::new (meta/expansion-allocator))]
+    (str/format! (mut buffer) "{}-{}" prefix id)
+    (primitive/code-symbol (finish! (mut buffer)))))
+
+(defn relation-name [(r Relation)] (-> Code)
+  (primitive/code-symbol (.name r)))
+
+(defn literal [(p Program) (node i64)] (-> i64)
+  (let [at (span p node)]
+    (if (= (get (token p node) 0) (primitive/cast u8 45))
+        (- 0 (reader/decimal (.input p) (Span :lo (+ (.lo at) 1) :hi (.hi at))))
+        (reader/decimal (.input p) at))))
+
+(defn bound [(bindings (slice Binding)) (name (slice u8))] (-> (Option Code))
+  (block :binding
+    (for binding bindings
+      (when (= name (.name binding))
+        (return-from :binding (Some (.expression binding)))))
+    (None)))
+
+(defn value-of [(p Program) (bindings (slice Binding)) (node i64)] (-> Code)
+  (if (= (tag p node) "number")
+      (let [n (literal p node)] `~n)
+      (match (bound bindings (token p node))
+        (Some [expression] expression)
+        (None [] (reader/fail (.input p) (span p node) "unbound variable")))))
+
+(defn keyword [(name (slice u8))] (-> Code)
+  (let [(mut buffer) (str/StrBuf::new (meta/expansion-allocator))]
+    (str/format! (mut buffer) ":{}" name)
+    (primitive/code-nth (primitive/code-read (finish! (mut buffer))
+                                             `(field-name))
+                        1)))
+
+(defn field-of [(name (slice u8)) (row Code)] (-> Code)
+  (let [(mut buffer) (str/StrBuf::new (meta/expansion-allocator))]
+    (str/format! (mut buffer) ".{}" name)
+    `(~(primitive/code-symbol (finish! (mut buffer))) ~row)))
+
+(defn describe-use! [(p Program)
+                     (u Use)
+                     (prefix (slice u8))
+                     (format (mut str/StrBuf))
+                     (args (mut (ArrayList i64)))] (-> void)
+  (str/format! format " {}{}(" prefix (.name (get (.relations p) (.id u))))
+  (for id (range 0 (len (.terms u)))
+    (when (> id 0) (str/format! format ","))
+    (str/format! format "{{}}")
+    (push! (mut args) (get (.terms u) id)))
+  (str/format! format ")"))
+
+(defn emit-trace [(p Program) (rule Rule) (values (slice Binding))] (-> Code)
+  (let [loc (source/locate (.text (.input p)) (.lo (.span rule)))
+        (mut format) (str/StrBuf::new (meta/expansion-allocator))
+        (mut nodes) (ArrayList::new [i64] (meta/expansion-allocator))
+        (mut args) (primitive/code-list-new)]
+    (str/format! (mut format) "\"derive {}:{}" (.line loc) (.column loc))
+    (describe-use! p (.head rule) "" (mut format) (mut nodes))
+    (str/format! (mut format) " <-")
+    (for clause (.body rule)
+      (let [kind (tag p clause)]
+        (cond
+          (= kind "guard")
+          (do
+            (str/format! (mut format)
+                         " {{}}{}{{}}"
+                         (token p (child p clause 1)))
+            (push! (mut nodes) (child p clause 0))
+            (push! (mut nodes) (child p clause 2)))
+          (= kind "bind")
+          (do
+            (str/format! (mut format)
+                         " {{}}:={{}}{}{{}}"
+                         (token p (child p clause 2)))
+            (push! (mut nodes) (child p clause 0))
+            (push! (mut nodes) (child p clause 1))
+            (push! (mut nodes) (child p clause 3)))
+          :else
+          (describe-use! p
+                         (use-of p clause)
+                         (if (= kind "negative") "not " "")
+                         (mut format)
+                         (mut nodes)))))
+    (str/format! (mut format) "\"")
+    (for node nodes
+      (push! (mut args) (value-of p values node)))
+    `(println ~(primitive/code-nth (primitive/code-read (finish! (mut format))
+                                                        `(trace))
+                                   1)
+              ~@args)))
+
+(defn emit-body [(p Program)
+                 (rule Rule)
+                 (position i64)
+                 (bindings (slice Binding))
+                 (traced bool)] (-> Code)
+  (if (= position (len (.body rule)))
+      (let [head (.head rule)
+            relation (get (.relations p) (.id head))
+            (mut args) (primitive/code-list-new)]
+        (for at (range 0 (len (.terms head)))
+          (push! (mut args) (keyword (token p (get (.columns relation) at))))
+          (push! (mut args) (value-of p bindings (get (.terms head) at))))
+        (let [insert
+                `(sets/insert! (mut ~(generated "rows" (.id head)))
+                               (~(relation-name relation) ~@args))]
+          (if traced
+              `(do ~(emit-trace p rule bindings) ~insert)
+              insert)))
+      (let [clause (get (.body rule) position)
+            kind (tag p clause)]
+        (cond
+          (= kind "bind")
+          (let [result (child p clause 0)
+                name (token p result)
+                lhs (value-of p bindings (child p clause 1))
+                op (primitive/code-symbol (token p (child p clause 2)))
+                rhs (value-of p bindings (child p clause 3))
+                scalar (generated "scalar" position)
+                (mut env) (ArrayList::new [Binding] (meta/expansion-allocator))]
+            (match (bound bindings name)
+              (Some [_]
+                    (reader/fail (.input p)
+                                 (span p result)
+                                 "assignment must bind a new variable"))
+              (None [] 0))
+            (for binding bindings (push! (mut env) binding))
+            (push! (mut env) (Binding :name name :expression scalar))
+            `(let [~scalar (~op ~lhs ~rhs)]
+               ~(emit-body p rule (+ position 1) (slice env) traced)))
+          (= kind "guard")
+          (let [operator (primitive/code-symbol (token p (child p clause 1)))
+                lhs (value-of p bindings (child p clause 0))
+                rhs (value-of p bindings (child p clause 2))]
+            `(when (~operator ~lhs ~rhs)
+               ~(emit-body p rule (+ position 1) bindings traced)))
+          :else
+          (let [u (use-of p clause)
+                r (get (.relations p) (.id u))
+                rows (generated "rows" (.id u))
+                row (generated "row" position)
+                a (meta/expansion-allocator)
+                (mut env) (ArrayList::new [Binding] a)
+                (mut tests) (primitive/code-list-new)]
+            (for binding bindings
+              (push! (mut env) binding))
+            (for at (range 0 (len (.terms u)))
+              (let [term (get (.terms u) at)
+                    field (field-of (token p (get (.columns r) at)) row)
+                    name (token p term)]
+                (if (= (tag p term) "number")
+                    (push! (mut tests) `(= ~field ~(literal p term)))
+                    (match (bound (slice env) name)
+                      (Some [expr] (push! (mut tests) `(= ~field ~expr)))
+                      (None []
+                            (when (= kind "negative")
+                              (reader/fail (.input p)
+                                           (span p term)
+                                           "unbound variable in negation"))
+                            (push! (mut env)
+                                   (Binding :name name :expression field)))))))
+            (let [left (emit-body p rule (+ position 1) (slice env) traced)]
+              (if (= kind "negative")
+                  `(let [(mut present) false]
+                     (for ~row ~rows
+                       (when (and true ~@tests) (set! present true)))
+                     (unless present ~left))
+                  `(for ~row ~rows
+                     (when (and true ~@tests) ~left)))))))))
+
+(defn assert-key [(p Program) (r Relation) (rows Code)] (-> Code)
+  (let [(mut same) (primitive/code-list-new)]
+    (for column (.keys r)
+      (let [name (token p (get (.columns r) column))]
+        (push! (mut same)
+               `(= ~(field-of name `key-left) ~(field-of name `key-right)))))
+    (let [general
+            `(for i (range 0 (len ~rows))
+               (let [key-left (get ~rows i)]
+                 (for j (range 0 i)
+                   (let [key-right (get ~rows j)]
+                     (assert (not (and true ~@same)))))))]
+      (if (= (len (.keys r)) 1)
+          (let [name (token p (get (.columns r) (get (.keys r) 0)))]
+            `(let [(mut increasing) true]
+               (for i (range 1 (len ~rows))
+                 (let [prior (get ~rows (- i 1))
+                       current (get ~rows i)]
+                   (unless (< ~(field-of name `prior) ~(field-of name `current))
+                     (set! increasing false))))
+               (unless increasing ~general)))
+          general))))
+
+(defn emit-evaluator [(p Program) (order (slice i64)) (traced bool)] (-> Code)
+  (let [(mut params) (primitive/code-list-new)
+        (mut locals) (primitive/code-list-new)
+        (mut rules) (primitive/code-list-new)
+        (mut cleanup) (primitive/code-list-new)
+        (mut outputs) (primitive/code-list-new)]
+    (for id (range 0 (len (.relations p)))
+      (let [r (get (.relations p) id)
+            type (relation-name r)
+            rows (generated "rows" id)]
+        (if (is-input? r)
+            (do
+              (push! (mut params) `(~rows (slice ~type)))
+              (when (> (len (.keys r)) 0)
+                (push! (mut rules) (assert-key p r rows))))
+            (do
+              (push! (mut locals) `(mut ~rows))
+              (push! (mut locals) `(ArrayList::new [~type] allocator))
+              (if (is-output? r)
+                  (do
+                    (push! (mut outputs) (keyword (.name r)))
+                    (push! (mut outputs) rows))
+                  (push! (mut cleanup) `(free! (mut ~rows))))))))
+    (for id order
+      (for rule (.rules p)
+        (when (= (.id (.head rule)) id)
+          (push! (mut rules) (emit-body p rule 0 [] traced)))))
+    (let [name (if traced `evaluate-trace `evaluate)]
+      `(defn ~name [(allocator (dyn Allocator)) ~@params] (-> Effects)
+         (let [~@locals]
+           ~@rules
+           ~@cleanup
+           (Effects ~@outputs))))))
+
+(defn read-flow [(context Code)] (-> Code)
+  (let [p (parse-program (reader/context context))
+        order (dependency-order p)
+        (mut forms) (primitive/code-list-new)
+        (mut outputs) (primitive/code-list-new)
+        (mut cleanup) (primitive/code-list-new)]
+    (push! (mut forms) `(import "native.sets" :as sets))
+    (push! (mut forms) `(import "coil.arraylist" :use [ArrayList]))
+    (push! (mut forms) `(import "coil.alloc" :use [Allocator]))
+    (for r (.relations p)
+      (let [name (relation-name r)
+            (mut columns) (primitive/code-list-new)]
+        (for column (.columns r)
+          (push! (mut columns) `(~(primitive/code-symbol (token p column)) i64)))
+        (push! (mut forms) `(defstruct ~name [~@columns]))
+        (unless (is-input? r)
+          (push! (mut forms) `(derive Eq ~name)))
+        (when (is-output? r)
+          (push! (mut outputs) `(~name (ArrayList ~name)))
+          (push! (mut cleanup) `(free! (mut ~(field-of (.name r) `effects)))))))
+    (push! (mut forms) `(defstruct Effects [~@outputs]))
+    (push! (mut forms)
+           `(defn release! [(effects (mut Effects))] (-> void)
+              ~@cleanup))
+    (push! (mut forms) (emit-evaluator p (slice order) false))
+    (push! (mut forms) (emit-evaluator p (slice order) true))
+    (reader/finish (.input p) `(do ~@forms))))
